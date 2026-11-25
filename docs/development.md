@@ -35,6 +35,27 @@ The web UI will be available at `http://localhost:3000`. On first visit you'll b
 
 If you access the UI over plain HTTP (no reverse proxy with TLS), add `COOKIE_SECURE=false` to your `.env` — otherwise the browser will silently drop auth cookies and login will appear broken.
 
+## Text check service (OCR)
+
+The optional OCR container for Kitsu / MAL posters lives in `ocr/` (Python, RapidOCR with PaddleOCR PP-OCRv5 mobile models; see [Text check](api.md#text-check-kitsu--mal-posters)). Its image bakes in every model and the fonts the reader needs, so it runs offline as a non-root user.
+
+```bash
+make up-ocr                       # app + OCR container (set OCR_ENABLED=true in the env file)
+docker build -t openposterdb-ocr:local ocr
+```
+
+The decision logic (`ocr/check.py`) is tested without models; the service tests need the image. Run them as the service runs in production, as the `ocr` user with downloads blocked, so a file the image is missing shows up as a failure:
+
+```bash
+# from the repo root, Git Bash
+MSYS_NO_PATHCONV=1 docker run --rm -u root -v "$(pwd -W)/ocr/tests:/app/tests:ro" \
+  openposterdb-ocr:local sh -c "pip install -q pytest >/dev/null &&
+    export HTTPS_PROXY=http://127.0.0.1:9 HTTP_PROXY=http://127.0.0.1:9 NO_PROXY=127.0.0.1,localhost &&
+    runuser -u ocr -- python -m pytest -q -p no:cacheprovider tests"
+```
+
+The app and the service share a check version (`TextCheckVersion` in `api-go/internal/services/textcheck.go`, `CHECK_VERSION` in `ocr/check.py`); bump both when thresholds or matching rules change, so stored verdicts are checked again.
+
 ## Tech stack
 
 - **API**: Go, net/http + SQLite, image for rendering

@@ -5,6 +5,8 @@ OpenPosterDB is a drop-in replacement for [RPDB](https://ratingposterdb.com) —
 - [Endpoints](#endpoints)
 - [Common parameters](#common-parameters)
 - [Anime IDs (Kitsu / MAL)](#anime-ids-kitsu--mal)
+- [Artwork sources](#artwork-sources)
+- [Title logo on textless posters](#title-logo-on-textless-posters)
 - [Image sizes](#image-sizes)
 
 ## Endpoints
@@ -100,8 +102,12 @@ The management endpoints use the same codes. A login or setup that finds every p
 - `?logo_size={50-400}`: rating source logo size as a percentage of the default (100 = default)
 - `?badge_shape={r|p}`: badge corner shape — `r` (rounded, default), `p` (pill, fully rounded ends). Pills always render as a horizontal icon/label-left, value-right lozenge, even on image types whose default style is vertical (logos, backdrops, episodes)
 - `?badge_alpha={0-100}`: badge background opacity in percent (default 80; `0` = no background, label and value drawn directly on the image with a drop shadow)
-- `?image_source={t|f}`: image source — `t` (TMDB, default), `f` (Fanart.tv). Applies to all image types. The non-selected source is used as fallback
-- `?textless={true|false}`: prefer textless images when available (poster only). Works with both TMDB and Fanart.tv sources
+- `?artwork_order={letters}`: artwork source list, comma-separated, first source with an image wins, sources left out are off. `k` Kitsu, `m` MAL, `t` TMDB, `f` Fanart.tv, `v` TheTVDB. Default `t,f,v`. Example: `?artwork_order=f,t` (Fanart.tv first, then TMDB). An invalid list (unknown letters, or none of `t`, `f`, `v`) is ignored. See [Artwork sources](#artwork-sources)
+- `?image_source={t|f}`: legacy form of `artwork_order` — only moves Fanart.tv relative to TMDB and TheTVDB (`f` in front of them, `t` behind the first of them); every other position and the on/off set stay, and a value that already matches changes nothing
+- `?textless={true|false}`: prefer textless posters (poster only). Every enabled source is asked for a textless poster first; a poster with text is used only when none has one
+- `?original_lang_first={true|false}`: put the title's original language before English in the poster and logo language order (default off: your language, English, original language)
+- `?title_logo={true|false}`: add the title's logo on a textless poster (poster only; needs `textless=true` and a textless poster to be found)
+- `?title_logo_position={auto|top|center|bottom}` / `?title_logo_size={40-90}`: where the title logo goes (default `auto`) and its width as a percentage of the poster width (default 70). See [Title logo on textless posters](#title-logo-on-textless-posters)
 - `?blur={true|false}`: apply Gaussian blur for spoiler protection (episode only). Badges remain sharp over the blurred still image
 - `?layout={json}`: set the badge layout (applies to all four image types). A JSON object with a `top`, `right`, `bottom`, and `left` slot, each holding `per_row` (badges per row), `rows` (row count), and `start` (anchor along the side — `l`/`c`/`r` for top/bottom, `t`/`c`/`b` for left/right), plus an `order` array of side names listing the fill order. Badges are laid out in horizontal rows on every side. The total number of ratings shown is the sum of all four side capacities (`per_row × rows`). Example: `?layout={"bottom":{"per_row":3,"rows":1,"start":"c"}}`. Defaults: poster bottom 3×1 centre, logo bottom 5×1 centre, backdrop top 5×1 right, episode right 1×1 top.
 - `?fit={native|cover|pad|blur}`: how a poster is fit to the standard 2:3 output frame (poster only). `native` (default) keeps the source aspect ratio; `cover` scales to fill 2:3 and center-crops the overflow; `pad` fits the whole poster inside 2:3 with solid black bars; `blur` fits the whole poster inside 2:3 and fills the bars with a blurred, zoomed copy of the poster. The non-native modes guarantee a uniform 2:3 image so downstream apps that place posters in fixed 2:3 containers don't crop the art
@@ -136,9 +142,44 @@ GET /{api_key}/mal/poster-default/35972.jpg
 - Rating badges come from the matching IMDb / TMDB title, found through Kitsu's mappings and a Kitsu→IMDb table. No match means no badges.
 - Logos and episode stills need a TMDB match (Kitsu and MAL don't have them).
 - An `imdb` ID that TMDB doesn't know (this happens for some anime movies) is looked up in the Kitsu↔IMDb anime table; if it's there, the Kitsu entry's artwork is used and ratings come from the IMDb ID.
-- Settings (Image Settings, global or per key):
-  - **Use Kitsu artwork for kitsu: IDs** / **Use MAL artwork for mal: IDs**: when off, the title is matched to TMDB first and TMDB / Fanart.tv artwork is used; Kitsu / MAL artwork only when there's no match.
-  - **Anime artwork**: *Match the ID* (default: kitsu IDs get Kitsu art, mal IDs get MAL art), *Prefer Kitsu* or *Prefer MAL* (both ID types use that site, so a title looks the same whichever ID your media server sends). Needs both boxes above on.
+- Kitsu and MAL are two entries of the [artwork source list](#artwork-sources), switched **off** by default. A `kitsu:` / `mal:` ID of a title that is matched to TMDB then uses TMDB / Fanart.tv artwork; Kitsu / MAL artwork is used only when there's no match. Switched on, they are asked at their list position for every ID type. On the first start after the upgrade, cached `kitsu/` and `mal/` poster and backdrop renders are removed once, so they follow the list right away.
+- With Kitsu or MAL above TMDB in the list, a title requested by IMDb, TMDB or TVDB ID also gets their artwork when the anime mapping list links it to a Kitsu / MAL id (found through its IMDb id).
+
+## Artwork sources
+
+Image Settings (global or per key) hold an ordered list of artwork sources: Kitsu (`k`), MAL (`m`), TMDB (`t`), Fanart.tv (`f`) and TheTVDB (`v`), stored as `artwork_order` (e.g. `t,f,v`). It replaces the old *Prefer Fanart.tv*, *Use Kitsu / MAL* and *Anime artwork* settings; stored values of those are converted (`image_source=f` → `f,t,v`; Kitsu / MAL go in front only for *Prefer Kitsu* → `k,m,…` or *Prefer MAL* → `m,k,…`, never for the old default *Match the ID*, whatever the Kitsu / MAL checkboxes say), and clients that still send them keep working.
+
+- The first source that has an image is used; otherwise the next one is tried. A source without a configured key (Fanart.tv, TheTVDB) is skipped; the settings show it locked (no key: skipped) at its place in the list, so a missing key doesn't change the stored order or the cache key. At least one of TMDB, Fanart.tv and TheTVDB stays on (and usable, in the settings): Kitsu and MAL only have anime art, so a list of only those is rejected.
+- Kitsu and MAL only have posters and backdrops, only for anime. MAL images come from AniList.
+- **Episode images always come from TMDB**, whatever the list says: no other source has them.
+- TMDB's own default poster / backdrop (the title's main image) is the last step, after every other enabled source found nothing. With *Prefer textless posters* on, every source is first asked for a textless poster, then the walk runs again for a poster with text.
+- The language order for posters and logos is: your language (region first), English, the title's original language, then images without text, then any. *Original language before English* swaps the two middle steps.
+- The default order (`t,f,v`) and `f,t,v` leave existing cache keys unchanged; any other order, `original_lang_first` and the title logo get their own cache entries.
+
+## Title logo on textless posters
+
+With *Prefer textless posters* and *Add title logo on textless posters* on, a poster that was found without text gets the title's logo drawn on it (from the same sources and language order as normal logos). A poster that still has its text never gets a logo, so the title never appears twice; with no logo available the poster stays textless.
+
+- **Auto** puts the logo at the bottom; with badges only at the bottom it goes to the top. With badges at the top and bottom it sits just above the bottom row; with badges on the left / right it is narrowed to fit between the columns. The centre is avoided because the main subject of a poster is usually there. `top`, `center` and `bottom` fix the position.
+- A logo on the same side as badges moves inward so they don't overlap. If the space is too small it shrinks, down to 40 % of the poster width; if it still doesn't fit it is left out.
+- The size is 40–90 % of the poster width (default 70), at most 25 % of its height.
+- A soft drop shadow keeps the logo readable where it would blend into the poster (a white logo on a white area). Its strength follows the contrast along the logo's edge, point by point: the more of the edge blends in, the darker the shadow (10–75 %); a logo that stands out gets only a faint one. On a dark area around the logo no shadow is drawn.
+- Logos TMDB serves as SVG (often its best version) are rasterized; they used to fail.
+- `?title_logo_kitsu_mal={true|false}` / the *Also on Kitsu/MAL posters* checkbox (off by default): Kitsu and MAL posters carry no text tag, so they only get the logo when the [text check](#text-check-kitsu--mal-posters) found them clean.
+
+## Text check (Kitsu / MAL posters)
+
+Kitsu and MAL don't say whether a poster has text. Without the optional text check service such a poster is **unknown**: with *Prefer textless posters* on it takes part in the first (textless) pass at its list position, and it never gets the title logo.
+
+With the service running (`OCR_ENABLED`, see [Configuration](configuration.md)), OpenPosterDB checks each Kitsu / MAL poster once in the background and stores the verdict (table `artwork_text_check`, keyed by the poster's URL and the check version):
+
+- `text`: a text box covers ≥ 2 % of the poster, or the title (or a part of it, from AniList's and Kitsu's titles) was read on one line. Titles shorter than 5 letters only count as whole words; generic parts ("Season 2", "Final Season", "The Movie", "OVA", numbers) don't count on their own. The poster leaves the textless pass and is only used when no source has a textless poster.
+- `clean`: nothing found, also in a second, coarser detection pass (640 px) that catches stylized titles the first one splits into small pieces. Only these posters may get the title logo (with *Also on Kitsu/MAL posters* on).
+- `textless`: no large text, but not clean enough for the logo.
+
+A render never waits for the check: it uses the stored verdict, or treats the poster as unknown and queues the check (one worker, 10 s timeout, a failed check is retried after 5 minutes; a poster the service refuses itself, too big or not an image, after 24 hours). The service gives up on a poster after `OCR_MAX_SECONDS` (default 8, waiting included) instead of working on; when that happened in the last hour, Image Settings warn next to *Prefer textless posters* that the service is too slow. The settings also show whether the service is configured, reachable and running AnimeText. When a verdict changes the outcome, the title's Kitsu / MAL renders are marked stale and refreshed like any stale render: all of them for `text`, only those made with *Also on Kitsu/MAL posters* for `clean` (it only adds the title logo). Stylized or very small titles may be missed.
+
+The service reads text with PaddleOCR PP-OCRv5 (mobile models, Apache-2.0) through RapidOCR. All reading models are built into its image (no downloads at runtime); which of them run follows the request's languages (the key's poster language, English and the title's original language). With `OCR_ANIMETEXT_ENABLED=true` in the env file (compose passes it to the OCR container), the AnimeText YOLO12-s detector is used as well: it caught 94 % of titled posters instead of 86 % in a trial of 456 hand-labelled posters (130 vs 118 of 138), with the same 2–3 of 318 textless posters wrongly flagged. Its weights are **GPL-3.0** and its training data **CC-BY-NC-SA (non-commercial use only)**, so it is not in the image: set `HF_TOKEN` in the env file (a Hugging Face read token; the repository `deepghs/AnimeText_yolo` is gated, accept its terms first) or put `yolo12s_animetext.onnx` into the service's `/models` volume; the file is checked against a pinned SHA-256.
 
 ## Image sizes
 

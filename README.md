@@ -31,7 +31,10 @@ Pull artwork from TMDB (or optionally Fanart.tv and TheTVDB) and combine it with
 - **High-resolution label style** — a `High Res` label option renders each rating source's crisp, source-SVG logo (instead of the 48px official PNGs).
 - **Aspect-ratio fitting** — poster fit modes (`native`/`cover`/`pad`/`blur`) keep non-2:3 posters from being cropped.
 - **Episode blur** — optional blur for spoiler protection.
-- **Anime IDs** — `kitsu:` and `mal:` IDs with artwork straight from Kitsu / MAL and ratings from the matching IMDb / TMDB title ([details](docs/api.md#anime-ids-kitsu--mal)).
+- **Artwork source list** — order TMDB, Fanart.tv, TheTVDB, Kitsu and MAL with the arrows, switch sources off with the eye; the first source with an image wins. Sources without a key are locked and skipped ([details](docs/api.md#artwork-sources)).
+- **Prefer textless posters and title logo** — every source is asked for a poster without text first; on a textless poster the title's logo can be drawn (auto-placed clear of the badges, 40–90 % wide), with a soft shadow only where it would blend into the poster. SVG logos from TMDB are supported ([details](docs/api.md#title-logo-on-textless-posters)).
+- **Optional text check** for Kitsu / MAL posters (`OCR_ENABLED=true`, compose profile `ocr`, `make up-ocr`): a small second container reads the poster, so *Prefer textless posters* and the title logo can tell which anime posters really have no text. Optional AnimeText detector for stylized titles (`OCR_ANIMETEXT_ENABLED=true` + `HF_TOKEN`). See [Text check](docs/api.md#text-check-kitsu--mal-posters). Credits: [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) PP-OCRv5 and [RapidOCR](https://github.com/RapidAI/RapidOCR) (Apache-2.0); optional [AnimeText](https://huggingface.co/deepghs/AnimeText_yolo) detector (GPL-3.0, non-commercial training data).
+- **Anime IDs** — `kitsu:` and `mal:` IDs, with ratings from the matching IMDb / TMDB title; with Kitsu / MAL in the source list, their posters and backdrops are used for anime ([details](docs/api.md#anime-ids-kitsu--mal)).
 
 ### Ratings
 - Aggregates ratings from the MDBList, OMDb, Trakt, and TMDB APIs across all ten rating sources: IMDb, Rotten Tomatoes (critics and audience), Metacritic, TMDB, Trakt, Letterboxd, MyAnimeList, MDBList, and Roger Ebert.
@@ -40,7 +43,7 @@ Pull artwork from TMDB (or optionally Fanart.tv and TheTVDB) and combine it with
 - **Optional keyless sources** (off by default): IMDb's ratings dataset as the first IMDb source (`IMDB_RATINGS_DATASET=true`, personal / non-commercial use only) and [PublicMetaDB](https://publicmetadb.com) to fill missing Rotten Tomatoes, Metacritic, Letterboxd and Roger Ebert ratings (`PUBLICMETADB_RATINGS=true`). See [Configuration](docs/configuration.md#api-keys).
 
 ### Configuration & keys
-- **Per-key settings** — override image source, language, textless, and badge settings for each API key.
+- **Per-key settings** — override the artwork source list, language, textless / title logo, and badge settings for each API key.
 - **Multi-key pools** — comma-separated keys with automatic rotation and 429 back-off for MDBList, Fanart.tv, OMDb, and Trakt.
 - **Encrypted at rest** — service keys are encrypted in the SQLite database.
 - **Settings backup & restore** — export and import your full configuration, optionally including external service keys and API keys, from the admin panel.
