@@ -18,6 +18,9 @@ services:
       - "3000:3000"
     env_file:
       - .env
+    # Text check for Kitsu / MAL posters: start the `ocr` profile below
+    # (`docker compose --profile ocr up -d`) and set
+    # OCR_ENABLED=true in the env file. Unset = off.
     volumes:
       - openposterdb-data:/data
     healthcheck:
@@ -26,5 +29,28 @@ services:
       timeout: 3s
       retries: 20
 
+  # Optional text check service (see docs/api.md, "Text check"). Built from
+  # ./ocr; all reading models are in the image, so it runs offline (~1.4 GB uncompressed).
+  openposterdb-ocr:
+    profiles: ["ocr"]
+    build: ./ocr
+    image: openposterdb-ocr:local
+    container_name: openposterdb-ocr
+    restart: unless-stopped
+    # Settings come from the env file, but only these (the app's secrets stay
+    # out of this container):
+    #   OCR_ANIMETEXT_ENABLED=true  optional AnimeText detector (better recall;
+    #     GPL-3.0 weights, CC-BY-NC-SA training data = non-commercial use only)
+    #   HF_TOKEN=hf_...  its Hugging Face repo is gated: a read token, or put
+    #     the model file into the openposterdb-ocr-models volume instead
+    #   OCR_MAX_SECONDS=8  time budget per poster (below the app's 10 s timeout)
+    environment:
+      OCR_ANIMETEXT_ENABLED: ${OCR_ANIMETEXT_ENABLED:-false}
+      HF_TOKEN: ${HF_TOKEN:-}
+      OCR_MAX_SECONDS: ${OCR_MAX_SECONDS:-8}
+    volumes:
+      - openposterdb-ocr-models:/models
+
 volumes:
   openposterdb-data:
+  openposterdb-ocr-models:

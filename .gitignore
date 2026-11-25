@@ -14,3 +14,6 @@ test-report/
 # not committed (per scripts/README.md guidance).
 scripts/*.tsv
 api-go/coverage.out
+
+# Python bytecode (ocr/)
+__pycache__/
