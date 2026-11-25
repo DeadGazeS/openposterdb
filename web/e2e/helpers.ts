@@ -17,6 +17,15 @@ export async function resetGlobalSettings(request: APIRequestContext, token: str
     headers: { Authorization: `Bearer ${token}` },
     data: {
       image_source: 't',
+      // image_source only moves Fanart.tv within the stored order; reset the
+      // whole list (and the options that came with it) so a spec that
+      // reordered or switched off a source can't leak into the next one.
+      artwork_order: 't,f,v',
+      original_lang_first: false,
+      title_logo: false,
+      title_logo_position: 'auto',
+      title_logo_size: 70,
+      title_logo_kitsu_mal: false,
       lang: 'en',
       textless: false,
       ratings_order: 'mal,imdb,lb,rt,mc,rta,tmdb,trakt,mdblist,ebert',

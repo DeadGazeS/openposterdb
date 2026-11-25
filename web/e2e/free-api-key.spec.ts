@@ -187,7 +187,8 @@ test.describe('free API key card', () => {
     // ID type select
     const idTypeSelect = page.locator('#free-id-type')
     await expect(idTypeSelect).toBeVisible()
-    await expect(idTypeSelect).toContainText('IMDb')
+    // Auto is the default: it reads the type from the id (tt… → IMDb).
+    await expect(idTypeSelect).toContainText('Auto')
 
     // Image type select
     const imageTypeSelect = page.locator('#free-image-type')

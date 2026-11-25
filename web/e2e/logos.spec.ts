@@ -55,8 +55,10 @@ test.describe('logos page', () => {
   test('fetch modal has correct id type options', async ({ page }) => {
     await page.click('button:has-text("Fetch")')
     const trigger = page.getByTestId('fetch-id-type-select')
-    await expect(trigger).toContainText('IMDb')
+    // Auto is the default: it reads the type from the id itself.
+    await expect(trigger).toContainText('Auto')
     await trigger.click()
+    await expect(page.getByRole('option', { name: 'Auto' })).toBeVisible()
     await expect(page.getByRole('option', { name: 'IMDb' })).toBeVisible()
     await expect(page.getByRole('option', { name: 'TMDb' })).toBeVisible()
     await expect(page.getByRole('option', { name: 'TVDB' })).toBeVisible()
