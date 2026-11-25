@@ -307,23 +307,65 @@ describe('FreeApiKeyCard', () => {
 
     // Set poster-only controls and general image controls
     await setSelectById(wrapper, 'free-badge-direction', 'v')
-    await setSelectById(wrapper, 'free-image-source', 'f')
+    await wrapper.find('[data-testid="free-custom-artwork-order"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-testid="artwork-up-f"]').trigger('click')
     await setSelectById(wrapper, 'free-textless', 'true')
     expect(findCurlCode(wrapper).text()).toContain('badge_direction=v')
-    expect(findCurlCode(wrapper).text()).toContain('image_source=f')
+    expect(findCurlCode(wrapper).text()).toContain('artwork_order=f%2Ct%2Cv')
     expect(findCurlCode(wrapper).text()).toContain('textless=true')
 
     // Switch to logo — poster-only controls should reset, source persists
     await setSelectById(wrapper, 'free-image-type', 'logo')
     expect(findCurlCode(wrapper).text()).not.toContain('badge_direction=')
     expect(findCurlCode(wrapper).text()).not.toContain('textless=')
-    expect(findCurlCode(wrapper).text()).toContain('image_source=f')
+    expect(findCurlCode(wrapper).text()).toContain('artwork_order=f%2Ct%2Cv')
 
     // Switch back to poster — poster-only controls at defaults, source still set
     await setSelectById(wrapper, 'free-image-type', 'poster')
     expect(findCurlCode(wrapper).text()).not.toContain('badge_direction=')
     expect(findCurlCode(wrapper).text()).not.toContain('textless=')
-    expect(findCurlCode(wrapper).text()).toContain('image_source=f')
+    expect(findCurlCode(wrapper).text()).toContain('artwork_order=f%2Ct%2Cv')
+  })
+
+  it('sends no artwork_order until a custom order differs from the default', async () => {
+    const wrapper = mountCard(true)
+    expect(findCurlCode(wrapper).text()).not.toContain('artwork_order')
+    await wrapper.find('[data-testid="free-custom-artwork-order"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="artwork-sources"]').exists()).toBe(true)
+    expect(findCurlCode(wrapper).text()).not.toContain('artwork_order')
+    await wrapper.find('[data-testid="artwork-eye-k"]').trigger('click')
+    expect(findCurlCode(wrapper).text()).toContain('artwork_order=k%2Ct%2Cf%2Cv')
+  })
+
+  it('locks a source the server has no key for', async () => {
+    const wrapper = mountCard(true, makeDefaults({ fanart_available: false, tvdb_available: true }))
+    await wrapper.find('[data-testid="free-custom-artwork-order"]').trigger('click')
+    await flushPromises()
+    expect((wrapper.find('[data-testid="artwork-eye-f"]').element as HTMLButtonElement).disabled).toBe(true)
+    expect(wrapper.find('[data-testid="artwork-no-key-f"]').exists()).toBe(true)
+  })
+
+  it('Auto is the default id type; the curl shows the type the id names', async () => {
+    const wrapper = mountCard(true)
+    expect(findCurlCode(wrapper).text()).toContain('/imdb/poster-default/tt0013442.jpg')
+    await wrapper.find('input#free-id-value').setValue('movie-278')
+    expect(findCurlCode(wrapper).text()).toContain('/tmdb/poster-default/movie-278.jpg')
+  })
+
+  it('Auto tries a plain number as TVDB, then Kitsu, then MAL', async () => {
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:x')
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({ ok: false, status: 404 })
+      .mockResolvedValueOnce({ ok: true, blob: () => Promise.resolve(new Blob(['img'])) })
+    vi.stubGlobal('fetch', fetchMock)
+    const wrapper = mountCard(true)
+    await wrapper.find('input#free-id-value').setValue('13658')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(fetchMock.mock.calls.map(c => String(c[0]).split('/').slice(-3, -2)[0])).toEqual(['tvdb', 'kitsu'])
+    expect(wrapper.find('img[alt="Fetched result"]').exists()).toBe(true)
   })
 
   it('resets per-type render overrides when switching image type', async () => {
@@ -596,7 +638,6 @@ describe('FreeApiKeyCard', () => {
       poster_label_style: 't',
       poster_text_size: 150,
       ratings_limit: 5,
-      image_source: 'f',
       lang: 'de',
     }))
     const text = wrapper.text()
@@ -604,7 +645,6 @@ describe('FreeApiKeyCard', () => {
     expect(text).toContain('Label style: default (Text)')
     expect(wrapper.find('input#free-text-size').attributes('placeholder')).toContain('150%')
     expect(text).toContain('Max badges: default (5)')
-    expect(text).toContain('Source: default (Fanart.tv)')
     expect(text).toContain('Language: any (de)')
   })
 

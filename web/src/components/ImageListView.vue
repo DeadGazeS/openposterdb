@@ -4,7 +4,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { useQuery } from '@tanstack/vue-query'
 import { ChevronRight, ChevronUp, ChevronDown, Eye, Info, Loader2, Download, Trash2 } from 'lucide-vue-next'
 import { titleIdFromCacheValue } from '@/lib/utils'
-import { idTypeExample, idTypeLabel, availableIdTypesForKind } from '@/lib/idPlaceholders'
+import { artworkSourceLabel } from '@/lib/constants'
+import { idTypeExample, idTypeLabel, idTypeChoices, autoIdCandidates, AUTO_ID_TYPE } from '@/lib/idPlaceholders'
 import RefreshButton from '@/components/RefreshButton.vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -44,6 +45,13 @@ interface ImageMeta {
   // Display name (TMDB / Kitsu / AniList); null for rows cached before it
   // was stored.
   title?: string | null
+  // Where the render's artwork came from: k Kitsu, m MAL, t TMDB, f Fanart.tv,
+  // v TheTVDB; '' for renders made before it was recorded.
+  artwork_source?: string
+  // The API key that requested the image last: its name ('Free key' for the
+  // public key), null when that key was deleted or the request predates the
+  // recording.
+  last_key_name?: string | null
 }
 
 interface ListResponse {
@@ -56,6 +64,8 @@ interface ListResponse {
 const props = withDefaults(defineProps<{
   kind: 'poster' | 'logo' | 'backdrop' | 'episode'
   listFn: (page: number, pageSize: number, sortBy: string, sortDir: string) => Promise<Response>
+  /** Looks up one requested id's rows (the fetch preview's source and key). */
+  metaFn?: (key: string) => Promise<Response>
   imageFn: (key: string) => Promise<Response>
   fetchFn: (idType: string, idValue: string) => Promise<Response>
   deleteFn: (idType: string, idValue: string, scope: 'title' | 'variant') => Promise<Response>
@@ -159,6 +169,7 @@ function setPreviewUrl(url: string | null) {
 
 async function openPreview(cacheKey: string) {
   const seq = ++previewSeq
+  fetchMatchNote.value = ''
   previewKey.value = cacheKey
   previewOpen.value = true
   previewLoading.value = true
@@ -189,11 +200,13 @@ onUnmounted(() => {
 })
 
 const fetchModalOpen = ref(false)
-const fetchIdType = ref('imdb')
+const fetchIdType = ref(AUTO_ID_TYPE)
 const fetchIdValue = ref('')
 const fetchIdValuePlaceholder = computed(() => idTypeExample(fetchIdType.value).value)
 const fetchLoading = ref(false)
 const fetchError = ref('')
+// "Found as TVDB": which id type Auto matched, shown with the preview.
+const fetchMatchNote = ref('')
 
 async function fetchImage() {
   const idValue = fetchIdValue.value.trim()
@@ -203,13 +216,32 @@ async function fetchImage() {
   fetchError.value = ''
 
   try {
-    const res = await props.fetchFn(fetchIdType.value, idValue)
-    if (!res.ok) {
-      const text = await res.text()
-      try { fetchError.value = JSON.parse(text).error || text } catch { fetchError.value = text || `Error ${res.status}` }
+    // Auto works the id type out from the id; a plain number is tried as TVDB,
+    // Kitsu and MAL in turn (a 404 moves on, anything else stops).
+    const auto = fetchIdType.value === AUTO_ID_TYPE
+    const types = auto ? autoIdCandidates(idValue, props.kind) : [fetchIdType.value]
+    if (types.length === 0) {
+      fetchError.value = `Not a recognised id: ${idValue}. Use an IMDb id (tt…), a TMDb id (movie-…, series-…) or a number.`
       return
     }
-    const fetchedKey = `${fetchIdType.value}/${idValue}`
+    let res: Response | null = null
+    let matched = types[0]!
+    for (const t of types) {
+      res = await props.fetchFn(t, idValue)
+      matched = t
+      if (res.ok || res.status !== 404) break
+    }
+    if (!res || !res.ok) {
+      const text = res ? await res.text() : ''
+      let message = text || `Error ${res?.status}`
+      try { message = JSON.parse(text).error || message } catch { /* plain text body */ }
+      fetchError.value = auto && types.length > 1
+        ? `Not found as ${types.map(idTypeLabel).join(', ')}: ${message}`
+        : message
+      return
+    }
+    fetchMatchNote.value = auto ? `Found as ${idTypeLabel(matched)}` : ''
+    const fetchedKey = `${matched}/${idValue}`
     // Use the image bytes from the fetch response directly for preview,
     // since the cache key used by imageFn may not match the full variant key.
     const blob = await res.blob()
@@ -221,6 +253,7 @@ async function fetchImage() {
     previewLoading.value = false
     setPreviewUrl(URL.createObjectURL(blob))
     refetch()
+    lookUpItem(fetchedKey)
   } catch (e) {
     fetchError.value = e instanceof Error ? e.message : 'Fetch failed'
   } finally {
@@ -230,6 +263,7 @@ async function fetchImage() {
 
 function openFetchModal() {
   fetchError.value = ''
+  fetchMatchNote.value = ''
   fetchModalOpen.value = true
 }
 
@@ -630,6 +664,46 @@ function openMoreInfo(cacheKey: string) {
 function closeMoreInfo() {
   moreInfoOpen.value = false
 }
+// Rows looked up for a fetched id (metaFn): the fetched image need not be on
+// the loaded page, and the page refetch may not have landed yet.
+const lookedUp = ref<Record<string, ImageMeta | undefined>>({})
+async function lookUpItem(key: string) {
+  if (!props.metaFn) return
+  try {
+    const res = await props.metaFn(key)
+    if (!res.ok) return
+    const body = await res.json() as { items?: ImageMeta[] }
+    lookedUp.value = { ...lookedUp.value, [key]: body.items?.[0] }
+  } catch {
+    // The preview falls back to the loaded page.
+  }
+}
+
+// The source a cached render's artwork came from: the fetched id's own
+// lookup, else the loaded page.
+function itemFor(cacheKey: string): ImageMeta | undefined {
+  const fetched = lookedUp.value[cacheKey]
+  if (fetched) return fetched
+  // A fetch previews under "imdb/tt1" while the list holds the full cache key
+  // ("imdb/tt1_t_en@…"): match the key itself or a variant of it, the most
+  // recently updated first.
+  const items = data.value?.items ?? []
+  const exact = items.find(i => i.cache_key === cacheKey)
+  if (exact) return exact
+  return items
+    .filter(i => i.cache_key.startsWith(cacheKey) && '_@'.includes(i.cache_key.charAt(cacheKey.length)))
+    .sort((a, b) => b.updated_at - a.updated_at)[0]
+}
+function artworkSourceOf(cacheKey: string): string {
+  return artworkSourceLabel(itemFor(cacheKey)?.artwork_source)
+}
+const previewArtworkSource = computed(() => artworkSourceOf(previewKey.value))
+function lastKeyOf(cacheKey: string): string {
+  return itemFor(cacheKey)?.last_key_name || '—'
+}
+const previewLastKey = computed(() => lastKeyOf(previewKey.value))
+const moreInfoLastKey = computed(() => lastKeyOf(moreInfoKey.value))
+const moreInfoArtworkSource = computed(() => artworkSourceOf(moreInfoKey.value))
 const breakdown = computed<CacheKeyBreakdown | null>(() =>
   moreInfoKey.value ? parseCacheKey(moreInfoKey.value) : null,
 )
@@ -691,6 +765,7 @@ const skeletonClass = computed(() => {
             <TableHead class="w-24">ID Type</TableHead>
             <TableHead class="w-40">ID Value</TableHead>
             <TableHead class="w-56">Title</TableHead>
+            <TableHead class="w-28" data-testid="source-header">Source</TableHead>
             <TableHead class="w-32">
               <button
                 type="button"
@@ -706,6 +781,7 @@ const skeletonClass = computed(() => {
                 </span>
               </button>
             </TableHead>
+            <TableHead class="w-32" data-testid="last-key-header">Last requested by</TableHead>
             <TableHead class="w-32">
               <button
                 type="button"
@@ -756,7 +832,7 @@ const skeletonClass = computed(() => {
         </TableHeader>
         <TableBody>
           <TableRow v-if="groups.length === 0">
-            <TableCell colspan="9" class="text-center text-muted-foreground">No {{ kindLabelPlural }} cached yet.</TableCell>
+            <TableCell colspan="11" class="text-center text-muted-foreground">No {{ kindLabelPlural }} cached yet.</TableCell>
           </TableRow>
           <template v-for="group in groups" :key="group.key">
             <TableRow class="cursor-pointer" @click="openPreview(group.preferred.cache_key)">
@@ -780,7 +856,9 @@ const skeletonClass = computed(() => {
               <TableCell>{{ parseKey(group.preferred.cache_key).idType }}</TableCell>
               <TableCell>{{ shortIdFromCacheKey(group.preferred.cache_key) }}</TableCell>
               <TableCell class="max-w-56 truncate" :title="group.preferred.title ?? undefined" data-testid="title-cell">{{ group.preferred.title || '—' }}</TableCell>
+              <TableCell data-testid="source-cell">{{ artworkSourceLabel(group.preferred.artwork_source) }}</TableCell>
               <TableCell>{{ formatReleaseDate(group.preferred.release_date) }}</TableCell>
+              <TableCell class="max-w-32 truncate" :title="group.preferred.last_key_name ?? undefined" data-testid="last-key-cell">{{ group.preferred.last_key_name || '—' }}</TableCell>
               <TableCell>{{ relativeTime(group.preferred.last_accessed) }}</TableCell>
               <TableCell>{{ relativeTime(group.preferred.updated_at) }}</TableCell>
               <TableCell>{{ relativeTime(group.preferred.created_at) }}</TableCell>
@@ -823,7 +901,9 @@ const skeletonClass = computed(() => {
               <TableCell>{{ parseKey(item.cache_key).idType }}</TableCell>
               <TableCell>{{ shortIdFromCacheKey(item.cache_key) }}</TableCell>
               <TableCell class="max-w-56 truncate" :title="item.title ?? undefined" data-testid="title-cell">{{ item.title || '—' }}</TableCell>
+              <TableCell data-testid="source-cell">{{ artworkSourceLabel(item.artwork_source) }}</TableCell>
               <TableCell>{{ formatReleaseDate(item.release_date) }}</TableCell>
+              <TableCell class="max-w-32 truncate" :title="item.last_key_name ?? undefined" data-testid="last-key-cell">{{ item.last_key_name || '—' }}</TableCell>
               <TableCell>{{ relativeTime(item.last_accessed) }}</TableCell>
               <TableCell>{{ relativeTime(item.updated_at) }}</TableCell>
               <TableCell>{{ relativeTime(item.created_at) }}</TableCell>
@@ -881,7 +961,7 @@ const skeletonClass = computed(() => {
                 <SelectValue placeholder="Select ID type" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem v-for="t in availableIdTypesForKind(props.kind)" :key="t" :value="t">{{ idTypeLabel(t) }}</SelectItem>
+                <SelectItem v-for="t in idTypeChoices(props.kind)" :key="t" :value="t">{{ idTypeLabel(t) }}</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -889,6 +969,9 @@ const skeletonClass = computed(() => {
             <Label>ID Value</Label>
             <Input v-model="fetchIdValue" :placeholder="fetchIdValuePlaceholder" />
           </div>
+          <p v-if="fetchIdType === AUTO_ID_TYPE" class="text-xs text-muted-foreground" data-testid="fetch-auto-hint">
+            Auto reads the type from the id: tt… is IMDb, movie-… / series-… is TMDb. A plain number is tried as TVDB, then Kitsu, then MAL.
+          </p>
           <p v-if="fetchError" class="text-sm text-destructive">{{ fetchError }}</p>
           <div class="flex justify-end">
             <Button type="submit" :disabled="fetchLoading || !fetchIdValue.trim()">
@@ -956,6 +1039,8 @@ const skeletonClass = computed(() => {
       <DialogContent :class="previewSizeClass">
         <DialogHeader>
           <DialogTitle class="min-w-0 break-all pr-8 font-mono text-sm">{{ previewKey }}</DialogTitle>
+          <p v-if="fetchMatchNote" class="text-xs text-muted-foreground" data-testid="fetch-match-note">{{ fetchMatchNote }}</p>
+          <p class="text-xs text-muted-foreground" data-testid="preview-artwork-source">Artwork from {{ previewArtworkSource }} · last requested by {{ previewLastKey }}</p>
         </DialogHeader>
         <div class="flex items-center justify-center min-h-[200px] min-w-0">
           <Skeleton v-if="previewLoading" :class="skeletonClass" />
@@ -980,7 +1065,9 @@ const skeletonClass = computed(() => {
             <dt class="text-muted-foreground">ID Type</dt><dd class="font-mono">{{ breakdown.idType }}</dd>
             <dt class="text-muted-foreground">ID Value</dt><dd class="font-mono">{{ breakdown.idValue }}</dd>
             <dt class="text-muted-foreground">Kind</dt><dd>{{ breakdown.variant.kind }}</dd>
-            <dt class="text-muted-foreground">Source</dt><dd>{{ breakdown.variant.source }}</dd>
+            <dt class="text-muted-foreground">Artwork from</dt><dd data-testid="breakdown-artwork-source">{{ moreInfoArtworkSource }}</dd>
+            <dt class="text-muted-foreground">Last requested by</dt><dd data-testid="breakdown-last-key">{{ moreInfoLastKey }}</dd>
+            <dt class="text-muted-foreground">Preferred source</dt><dd>{{ breakdown.variant.source }}</dd>
             <dt class="text-muted-foreground">Language</dt><dd>{{ breakdown.variant.lang || '—' }}</dd>
           </dl>
           <div>

@@ -175,6 +175,8 @@ const ADMIN_IMAGE_ENDPOINTS: Record<ImageListKind, AdminImageEndpoints> = {
 interface AdminImageApi {
   clear: () => Promise<Response>
   list: (page: number, pageSize: number, sortBy?: string, sortDir?: string) => Promise<Response>
+  /** The rows of one requested id ("imdb/tt1": the key and its variants). */
+  meta: (key: string) => Promise<Response>
   image: (key: string) => Promise<Response>
   fetch: (idType: string, idValue: string) => Promise<Response>
   purge: (idType: string, idValue: string, scope?: PurgeScope) => Promise<Response>
@@ -188,6 +190,7 @@ function makeAdminImageApi(cfg: AdminImageEndpoints): AdminImageApi {
     clear: () => del(`/api/admin/${cfg.plural}`),
     list: (page, pageSize, sortBy, sortDir) =>
       get(buildUrl(`/api/admin/${cfg.plural}`, { page, page_size: pageSize, sort_by: sortBy, sort_dir: sortDir })),
+    meta: (key) => get(buildUrl(`/api/admin/${cfg.plural}`, { key })),
     image: (key) => get(`/api/admin/${cfg.plural}/${key}${cfg.imageSuffix}`),
     // Encoded like purge: a typed id with '?', '#' or '/' must not change the path.
     fetch: (idType, idValue) =>
@@ -304,6 +307,7 @@ export type ImageListKind = 'poster' | 'logo' | 'backdrop' | 'episode'
 function buildImageListConfig(api: AdminImageApi) {
   return {
     listFn: api.list,
+    metaFn: api.meta,
     imageFn: api.image,
     fetchFn: api.fetch,
     deleteFn: api.purge,

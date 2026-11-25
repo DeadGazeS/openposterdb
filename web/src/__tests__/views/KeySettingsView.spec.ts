@@ -38,6 +38,7 @@ function mountView() {
     global: {
       plugins: [createPinia()],
       stubs: {
+        RouterLink: { template: '<a><slot /></a>' },
         Button: {
           template: '<button @click="$emit(\'click\')"><slot /></button>',
           props: ['disabled', 'variant', 'size'],

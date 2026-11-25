@@ -13,11 +13,13 @@ import {
   BADGE_DIRECTION_LABELS,
   LABEL_STYLE_LABELS,
   BADGE_SHAPE_LABELS,
-  IMAGE_SOURCE_LABELS,
   POSTER_FIT_LABELS,
+  DEFAULT_ARTWORK_ORDER,
+  parseArtworkOrder,
 } from '@/lib/constants'
-import { idTypeExample, idTypeLabel, availableIdTypesForKind } from '@/lib/idPlaceholders'
+import { idTypeExample, idTypeLabel, idTypeChoices, autoIdCandidates, AUTO_ID_TYPE } from '@/lib/idPlaceholders'
 import RatingsOrderList from '@/components/RatingsOrderList.vue'
+import ArtworkSourcesList from '@/components/ArtworkSourcesList.vue'
 import LayoutEditor from '@/components/LayoutEditor.vue'
 import type { ImageLayout } from '@/lib/layout'
 import { parseLayout, layoutToJSON } from '@/lib/layout'
@@ -49,7 +51,9 @@ onMounted(() => {
   if (auth.freeApiKeyEnabled) auth.loadFreeKeyDefaults()
 })
 
-const idType = ref<'imdb' | 'tmdb' | 'tvdb'>('imdb')
+// Auto (the default) works the id type out from the id, as the admin fetch
+// dialog does; a plain number is tried as TVDB, Kitsu, MAL in turn.
+const idType = ref<string>(AUTO_ID_TYPE)
 const imageType = ref<'poster' | 'logo' | 'backdrop' | 'episode'>('poster')
 const idValue = ref('tt0013442')
 const lang = ref('any')
@@ -67,7 +71,14 @@ const badgeShape = ref('default')
 const badgeAlpha = ref<string | number>('')
 const ratingsLimit = ref('default')
 const badgeDirection = ref('default')
-const imageSource = ref('default')
+// Artwork source order: the server default unless "Custom artwork order" is
+// ticked; then the list below is sent as ?artwork_order=.
+const customArtworkOrder = ref(false)
+const artworkOrder = ref(DEFAULT_ARTWORK_ORDER)
+const defaultArtworkOrder = computed(() => parseArtworkOrder(defaults.value?.artwork_order).join(','))
+watch(customArtworkOrder, (on) => {
+  if (on) artworkOrder.value = defaultArtworkOrder.value
+})
 const textless = ref('default')
 const posterFit = ref('default')
 // Backdrop-only edge insets (percent of dimension). Empty = use the server
@@ -210,7 +221,6 @@ const badgeAlphaDefaultLabel = computed(() => {
   const a = typeDefaults.value?.badge_alpha
   return a == null ? 'default (80%)' : `default (${a}%)`
 })
-const imageSourceDefaultLabel = computed(() => annotate('Source', defaults.value?.image_source, IMAGE_SOURCE_LABELS))
 const badgeDirectionDefaultLabel = computed(() => annotate('Direction', typeDefaults.value?.badge_direction, BADGE_DIRECTION_LABELS))
 const textlessDefaultLabel = computed(() =>
   defaults.value ? `Textless: default (${defaults.value.textless ? 'Yes' : 'No'})` : 'Textless: default',
@@ -247,12 +257,20 @@ watch(imageType, (newType) => {
   edgeInsetX.value = ''
   edgeInsetY.value = ''
   blur.value = 'default'
-  // image_source is a single global default shared by every type, so it persists
-  // across switches — except episode, which doesn't accept the param.
-  if (newType === 'episode') {
-    imageSource.value = 'default'
-  }
+  // The artwork order is one global default shared by every type, so it
+  // persists across switches (episodes always come from TMDB and ignore it).
+  // Kitsu/MAL ids don't exist for logos and episodes: back to Auto.
+  if (!idTypeChoices(newType).includes(idType.value)) idType.value = AUTO_ID_TYPE
 })
+
+// The id types a request tries: Auto's candidates, or the chosen type.
+const idTypeCandidates = computed(() => {
+  const id = idValue.value.trim()
+  return idType.value === AUTO_ID_TYPE ? autoIdCandidates(id, imageType.value) : [idType.value]
+})
+// The type shown in the curl example: Auto's first candidate (IMDb until the
+// id says otherwise).
+const curlIdType = computed(() => idTypeCandidates.value[0] ?? 'imdb')
 
 const apiBase = import.meta.env.VITE_API_URL || ''
 
@@ -312,7 +330,10 @@ const queryString = computed(() => {
   if (layoutChanged.value) params.layout = layoutToJSON(layout.value)
 
   if (imageType.value !== 'logo') params.badge_direction = setIf(badgeDirection.value, 'default')
-  if (imageType.value !== 'episode') params.image_source = setIf(imageSource.value, 'default')
+  if (imageType.value !== 'episode' && customArtworkOrder.value) {
+    const order = parseArtworkOrder(artworkOrder.value).join(',')
+    if (order !== defaultArtworkOrder.value) params.artwork_order = order
+  }
   if (imageType.value === 'poster') {
     params.textless = setIf(textless.value, 'default')
     params.fit = setIf(posterFit.value, 'default')
@@ -331,7 +352,7 @@ const queryString = computed(() => {
 const curlExample = computed(() => {
   const id = idValue.value.trim() || idPlaceholder.value
   const ext = imageType.value === 'logo' ? 'png' : 'jpg'
-  return `curl -o ${imageType.value}.${ext} "${window.location.origin}/${FREE_API_KEY}/${idType.value}/${imageType.value}-default/${id}.${ext}${queryString.value}"`
+  return `curl -o ${imageType.value}.${ext} "${window.location.origin}/${FREE_API_KEY}/${curlIdType.value}/${imageType.value}-default/${id}.${ext}${queryString.value}"`
 })
 
 const resultClass = computed(() => {
@@ -350,12 +371,22 @@ async function handleFetch() {
   const prevUrl = resultUrl.value
 
   const ext = imageType.value === 'logo' ? 'png' : 'jpg'
-  // Encoded: a typed id with ? # or / must not change the path or query.
-  const url = `${apiBase}/${FREE_API_KEY}/${idType.value}/${imageType.value}-default/${encodeURIComponent(id)}.${ext}${queryString.value}`
+  const types = idTypeCandidates.value
+  if (types.length === 0) {
+    fetchError.value = `Not a recognised id: ${id}. Use an IMDb id (tt…), a TMDb id (movie-…, series-…) or a number.`
+    fetchLoading.value = false
+    return
+  }
 
   try {
-    const res = await fetch(url)
-    if (!res.ok) throw new Error(res.status === 404 ? 'Not found — check the ID and try again' : `Server error (${res.status})`)
+    // Auto tries its candidates in turn: a 404 moves on, anything else stops.
+    let res: Response | null = null
+    for (const t of types) {
+      // Encoded: a typed id with ? # or / must not change the path or query.
+      res = await fetch(`${apiBase}/${FREE_API_KEY}/${t}/${imageType.value}-default/${encodeURIComponent(id)}.${ext}${queryString.value}`)
+      if (res.ok || res.status !== 404) break
+    }
+    if (!res || !res.ok) throw new Error(!res || res.status === 404 ? 'Not found — check the ID and try again' : `Server error (${res.status})`)
     const blob = await res.blob()
     resultImageType.value = imageType.value
     resultUrl.value = URL.createObjectURL(blob)
@@ -513,16 +544,25 @@ async function handleFetch() {
               class="bg-background flex-1 min-w-[120px]"
             />
           </div>
-          <Select v-if="imageType !== 'episode'" v-model="imageSource">
-            <SelectTrigger id="free-image-source" aria-label="Image source" class="bg-background">
-              <SelectValue placeholder="Source: default" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="default" :key="imageSourceDefaultLabel">{{ imageSourceDefaultLabel }}</SelectItem>
-              <SelectItem value="t">TMDB</SelectItem>
-              <SelectItem value="f">Fanart.tv</SelectItem>
-            </SelectContent>
-          </Select>
+          <div v-if="imageType !== 'episode'" class="sm:col-span-2 space-y-2" data-testid="free-artwork-order">
+            <div class="flex items-center gap-2">
+              <Checkbox
+                id="free-custom-artwork-order"
+                :model-value="customArtworkOrder"
+                class="bg-background"
+                data-testid="free-custom-artwork-order"
+                @update:model-value="(v) => customArtworkOrder = !!v"
+              />
+              <Label for="free-custom-artwork-order" class="text-sm">Custom artwork order</Label>
+            </div>
+            <ArtworkSourcesList
+              v-if="customArtworkOrder"
+              v-model="artworkOrder"
+              compact
+              :fanart-available="defaults?.fanart_available ?? true"
+              :tvdb-available="defaults?.tvdb_available ?? true"
+            />
+          </div>
           <template v-if="imageType === 'poster'">
             <Select v-model="textless">
               <SelectTrigger id="free-textless" aria-label="Textless" class="bg-background">
@@ -652,7 +692,7 @@ async function handleFetch() {
               <SelectValue placeholder="ID type" />
             </SelectTrigger>
               <SelectContent>
-                <SelectItem v-for="t in availableIdTypesForKind(imageType)" :key="t" :value="t">{{ idTypeLabel(t) }}</SelectItem>
+                <SelectItem v-for="t in idTypeChoices(imageType)" :key="t" :value="t">{{ idTypeLabel(t) }}</SelectItem>
               </SelectContent>
           </Select>
           <Select v-model="imageType">

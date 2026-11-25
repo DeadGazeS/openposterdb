@@ -16,9 +16,12 @@ import {
 } from '@/components/ui/select'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import RatingsOrderList from '@/components/RatingsOrderList.vue'
+import InfoTip from '@/components/InfoTip.vue'
+import ArtworkSourcesList from '@/components/ArtworkSourcesList.vue'
+import { Input } from '@/components/ui/input'
 import KindSettingsPanel from '@/components/KindSettingsPanel.vue'
 import type { PreviewKind, PreviewParams, RenderSettings, SaveSettingsPayload, SourceColors } from '@/lib/settings'
-import { LANGUAGES, ALL_RATING_SOURCES, RATING_COLOR_ROWS, SOURCE_BADGE_SAMPLES, parseRatingsOrder, parseRatingsExclude } from '@/lib/constants'
+import { LANGUAGES, ALL_RATING_SOURCES, parseArtworkOrder, RATING_COLOR_ROWS, SOURCE_BADGE_SAMPLES, parseRatingsOrder, parseRatingsExclude } from '@/lib/constants'
 import type { ImageLayout } from '@/lib/layout'
 import { parseLayout, layoutToJSON, layoutTotal } from '@/lib/layout'
 import { apiUrl, colorsQuery } from '@/lib/api'
@@ -77,23 +80,28 @@ const activeTab = computed<FormTab>({
   },
 })
 
-const editFanart = ref(props.settings.image_source === 'f')
-// Kitsu/MAL opt-ins (RenderSettings.use_kitsu + use_mal). Each defaults
-// to true so anime paths work out of the box. The warning beneath the
-// checkboxes explains the always-on fallback semantics — even when
-// unchecked, Kitsu/MAL may still resolve an imdb:{kitsu_id}/{mal_id}
-// request when imdb/tmdb/tvdb don't have the key (see resolveWithFallback
-// gating in image/serve.go).
-const editUseKitsu = ref(props.settings.use_kitsu ?? true)
-const editUseMAL = ref(props.settings.use_mal ?? true)
-// Anime artwork preference (RenderSettings.anime_artwork, NOTES.md #7) —
-// only takes effect while both toggles above are on.
-type AnimeArtwork = 'id' | 'kitsu' | 'mal'
-const editAnimeArtwork = ref<AnimeArtwork>(props.settings.anime_artwork ?? 'id')
-const animeArtworkActive = computed(() => editUseKitsu.value && editUseMAL.value)
+// Artwork source list (RenderSettings.artwork_order, e.g. "t,f,v"): replaces the
+// Fanart.tv checkbox, the Kitsu / MAL checkboxes and the anime artwork select.
+// Settings from a server that predates it still carry image_source only.
+function artworkOrderOf(s: RenderSettings): string {
+  return s.artwork_order || (s.image_source === 'f' ? 'f,t,v' : 't,f,v')
+}
+const editArtworkOrder = ref(artworkOrderOf(props.settings))
+// Original language before English in the poster / logo language order.
+const editOriginalLangFirst = ref(props.settings.original_lang_first ?? false)
+// Title logo on textless posters (position auto/top/center/bottom, width in % of the poster).
+type TitleLogoPosition = 'auto' | 'top' | 'center' | 'bottom'
+const editTitleLogo = ref(props.settings.title_logo ?? false)
+const editTitleLogoPosition = ref<TitleLogoPosition>(props.settings.title_logo_position ?? 'auto')
+const editTitleLogoSize = ref(props.settings.title_logo_size ?? 70)
+const editTitleLogoKitsuMal = ref(props.settings.title_logo_kitsu_mal ?? false)
 const editLang = ref(props.settings.lang || 'en')
 const editTextless = ref(props.settings.textless)
-const editSource = computed(() => editFanart.value ? 'f' : 't')
+// Older servers read image_source; it follows the list (Fanart.tv ahead of TMDB and TheTVDB).
+const editSource = computed(() => {
+  const first = parseArtworkOrder(editArtworkOrder.value).find(k => k === 't' || k === 'f' || k === 'v')
+  return first === 'f' ? 'f' : 't'
+})
 const editRatingsOrder = ref<string[]>(parseRatingsOrder(props.settings.ratings_order))
 // Excluded sources are stored as only the explicitly-checked keys (unlike order,
 // which is normalised to include every source).
@@ -120,8 +128,8 @@ const editLogoLogoSize = ref(props.settings.logo_logo_size ?? 100)
 const editBackdropLogoSize = ref(props.settings.backdrop_logo_size ?? 100)
 const editLogoLayout = ref<ImageLayout>(parseLayout(props.settings.logo_layout, 'logo'))
 const editBackdropLayout = ref<ImageLayout>(parseLayout(props.settings.backdrop_layout, 'backdrop'))
-const editBackdropEdgeInsetX = ref(props.settings.backdrop_edge_inset_x ?? 0)
-const editBackdropEdgeInsetY = ref(props.settings.backdrop_edge_inset_y ?? 0)
+const editBackdropEdgeInsetX = ref<number | ''>(props.settings.backdrop_edge_inset_x ?? 0)
+const editBackdropEdgeInsetY = ref<number | ''>(props.settings.backdrop_edge_inset_y ?? 0)
 const editEpisodeBadgeStyle = ref(props.settings.episode_badge_style || 'v')
 const editEpisodeLabelStyle = ref(props.settings.episode_label_style || 'o')
 const editEpisodeTextSize = ref(props.settings.episode_text_size ?? 100)
@@ -147,10 +155,12 @@ const backdropTotal = computed(() => layoutTotal(editBackdropLayout.value))
 const episodeTotal = computed(() => layoutTotal(editEpisodeLayout.value))
 
 function applySettings(s: RenderSettings) {
-  editFanart.value = s.image_source === 'f'
-  editUseKitsu.value = s.use_kitsu ?? true
-  editUseMAL.value = s.use_mal ?? true
-  editAnimeArtwork.value = s.anime_artwork ?? 'id'
+  editArtworkOrder.value = artworkOrderOf(s)
+  editOriginalLangFirst.value = s.original_lang_first ?? false
+  editTitleLogo.value = s.title_logo ?? false
+  editTitleLogoPosition.value = s.title_logo_position ?? 'auto'
+  editTitleLogoSize.value = s.title_logo_size ?? 70
+  editTitleLogoKitsuMal.value = s.title_logo_kitsu_mal ?? false
   editLang.value = s.lang || 'en'
   editTextless.value = s.textless
   editRatingsOrder.value = parseRatingsOrder(s.ratings_order)
@@ -221,7 +231,12 @@ let syncing = false
 
 function editsSnapshot() {
   return {
-    source: editSource.value,
+    artwork_order: parseArtworkOrder(editArtworkOrder.value).join(','),
+    original_lang_first: editOriginalLangFirst.value,
+    title_logo: editTitleLogo.value,
+    title_logo_position: editTitleLogoPosition.value,
+    title_logo_size: coerceTitleLogoSize(editTitleLogoSize.value),
+    title_logo_kitsu_mal: editTitleLogoKitsuMal.value,
     lang: editLang.value,
     textless: editTextless.value,
     ratings_order: editRatingsOrder.value.join(','),
@@ -266,9 +281,6 @@ function editsSnapshot() {
     logo_badge_alpha: editLogoBadgeAlpha.value,
     backdrop_badge_alpha: editBackdropBadgeAlpha.value,
     episode_badge_alpha: editEpisodeBadgeAlpha.value,
-    use_kitsu: editUseKitsu.value,
-    use_mal: editUseMAL.value,
-    anime_artwork: editAnimeArtwork.value,
     colors: editColors.value,
   }
 }
@@ -277,7 +289,12 @@ function editsSnapshot() {
 
 function settingsSnapshot(s: RenderSettings) {
   return {
-    source: s.image_source,
+    artwork_order: parseArtworkOrder(artworkOrderOf(s)).join(','),
+    original_lang_first: s.original_lang_first ?? false,
+    title_logo: s.title_logo ?? false,
+    title_logo_position: s.title_logo_position ?? 'auto',
+    title_logo_size: coerceTitleLogoSize(s.title_logo_size ?? 70),
+    title_logo_kitsu_mal: s.title_logo_kitsu_mal ?? false,
     lang: s.lang || 'en',
     textless: s.textless,
     ratings_order: parseRatingsOrder(s.ratings_order).join(','),
@@ -322,9 +339,6 @@ function settingsSnapshot(s: RenderSettings) {
     logo_badge_alpha: s.logo_badge_alpha ?? 80,
     backdrop_badge_alpha: s.backdrop_badge_alpha ?? 80,
     episode_badge_alpha: s.episode_badge_alpha ?? 80,
-    use_kitsu: s.use_kitsu ?? true,
-    use_mal: s.use_mal ?? true,
-    anime_artwork: s.anime_artwork ?? 'id',
     colors: s.colors ?? {},
   }
 }
@@ -369,8 +383,14 @@ function revertEdits() {
 // An emptied `v-model.number` input yields '' (and a partial entry can yield a
 // non-integer); the backend types edge insets as a required i32, so send a clean,
 // clamped integer to avoid a 400 mid-edit. Matches the server's 0–50 clamp.
-function coerceInset(value: number): number {
-  return Number.isFinite(value) ? Math.min(50, Math.max(0, Math.round(value))) : 0
+function coerceInset(value: number | ''): number {
+  const n = Number(value)
+  return Number.isFinite(n) ? Math.min(50, Math.max(0, Math.round(n))) : 0
+}
+
+// The title logo width is 40-90 % of the poster; an emptied number input yields ''.
+function coerceTitleLogoSize(value: number): number {
+  return Number.isFinite(value) ? Math.min(90, Math.max(40, Math.round(value))) : 70
 }
 
 async function save() {
@@ -381,6 +401,12 @@ async function save() {
   try {
     const err = await props.saveSettings({
       image_source: editSource.value,
+      artwork_order: parseArtworkOrder(editArtworkOrder.value).join(','),
+      original_lang_first: editOriginalLangFirst.value,
+      title_logo: editTitleLogo.value,
+      title_logo_position: editTitleLogoPosition.value,
+      title_logo_size: coerceTitleLogoSize(editTitleLogoSize.value),
+      title_logo_kitsu_mal: editTitleLogoKitsuMal.value,
       lang: editLang.value,
       textless: editTextless.value,
         ratings_order: editRatingsOrder.value.join(','),
@@ -425,9 +451,6 @@ async function save() {
       logo_badge_alpha: editLogoBadgeAlpha.value,
       backdrop_badge_alpha: editBackdropBadgeAlpha.value,
       episode_badge_alpha: editEpisodeBadgeAlpha.value,
-      use_kitsu: editUseKitsu.value,
-      use_mal: editUseMAL.value,
-      anime_artwork: editAnimeArtwork.value,
       colors: editColors.value,
     })
     if (err) {
@@ -586,8 +609,8 @@ function updateBackdropPreview() {
     layout: layoutToJSON(editBackdropLayout.value),
     badgeShape: editBackdropBadgeShape.value,
     badgeAlpha: editBackdropBadgeAlpha.value,
-    edgeInsetX: coerceInset(Number(editBackdropEdgeInsetX.value)),
-    edgeInsetY: coerceInset(Number(editBackdropEdgeInsetY.value)),
+    edgeInsetX: coerceInset(editBackdropEdgeInsetX.value),
+    edgeInsetY: coerceInset(editBackdropEdgeInsetY.value),
     logoSize: editBackdropLogoSize.value,
     badgeWidth: editBackdropBadgeWidth.value,
     badgeHeight: editBackdropBadgeHeight.value,
@@ -830,90 +853,116 @@ function toggleExclude(key: string, checked: boolean) {
       <p class="text-xs text-muted-foreground">Best effort — falls back to English if unavailable.</p>
     </div>
 
-    <!-- Fanart.tv preference -->
-    <template v-if="currentSettings.fanart_available">
+    <!-- Artwork sources: which site an image comes from, in which order -->
+    <ArtworkSourcesList
+      v-model="editArtworkOrder"
+      :fanart-available="!!currentSettings.fanart_available"
+      :tvdb-available="!!currentSettings.tvdb_available"
+    />
+
+    <div class="space-y-1">
       <div class="flex items-center gap-2">
         <Checkbox
-          :id="inputId('fanart')"
-          :model-value="editFanart"
-          data-testid="fanart-checkbox"
-          @update:model-value="(v) => editFanart = !!v"
+          :id="inputId('original-lang-first')"
+          :model-value="editOriginalLangFirst"
+          data-testid="original-lang-first-checkbox"
+          @update:model-value="(v) => editOriginalLangFirst = !!v"
         />
-        <Label :for="inputId('fanart')">Prefer Fanart.tv as image source</Label>
+        <Label :for="inputId('original-lang-first')">Original language before English</Label>
+        <InfoTip label="More about the language order" testid="original-lang-first-info">
+          <p>Posters and logos: your language, then the title's original language, then English. Off: your language, English, original language.</p>
+        </InfoTip>
       </div>
-    </template>
+    </div>
 
-    <!-- Kitsu / MAL image source — see NOTES.md archive "Kitsu + MAL as direct image sources" -->
-    <TooltipProvider :delay-duration="150">
-    <div class="flex items-center gap-2">
-      <Checkbox
-        :id="inputId('use-kitsu')"
-        :model-value="editUseKitsu"
-        data-testid="use-kitsu-checkbox"
-        @update:model-value="(v) => editUseKitsu = !!v"
-      />
-      <Label :for="inputId('use-kitsu')">Use Kitsu artwork for kitsu: IDs</Label>
-    </div>
-    <div class="flex items-center gap-2">
-      <Checkbox
-        :id="inputId('use-mal')"
-        :model-value="editUseMAL"
-        data-testid="use-mal-checkbox"
-        @update:model-value="(v) => editUseMAL = !!v"
-      />
-      <Label :for="inputId('use-mal')">Use MAL artwork for mal: IDs</Label>
-    </div>
-    <p class="text-xs text-muted-foreground flex items-center gap-1">
-      Anime posters from Kitsu / MAL instead of TMDB / Fanart.tv.
-      <Tooltip>
-        <TooltipTrigger as-child>
-          <button type="button" class="text-muted-foreground hover:text-foreground" aria-label="More about Kitsu / MAL artwork" data-testid="kitsu-mal-info">
-            <Info class="size-3.5" />
-          </button>
-        </TooltipTrigger>
-        <TooltipContent class="max-w-xs text-left" data-testid="kitsu-mal-info-content">
-          Turn off to use TMDB / Fanart.tv artwork for anime too. Kitsu / MAL is then only used if TMDB / Fanart.tv doesn't have the title.
-        </TooltipContent>
-      </Tooltip>
-    </p>
-    <div class="space-y-1">
-      <div class="flex items-center gap-3 flex-wrap">
-        <Label :for="inputId('anime-artwork')">Anime artwork</Label>
-        <Select
-          :model-value="editAnimeArtwork"
-          :disabled="!animeArtworkActive"
-          @update:model-value="editAnimeArtwork = $event as AnimeArtwork"
-        >
-          <SelectTrigger :id="inputId('anime-artwork')" class="max-w-55" data-testid="anime-artwork-select">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="id">Match the ID</SelectItem>
-            <SelectItem value="kitsu">Prefer Kitsu</SelectItem>
-            <SelectItem value="mal">Prefer MAL</SelectItem>
-          </SelectContent>
-        </Select>
+    <div class="space-y-3">
+      <div class="flex items-center gap-2">
+        <Checkbox
+          :id="inputId('textless')"
+          :model-value="editTextless"
+          data-testid="textless-checkbox"
+          @update:model-value="(v) => editTextless = !!v"
+        />
+        <Label :for="inputId('textless')">Prefer textless posters</Label>
+        <InfoTip label="More about textless posters" testid="textless-info">
+          <p>Every source is asked for a poster without text first; a poster with text is only used when none has one. A request never fails because of it.</p>
+          <p>Kitsu and MAL don't mark whether a poster has text. With the text check service running, OpenPosterDB checks their posters automatically, but stylized or very small titles may be missed.</p>
+        </InfoTip>
       </div>
-      <p class="text-xs text-muted-foreground flex items-center gap-1">
-        <span data-testid="anime-artwork-help">
-          <template v-if="!animeArtworkActive">Needs both boxes above ticked.</template>
-          <template v-else-if="editAnimeArtwork === 'kitsu'">Always Kitsu artwork.</template>
-          <template v-else-if="editAnimeArtwork === 'mal'">Always MAL artwork.</template>
-          <template v-else>Kitsu IDs get Kitsu artwork, MAL IDs get MAL artwork.</template>
-        </span>
-        <Tooltip>
-          <TooltipTrigger as-child>
-            <button type="button" class="text-muted-foreground hover:text-foreground" aria-label="More about anime artwork" data-testid="anime-artwork-info">
-              <Info class="size-3.5" />
-            </button>
-          </TooltipTrigger>
-          <TooltipContent class="max-w-xs text-left" data-testid="anime-artwork-info-content">
-            Prefer one site so a title looks the same no matter which ID is used. MAL images are often less sharp.
-          </TooltipContent>
-        </Tooltip>
-      </p>
+      <div v-if="currentSettings.text_check" class="pl-6 space-y-0.5 text-xs" data-testid="text-check-status">
+        <p v-if="!currentSettings.text_check.enabled" class="text-muted-foreground" data-testid="text-check-off">
+          Text check service: not configured. Kitsu/MAL posters are not checked for text.
+        </p>
+        <p v-else-if="!currentSettings.text_check.reachable" class="text-amber-600 dark:text-amber-500" data-testid="text-check-down">
+          Text check service: not reachable. Kitsu/MAL posters are treated as unchecked.
+        </p>
+        <p v-else class="text-muted-foreground" data-testid="text-check-up">
+          Text check service: running, AnimeText {{ currentSettings.text_check.animetext ? 'on' : 'off' }}.
+        </p>
+        <p v-if="currentSettings.text_check.enabled && currentSettings.text_check.slow" class="text-amber-600 dark:text-amber-500" data-testid="text-check-slow">
+          The text check ran out of time in the last hour (OCR_MAX_SECONDS); those Kitsu/MAL posters stay unchecked. Give the OCR container more CPU.
+        </p>
+      </div>
+      <div v-if="editTextless" class="ml-2 space-y-3 border-l pl-4" data-testid="title-logo-options">
+        <div class="flex items-center gap-2">
+          <Checkbox
+            :id="inputId('title-logo')"
+            :model-value="editTitleLogo"
+            data-testid="title-logo-checkbox"
+            @update:model-value="(v) => editTitleLogo = !!v"
+          />
+          <Label :for="inputId('title-logo')">Add title logo on textless posters</Label>
+          <InfoTip label="More about the title logo" testid="title-logo-info">
+            <p>The logo comes from the same sources and language order as normal logos and is only added when a textless poster was found. Auto puts it where the rating badges are not. It moves away from badges and shrinks to fit; with no room it is left out.</p>
+          </InfoTip>
+        </div>
+        <div v-if="editTitleLogo" class="flex flex-wrap items-center gap-x-4 gap-y-2 pl-6">
+          <div class="flex items-center gap-2">
+            <Label :for="inputId('title-logo-position')">Position</Label>
+            <Select
+              :model-value="editTitleLogoPosition"
+              @update:model-value="editTitleLogoPosition = $event as TitleLogoPosition"
+            >
+              <SelectTrigger :id="inputId('title-logo-position')" class="w-32" data-testid="title-logo-position-select">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="auto">Auto</SelectItem>
+                <SelectItem value="top">Top</SelectItem>
+                <SelectItem value="center">Center</SelectItem>
+                <SelectItem value="bottom">Bottom</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div class="flex items-center gap-2">
+            <Label :for="inputId('title-logo-size')">Size</Label>
+            <Input
+              :id="inputId('title-logo-size')"
+              v-model.number="editTitleLogoSize"
+              type="number"
+              @change="editTitleLogoSize = coerceTitleLogoSize(editTitleLogoSize)"
+              :min="40"
+              :max="90"
+              class="w-[80px]"
+              data-testid="title-logo-size-input"
+            />
+            <span class="text-sm text-muted-foreground">% of width</span>
+          </div>
+        </div>
+        <div v-if="editTitleLogo" class="flex items-center gap-2 pl-6">
+          <Checkbox
+            :id="inputId('title-logo-kitsu-mal')"
+            :model-value="editTitleLogoKitsuMal"
+            data-testid="title-logo-kitsu-mal-checkbox"
+            @update:model-value="(v) => editTitleLogoKitsuMal = !!v"
+          />
+          <Label :for="inputId('title-logo-kitsu-mal')">Also on Kitsu/MAL posters</Label>
+          <InfoTip label="More about Kitsu/MAL title logos" testid="title-logo-kitsu-mal-info">
+            <p>Needs the text check service: only Kitsu/MAL posters it found free of text get the logo.</p>
+          </InfoTip>
+        </div>
+      </div>
     </div>
-    </TooltipProvider>
         </div>
       </TabsContent>
 
@@ -1033,7 +1082,6 @@ function toggleExclude(key: string, checked: boolean) {
           v-model:badge-height="editPosterBadgeHeight"
           v-model:logo-size="editPosterLogoSize"
           v-model:fit="editPosterFit"
-          v-model:textless="editTextless"
         />
       </TabsContent>
 

@@ -31,7 +31,11 @@ vi.mock('@/lib/api', () => ({
     purgeEpisode: vi.fn(),
     clearEpisodes: vi.fn(),
   },
-  imageListConfig: vi.fn(),
+  // Every ImageListView prop it requires, so mounting doesn't warn; tests that
+  // check the wiring set their own return value.
+  imageListConfig: vi.fn(() => ({
+    listFn: vi.fn(), metaFn: vi.fn(), imageFn: vi.fn(), fetchFn: vi.fn(), deleteFn: vi.fn(), clearAllFn: vi.fn(),
+  })),
 }))
 
 const mockImageListConfig = vi.mocked(imageListConfig)
@@ -51,6 +55,7 @@ describe('AdminListView', () => {
     it(`forwards the right adminApi functions for kind="${kind}"`, () => {
       mockImageListConfig.mockReturnValue({
         listFn: adminApi[`get${kind.charAt(0).toUpperCase() + kind.slice(1)}s` as keyof typeof adminApi] as never,
+        metaFn: vi.fn() as never,
         imageFn: adminApi[`get${kind.charAt(0).toUpperCase() + kind.slice(1)}Image` as keyof typeof adminApi] as never,
         fetchFn: adminApi[`fetch${kind.charAt(0).toUpperCase() + kind.slice(1)}` as keyof typeof adminApi] as never,
         deleteFn: adminApi[`purge${kind.charAt(0).toUpperCase() + kind.slice(1)}` as keyof typeof adminApi] as never,

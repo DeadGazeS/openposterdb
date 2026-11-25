@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Check, Info, Loader2 } from 'lucide-vue-next'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
-import { useQuery } from '@tanstack/vue-query'
+import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { useSavedFlash } from '@/composables/useSavedFlash'
 import { useRenderSettingsForm } from '@/composables/useRenderSettingsForm'
 import { okOrThrow } from '@/lib/api-error'
@@ -320,6 +320,7 @@ const serviceDetails: Record<string, string> = {
   trakt: 'Trakt ratings for movies, shows and episodes.',
 }
 
+const queryClient = useQueryClient()
 const {
   data: settings,
   refetch,
@@ -351,6 +352,9 @@ const { loadSettings, saveSettings } = useRenderSettingsForm<SaveSettingsPayload
     load: () => adminApi.getSettings(),
     save: (p) => adminApi.updateSettings(p),
   },
+  // The form reloads after a save; keep the cached settings in step, or leaving
+  // the Image section and coming back rebuilds the form from the old values.
+  onLoad: (data) => queryClient.setQueryData(['global-settings'], data),
   onSave: (s) => ({ ...s, free_api_key_enabled: freeApiKeyEnabled.value }),
   saveErrorMessage: 'Failed to save settings',
 })
@@ -398,6 +402,8 @@ async function saveFreeApiKeyToggle(): Promise<void> {
   try {
     const res = await adminApi.updateSettings({
       image_source: settings.value.image_source,
+      // Sent with image_source so the artwork order stays as saved.
+      artwork_order: settings.value.artwork_order,
       free_api_key_enabled: freeApiKeyEnabled.value,
     })
     if (res.ok) {

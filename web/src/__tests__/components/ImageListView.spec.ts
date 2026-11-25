@@ -30,6 +30,7 @@ const sampleResponse = {
 function makeMocks() {
   return {
     listFn: vi.fn(),
+    metaFn: undefined as ((key: string) => Promise<Response>) | undefined,
     imageFn: vi.fn(),
     fetchFn: vi.fn(),
     deleteFn: vi.fn(),
@@ -49,6 +50,7 @@ function mountView(mocks: ReturnType<typeof makeMocks>, kind: 'poster' | 'logo' 
     props: {
       kind,
       listFn: mocks.listFn,
+      metaFn: mocks.metaFn,
       imageFn: mocks.imageFn,
       fetchFn: mocks.fetchFn,
       deleteFn: mocks.deleteFn,
@@ -262,6 +264,143 @@ describe('ImageListView', () => {
     await flushPromises()
 
     expect(mocks.fetchFn).toHaveBeenCalledWith('imdb', 'tt0111161')
+  })
+
+  it('shows which source the artwork came from, "—" for older renders', async () => {
+    const mocks = makeMocks()
+    mocks.listFn.mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve({
+        items: [
+          { cache_key: 'imdb/tt1_x', release_date: null, created_at: 1, updated_at: 1, last_accessed: 1, title_key: 'a', artwork_source: 'f' },
+          { cache_key: 'imdb/tt2_x', release_date: null, created_at: 1, updated_at: 1, last_accessed: 1, title_key: 'b', artwork_source: '' },
+        ],
+        total: 2, page: 1, page_size: 50,
+      }),
+    })
+    const wrapper = mountView(mocks)
+    await flushPromises()
+    expect(wrapper.find('[data-testid="source-header"]').text()).toBe('Source')
+    const cells = wrapper.findAll('[data-testid="source-cell"]').map(c => c.text())
+    expect(cells).toEqual(['Fanart.tv', '—'])
+  })
+
+  it('shows which API key requested an image last', async () => {
+    const mocks = makeMocks()
+    mocks.listFn.mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve({
+        items: [
+          { cache_key: 'imdb/tt1_x', release_date: null, created_at: 1, updated_at: 1, last_accessed: 1, title_key: 'a', last_key_name: 'plex' },
+          { cache_key: 'imdb/tt2_x', release_date: null, created_at: 1, updated_at: 1, last_accessed: 1, title_key: 'b', last_key_name: null },
+        ],
+        total: 2, page: 1, page_size: 50,
+      }),
+    })
+    const wrapper = mountView(mocks)
+    await flushPromises()
+    expect(wrapper.find('[data-testid="last-key-header"]').text()).toBe('Last requested by')
+    expect(wrapper.findAll('[data-testid="last-key-cell"]').map(c => c.text())).toEqual(['plex', '—'])
+  })
+
+  it('finds the source and key of a just-fetched image by its short key', async () => {
+    const mocks = makeMocks()
+    mocks.listFn.mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve({
+        items: [
+          { cache_key: 'imdb/tt0111161_t_en@imc.sd.zm', release_date: null, created_at: 1, updated_at: 5, last_accessed: 1, title_key: 'a', artwork_source: 'f', last_key_name: 'Admin fetch' },
+          { cache_key: 'imdb/tt01111610_t_en@imc.sd.zm', release_date: null, created_at: 1, updated_at: 9, last_accessed: 1, title_key: 'b', artwork_source: 't', last_key_name: 'other' },
+        ],
+        total: 2, page: 1, page_size: 50,
+      }),
+    })
+    mocks.fetchFn.mockResolvedValue({ ok: true, status: 200, blob: () => Promise.resolve(new Blob()) })
+    mocks.imageFn.mockResolvedValue({ ok: true, blob: () => Promise.resolve(new Blob()) })
+    const wrapper = mountView(mocks)
+    await flushPromises()
+    await wrapper.findAll('button').find((b) => b.text().includes('Fetch'))!.trigger('click')
+    await flushPromises()
+    await wrapper.find('input').setValue('tt0111161')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    // tt01111610 also starts with the short key but is another title.
+    expect(wrapper.find('[data-testid="preview-artwork-source"]').text()).toBe('Artwork from Fanart.tv · last requested by Admin fetch')
+  })
+
+  it('looks up a fetched image that is not on the loaded page', async () => {
+    const mocks = makeMocks()
+    mocks.listFn.mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve({ items: [], total: 0, page: 1, page_size: 50 }),
+    })
+    mocks.metaFn = vi.fn().mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve({
+        items: [{ cache_key: 'imdb/tt0111161_t_en@x', release_date: null, created_at: 1, updated_at: 5, last_accessed: 1, title_key: 'a', artwork_source: 'v', last_key_name: 'Admin fetch' }],
+      }),
+    })
+    mocks.fetchFn.mockResolvedValue({ ok: true, status: 200, blob: () => Promise.resolve(new Blob()) })
+    const wrapper = mountView(mocks)
+    await flushPromises()
+    await wrapper.findAll('button').find((b) => b.text().includes('Fetch'))!.trigger('click')
+    await flushPromises()
+    await wrapper.find('input').setValue('tt0111161')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(mocks.metaFn).toHaveBeenCalledWith('imdb/tt0111161')
+    expect(wrapper.find('[data-testid="preview-artwork-source"]').text()).toBe('Artwork from TheTVDB · last requested by Admin fetch')
+  })
+
+  describe('Auto id type', () => {
+    async function openFetch(mocks: ReturnType<typeof makeMocks>, idValue: string) {
+      mocks.listFn.mockResolvedValue({ ok: true, json: () => Promise.resolve(sampleResponse) })
+      mocks.imageFn.mockResolvedValue({ ok: true, blob: () => Promise.resolve(new Blob()) })
+      const wrapper = mountView(mocks)
+      await flushPromises()
+      await wrapper.findAll('button').find((b) => b.text().includes('Fetch'))!.trigger('click')
+      await flushPromises()
+      await wrapper.find('input').setValue(idValue)
+      await wrapper.find('form').trigger('submit')
+      await flushPromises()
+      return wrapper
+    }
+
+    it('is the default and tries a plain number as TVDB, then Kitsu, then MAL', async () => {
+      const mocks = makeMocks()
+      const notFound = { ok: false, status: 404, text: () => Promise.resolve('{"error":"not found"}') }
+      mocks.fetchFn
+        .mockResolvedValueOnce(notFound)
+        .mockResolvedValueOnce({ ok: true, status: 200, blob: () => Promise.resolve(new Blob()) })
+      const wrapper = await openFetch(mocks, '81189')
+      expect(mocks.fetchFn).toHaveBeenNthCalledWith(1, 'tvdb', '81189')
+      expect(mocks.fetchFn).toHaveBeenNthCalledWith(2, 'kitsu', '81189')
+      expect(mocks.fetchFn).toHaveBeenCalledTimes(2)
+      expect(wrapper.find('[data-testid="fetch-match-note"]').text()).toBe('Found as Kitsu')
+    })
+
+    it('stops at an error that is not a 404', async () => {
+      const mocks = makeMocks()
+      mocks.fetchFn.mockResolvedValue({ ok: false, status: 502, text: () => Promise.resolve('{"error":"TVDB unreachable"}') })
+      const wrapper = await openFetch(mocks, '81189')
+      expect(mocks.fetchFn).toHaveBeenCalledTimes(1)
+      expect(wrapper.text()).toContain('TVDB unreachable')
+    })
+
+    it('names every type it tried when none has the id', async () => {
+      const mocks = makeMocks()
+      mocks.fetchFn.mockResolvedValue({ ok: false, status: 404, text: () => Promise.resolve('{"error":"not found"}') })
+      const wrapper = await openFetch(mocks, '81189')
+      expect(mocks.fetchFn).toHaveBeenCalledTimes(3)
+      expect(wrapper.text()).toContain('Not found as TVDB, Kitsu, MAL')
+    })
+
+    it('rejects an id that no type takes without a request', async () => {
+      const mocks = makeMocks()
+      const wrapper = await openFetch(mocks, 'not an id!')
+      expect(mocks.fetchFn).not.toHaveBeenCalled()
+      expect(wrapper.text()).toContain('Not a recognised id')
+    })
   })
 
   async function openPurgeDialog(mocks: ReturnType<typeof makeMocks>) {
@@ -695,7 +834,7 @@ describe('ImageListView', () => {
     // "Last Accessed" (column order: expand, ID Type, ID Value, Release Date,
     // Last Accessed, Last Updated, Created, actions).
     const cells = wrapper.findAll('tbody tr')[0]!.findAll('td')
-    expect(cells[5]!.text()).toBe('—')
+    expect(cells[7]!.text()).toBe('—')
   })
 
   it('Created / Last Updated render relativeTime of their OWN fields; Release Date renders dd.mm.yyyy', async () => {
@@ -720,10 +859,10 @@ describe('ImageListView', () => {
     await flushPromises()
 
     const cells = wrapper.findAll('tbody tr')[0]!.findAll('td')
-    expect(cells[4]!.text()).toBe('23.09.1994')
-    expect(cells[5]!.text()).toBe('—')
-    expect(cells[6]!.text()).toBe('30m ago')
-    expect(cells[7]!.text()).toBe('3h ago')
+    expect(cells[5]!.text()).toBe('23.09.1994')
+    expect(cells[7]!.text()).toBe('—')
+    expect(cells[8]!.text()).toBe('30m ago')
+    expect(cells[9]!.text()).toBe('3h ago')
   })
 
   it('expand button renders only the chevron (no count badge)', async () => {

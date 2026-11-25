@@ -205,14 +205,17 @@ describe('RatingsOrderList', () => {
 
       const eye = wrapper.find('[data-testid="exclude-tmdb-eye"]')
       expect(eye.attributes('title')).toBe('Show rating')
-      expect(eye.attributes('aria-pressed')).toBe('true')
+      // A fixed name with a pressed state that means "shown".
+      expect(eye.attributes('aria-label')).toMatch(/^Show /)
+      expect(eye.attributes('aria-pressed')).toBe('false')
     })
 
     it('shows a plain eye with a hide tooltip for included sources', () => {
       const wrapper = mountWithToggleable(['imdb', 'tmdb'], ['tmdb'])
       const eye = wrapper.find('[data-testid="exclude-imdb-eye"]')
       expect(eye.attributes('title')).toBe('Hide rating')
-      expect(eye.attributes('aria-pressed')).toBe('false')
+      expect(eye.attributes('aria-label')).toMatch(/^Show /)
+      expect(eye.attributes('aria-pressed')).toBe('true')
     })
 
     it('emits toggle-exclude with the source key on click', async () => {

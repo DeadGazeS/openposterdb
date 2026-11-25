@@ -26,6 +26,7 @@ const mockKeysApi = vi.hoisted(() => ({
 }))
 
 const mockAdminApi = vi.hoisted(() => ({
+  preview: vi.fn().mockResolvedValue({ ok: true, blob: () => Promise.resolve(new Blob()) }),
   previewPoster: vi.fn().mockResolvedValue({ ok: true, blob: () => Promise.resolve(new Blob()) }),
 }))
 

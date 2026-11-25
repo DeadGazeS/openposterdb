@@ -17,6 +17,7 @@ export interface IdTypeExample {
 }
 
 const EXAMPLES: Record<string, IdTypeExample> = {
+  auto: { value: 'tt1234567', label: 'Any id: IMDb tt…, TMDb movie-… / series-…, or a number' },
   imdb: { value: 'tt1234567', label: 'IMDb id' },
   tmdb: { value: 'movie-27205', label: 'TMDb id (movie-…, series-…, episode-…)' },
   tvdb: { value: '81189', label: 'TVDb id (numeric)' },
@@ -64,6 +65,7 @@ export function availableIdTypesForKind(kind: string): readonly string[] {
 // with idTypeLabel for the SelectItem display.
 export function idTypeLabel(idType: string): string {
   switch (idType) {
+    case 'auto':  return 'Auto'
     case 'imdb':  return 'IMDb'
     case 'tmdb':  return 'TMDb'
     case 'tvdb':  return 'TVDB'
@@ -71,4 +73,32 @@ export function idTypeLabel(idType: string): string {
     case 'mal':   return 'MAL'
   }
   return idType
+}
+
+/** The fetch dialog's id type that works the type out from the id itself. */
+export const AUTO_ID_TYPE = 'auto'
+
+// idTypeChoices is the fetch dialog's dropdown: Auto first, then the id types
+// the kind supports.
+export function idTypeChoices(kind: string): readonly string[] {
+  return [AUTO_ID_TYPE, ...availableIdTypesForKind(kind)]
+}
+
+// autoIdCandidates lists the id types Auto tries for an id, in order. The form
+// of an id names its type where it is unambiguous (the same rule the server
+// applies to image URLs): tt… is IMDb, movie-… / series-… / episode-… is TMDb.
+// A plain number is ambiguous (TVDB, Kitsu, MAL), so those are tried in that
+// order and the dialog shows which one matched. A slug can only be a Kitsu slug.
+//
+// The patterns mirror services.EffectiveIDType (api-go/internal/services/
+// idformat.go) exactly, so Auto never picks a type the server answers with 400.
+export function autoIdCandidates(idValue: string, kind: string): string[] {
+  const v = idValue.trim()
+  const anime = !ID_TYPES_WITHOUT_KITSU_MAL.has(kind)
+  if (/^(tt\d+|episode-tt\d+-[Ss]\d+[Ee]\d+)$/.test(v)) return ['imdb']
+  if (/^(movie|series)-\d+$/.test(v)) return ['tmdb']
+  if (/^episode-\d+-[Ss]\d+[Ee]\d+$/.test(v)) return ['tmdb']
+  if (/^\d+$/.test(v)) return anime ? ['tvdb', 'kitsu', 'mal'] : ['tvdb']
+  if (anime && /^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$/.test(v)) return ['kitsu']
+  return []
 }
