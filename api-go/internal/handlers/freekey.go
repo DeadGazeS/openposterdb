@@ -9,7 +9,10 @@ import (
 	"openposterdb/internal/services"
 )
 
-func HandleFreeKeySettings(db *sql.DB, isFreeAPIKeyEnabled func() bool) http.HandlerFunc {
+// HandleFreeKeySettings serves the global defaults the free key renders with,
+// plus whether Fanart.tv and TheTVDB are configured (the try-it-out card locks
+// a source without a key, as the settings forms do).
+func HandleFreeKeySettings(db *sql.DB, isFreeAPIKeyEnabled, fanartAvailable, tvdbAvailable func() bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			httpx.WriteError(w, 405, "Method not allowed")
@@ -32,6 +35,9 @@ func HandleFreeKeySettings(db *sql.DB, isFreeAPIKeyEnabled func() bool) http.Han
 			settings = services.DefaultRenderSettings()
 		}
 
-		httpx.WriteJSON(w, 200, services.SettingsResponseMap(&settings))
+		resp := services.SettingsResponseMap(&settings)
+		resp["fanart_available"] = fanartAvailable()
+		resp["tvdb_available"] = tvdbAvailable()
+		httpx.WriteJSON(w, 200, resp)
 	}
 }

@@ -82,6 +82,16 @@ var SchemaSQL = []string{
 		path          TEXT PRIMARY KEY,
 		last_accessed INTEGER NOT NULL
 	)`,
+	// Verdicts of the optional OCR text check on Kitsu/MAL posters
+	// (services/textcheck.go): one row per poster URL and check version.
+	`CREATE TABLE IF NOT EXISTS artwork_text_check (
+		image_url   TEXT PRIMARY KEY,
+		version     TEXT NOT NULL,
+		verdict     TEXT NOT NULL,
+		box_pct     REAL NOT NULL DEFAULT 0,
+		title_match INTEGER NOT NULL DEFAULT 0,
+		checked_at  INTEGER NOT NULL
+	)`,
 }
 
 var Migrations = []Migration{
@@ -496,6 +506,45 @@ var Migrations = []Migration{
 		// Per-key RenderSettings.AnimeArtwork ("id" / "kitsu" / "mal"),
 		// see NOTES.md #7.
 		SQL:           "ALTER TABLE api_key_settings ADD COLUMN anime_artwork TEXT NOT NULL DEFAULT 'id'",
+		ExpectedError: "duplicate column",
+	},
+	{
+		// Artwork source list (artwork_order: k,m,t,f,v) replacing image_source,
+		// use_kitsu, use_mal and anime_artwork. '' = derive from those columns.
+		SQL:           "ALTER TABLE api_key_settings ADD COLUMN artwork_order TEXT NOT NULL DEFAULT ''",
+		ExpectedError: "duplicate column",
+	},
+	{
+		SQL:           "ALTER TABLE api_key_settings ADD COLUMN original_lang_first INTEGER NOT NULL DEFAULT 0",
+		ExpectedError: "duplicate column",
+	},
+	{
+		SQL:           "ALTER TABLE api_key_settings ADD COLUMN title_logo INTEGER NOT NULL DEFAULT 0",
+		ExpectedError: "duplicate column",
+	},
+	{
+		SQL:           "ALTER TABLE api_key_settings ADD COLUMN title_logo_position TEXT NOT NULL DEFAULT 'auto'",
+		ExpectedError: "duplicate column",
+	},
+	{
+		SQL:           "ALTER TABLE api_key_settings ADD COLUMN title_logo_size INTEGER NOT NULL DEFAULT 70",
+		ExpectedError: "duplicate column",
+	},
+	{
+		SQL:           "ALTER TABLE api_key_settings ADD COLUMN title_logo_kitsu_mal INTEGER NOT NULL DEFAULT 0",
+		ExpectedError: "duplicate column",
+	},
+	{
+		// image_meta.last_key_id: the API key that requested the image last
+		// (api_keys.id; -1 the public free key, 0 unknown / not recorded).
+		SQL:           "ALTER TABLE image_meta ADD COLUMN last_key_id INTEGER NOT NULL DEFAULT 0",
+		ExpectedError: "duplicate column",
+	},
+	{
+		// image_meta.artwork_source: which source the base artwork of a render
+		// came from (k/m/t/f/v, see services.ArtworkSources); '' for renders
+		// made before the column existed.
+		SQL:           "ALTER TABLE image_meta ADD COLUMN artwork_source TEXT NOT NULL DEFAULT ''",
 		ExpectedError: "duplicate column",
 	},
 	{

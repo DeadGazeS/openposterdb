@@ -493,6 +493,7 @@ func TestValidateAndNormalizeKeySettings(t *testing.T) {
 	valid := &services.APIKeySettings{
 		Lang:                 "de",
 		RatingsOrder:         "imdb,tmdb",
+		TitleLogoSize:        70,
 		RatingsLimit:         5,
 		LogoRatingsLimit:     5,
 		BackdropRatingsLimit: 5,
@@ -559,7 +560,7 @@ func TestKeySettingsColorsRoundTrip(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/api/keys/1/settings", nil)
 	req.SetPathValue("id", "1")
 	rec2 := httptest.NewRecorder()
-	HandleGetKeySettings(db, true)(rec2, req)
+	HandleGetKeySettings(db, true, false)(rec2, req)
 	if rec2.Code != 200 {
 		t.Fatalf("GET returned %d: %s", rec2.Code, rec2.Body.String())
 	}

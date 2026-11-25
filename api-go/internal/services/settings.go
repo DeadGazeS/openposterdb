@@ -154,6 +154,27 @@ type RenderSettings struct {
 	// applyAnimeArtworkPreference.
 	AnimeArtwork AnimeArtwork `json:"anime_artwork"`
 
+	// ArtworkOrder is the artwork source list: letters k (Kitsu), m (MAL),
+	// t (TMDB), f (Fanart.tv), v (TheTVDB), first match wins, unlisted sources
+	// are off ("t,f,v" by default). It replaces ImageSource, UseKitsu, UseMAL
+	// and AnimeArtwork, which are only read to derive it from older stored
+	// settings and requests (LegacyArtworkOrder); the renderer uses this alone.
+	ArtworkOrder string `json:"artwork_order"`
+
+	// OriginalLangFirst puts the title's original language before English in
+	// the poster and logo language order.
+	OriginalLangFirst bool `json:"original_lang_first"`
+
+	// TitleLogo adds the title's logo to a textless poster (Textless on).
+	// TitleLogoPosition is auto/top/center/bottom, TitleLogoSize the logo
+	// width as a percentage of the poster width (40-90).
+	TitleLogo         bool   `json:"title_logo"`
+	TitleLogoPosition string `json:"title_logo_position"`
+	TitleLogoSize     int32  `json:"title_logo_size"`
+	// TitleLogoKitsuMAL also puts the title logo on a Kitsu/MAL poster the OCR
+	// text check found clean (they carry no text tag of their own).
+	TitleLogoKitsuMAL bool `json:"title_logo_kitsu_mal"`
+
 	// Colors holds per-rating-source color overrides. Only non-default colors
 	// are stored; empty means "use the source default".
 	Colors map[string]SourceColorSet `json:"colors"`
@@ -168,9 +189,12 @@ func DefaultRenderSettings() RenderSettings {
 		RatingsOrder:           "mal,imdb,lb,rt,mc,rta,tmdb,trakt,mdblist,ebert",
 		RatingsExclude:         "",
 		IsDefault:              true,
-		UseKitsu:               true,
-		UseMAL:                 true,
+		UseKitsu:               false,
+		UseMAL:                 false,
 		AnimeArtwork:           AnimeArtworkMatchID,
+		ArtworkOrder:           DefaultArtworkOrder,
+		TitleLogoPosition:      TitleLogoAuto,
+		TitleLogoSize:          TitleLogoDefaultSize,
 		PosterLayout:           DefaultLayout("poster"),
 		LogoRatingsLimit:       5,
 		BackdropRatingsLimit:   5,
@@ -308,6 +332,19 @@ func ParseGlobalRenderSettings(globals map[string]string) RenderSettings {
 		BackdropBadgeAlpha:     ClampBadgeAlpha(int32Or(globals, "backdrop_badge_alpha", int32(defaults.BackdropBadgeAlpha))),
 		EpisodeBadgeAlpha:      ClampBadgeAlpha(int32Or(globals, "episode_badge_alpha", int32(defaults.EpisodeBadgeAlpha))),
 		Colors:                 parseSourceColors(globals),
+		ArtworkOrder:           defaults.ArtworkOrder,
+		OriginalLangFirst:      boolOr(globals, "original_lang_first", defaults.OriginalLangFirst),
+		TitleLogo:              boolOr(globals, "title_logo", defaults.TitleLogo),
+		TitleLogoPosition:      ParseTitleLogoPosition(stringOr(globals, "title_logo_position", defaults.TitleLogoPosition)),
+		TitleLogoSize:          ClampTitleLogoSize(int32Or(globals, "title_logo_size", defaults.TitleLogoSize)),
+		TitleLogoKitsuMAL:      boolOr(globals, "title_logo_kitsu_mal", defaults.TitleLogoKitsuMAL),
+	}
+	if v, ok := globals["artwork_order"]; ok && NormalizeArtworkOrder(v) != "" {
+		s.ArtworkOrder = NormalizeArtworkOrder(v)
+	} else if hasLegacyArtworkGlobals(globals) {
+		// Settings saved before the source list: derive it from the old fields.
+		// A checkbox that was never saved had the old default, on.
+		s.ArtworkOrder = LegacyArtworkOrder(string(s.ImageSource), boolOr(globals, "use_kitsu", true), boolOr(globals, "use_mal", true), string(s.AnimeArtwork))
 	}
 	applyLegacyGlobals(globals, &s)
 	return s
@@ -522,6 +559,7 @@ func applyFieldToSettings(s *RenderSettings, spec FieldSpec, raw json.RawMessage
 // malformed values; validation of the resulting s is the caller's
 // responsibility (ValidateRenderSettings).
 func ApplyUpdatePayload(s *RenderSettings, payload map[string]json.RawMessage) error {
+	before := *s
 	for _, spec := range RenderSettingFields {
 		raw, ok := payload[spec.JSONName]
 		if !ok {
@@ -529,6 +567,18 @@ func ApplyUpdatePayload(s *RenderSettings, payload map[string]json.RawMessage) e
 		}
 		if err := applyFieldToSettings(s, spec, raw); err != nil {
 			return err
+		}
+	}
+	// A client that still sends the old source fields without the new list
+	// gets the list a *change* of them stands for. Sending the stored value
+	// again (a partial PUT that carries image_source along) leaves the list
+	// alone.
+	if _, hasOrder := payload["artwork_order"]; !hasOrder {
+		switch {
+		case s.UseKitsu != before.UseKitsu || s.UseMAL != before.UseMAL || s.AnimeArtwork != before.AnimeArtwork:
+			s.ArtworkOrder = LegacyArtworkOrder(string(s.ImageSource), s.UseKitsu, s.UseMAL, string(s.AnimeArtwork))
+		case s.ImageSource != before.ImageSource:
+			s.ArtworkOrder = ArtworkOrderWithImageSource(&before, string(s.ImageSource))
 		}
 	}
 	return nil
@@ -623,6 +673,12 @@ func SettingsResponseMap(s *RenderSettings) map[string]any {
 		"use_kitsu":                s.UseKitsu,
 		"use_mal":                  s.UseMAL,
 		"anime_artwork":            string(ParseAnimeArtwork(string(s.AnimeArtwork))),
+		"artwork_order":            strings.Join(s.ArtworkSources(), ","),
+		"original_lang_first":      s.OriginalLangFirst,
+		"title_logo":               s.TitleLogo,
+		"title_logo_position":      ParseTitleLogoPosition(s.TitleLogoPosition),
+		"title_logo_size":          ClampTitleLogoSize(s.TitleLogoSize),
+		"title_logo_kitsu_mal":     s.TitleLogoKitsuMAL,
 		"poster_badge_shape":       string(s.PosterBadgeShape),
 		"logo_badge_shape":         string(s.LogoBadgeShape),
 		"backdrop_badge_shape":     string(s.BackdropBadgeShape),
@@ -659,6 +715,12 @@ func ValidateRenderSettings(s *RenderSettings) error {
 	}
 	if err := ValidateRatingsLimit(s.EpisodeRatingsLimit); err != nil {
 		return err
+	}
+	if err := ValidateArtworkOrder(s.ArtworkOrder); err != nil {
+		return err
+	}
+	if s.TitleLogoSize < TitleLogoMinSize || s.TitleLogoSize > TitleLogoMaxSize {
+		return fmt.Errorf("title_logo_size must be between %d and %d", TitleLogoMinSize, TitleLogoMaxSize)
 	}
 	for _, layout := range []ImageLayout{s.PosterLayout, s.LogoLayout, s.BackdropLayout, s.EpisodeLayout} {
 		if err := ValidateLayout(&layout); err != nil {
@@ -737,3 +799,14 @@ func colorsToMap(colors map[string]SourceColorSet) map[string]string {
 }
 
 // --- Admin user CRUD ---
+
+// hasLegacyArtworkGlobals reports whether stored global settings carry any of
+// the fields the artwork source list replaced.
+func hasLegacyArtworkGlobals(globals map[string]string) bool {
+	for _, k := range []string{"image_source", "use_kitsu", "use_mal", "anime_artwork"} {
+		if _, ok := globals[k]; ok {
+			return true
+		}
+	}
+	return false
+}

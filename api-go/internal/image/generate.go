@@ -8,9 +8,12 @@ import (
 	"image/jpeg"
 	"image/png"
 	"math"
+	"strings"
 
 	"openposterdb/internal/services"
 
+	"github.com/tdewolff/canvas"
+	"github.com/tdewolff/canvas/renderers/rasterizer"
 	"golang.org/x/image/draw"
 	"golang.org/x/image/font"
 )
@@ -25,7 +28,13 @@ const maxTallAspect = 3
 // decodeImage decodes artwork after checking its declared dimensions, so a
 // tiny file claiming e.g. 50000x50000 pixels (a decompression bomb) is
 // rejected before the decoder allocates gigabytes for it.
+//
+// SVG (TMDB serves some logos, often its best version, as SVG) is rasterized
+// to at most svgLogoMaxSide pixels on the long side.
 func decodeImage(b []byte) (image.Image, error) {
+	if isSVG(b) {
+		return rasterizeSVG(b, svgLogoMaxSide)
+	}
 	cfg, _, err := image.DecodeConfig(bytes.NewReader(b))
 	if err != nil {
 		return nil, err
@@ -41,6 +50,40 @@ func decodeImage(b []byte) (image.Image, error) {
 	}
 	img, _, err := image.Decode(bytes.NewReader(b))
 	return img, err
+}
+
+// svgLogoMaxSide is the long side an SVG is rasterized to: well above the
+// largest logo a render draws, so the later downscale stays sharp.
+const svgLogoMaxSide = 2000
+
+// isSVG reports whether b is an SVG document: "<svg" first, or within the
+// first 4 KB after an XML declaration, comment or doctype.
+func isSVG(b []byte) bool {
+	// A UTF-8 byte order mark and leading whitespace may come first.
+	head := strings.TrimSpace(strings.TrimPrefix(string(b[:min(len(b), 4096)]), string(rune(0xFEFF))))
+	if strings.HasPrefix(head, "<svg") {
+		return true
+	}
+	if strings.HasPrefix(head, "<?xml") || strings.HasPrefix(head, "<!--") || strings.HasPrefix(head, "<!DOCTYPE svg") {
+		return strings.Contains(head, "<svg")
+	}
+	return false
+}
+
+// rasterizeSVG draws an SVG into an RGBA image whose long side is maxSide.
+func rasterizeSVG(b []byte, maxSide int) (*image.RGBA, error) {
+	doc, err := canvas.ParseSVG(bytes.NewReader(b))
+	if err != nil {
+		return nil, fmt.Errorf("svg: %w", err)
+	}
+	w, h := doc.Size()
+	if w <= 0 || h <= 0 {
+		return nil, fmt.Errorf("svg has no size")
+	}
+	if h > maxTallAspect*w {
+		return nil, fmt.Errorf("svg dimensions %.0fx%.0f are implausibly tall", w, h)
+	}
+	return rasterizer.Draw(doc, canvas.Resolution(float64(maxSide)/math.Max(w, h)), canvas.DefaultColorSpace), nil
 }
 
 // Sample artwork used by the admin preview endpoints. Built once at startup so
@@ -131,6 +174,13 @@ type RenderParams struct {
 	EdgeInsetY      int32
 	Blur            bool
 	Colors          map[string]services.SourceColorSet
+
+	// Title logo drawn on a textless poster (posters only): the logo image
+	// bytes, its position (auto/top/center/bottom) and its width as a
+	// percentage of the poster width.
+	TitleLogo         []byte
+	TitleLogoPosition string
+	TitleLogoSize     int32
 }
 
 func RenderPosterSync(posterBytes []byte, params RenderParams) ([]byte, error) {
@@ -146,6 +196,7 @@ func RenderPosterSync(posterBytes []byte, params RenderParams) ([]byte, error) {
 
 	canvas := fitPoster(base, params.TargetWidth, params.PosterFit)
 
+	var badgeRects map[string]image.Rectangle
 	if len(params.Badges) > 0 && !params.Layout.IsEmpty() {
 		var badgeImages []*image.RGBA
 		if params.Appearance.Style.IsVertical() {
@@ -155,7 +206,15 @@ func RenderPosterSync(posterBytes []byte, params RenderParams) ([]byte, error) {
 		} else {
 			badgeImages = RenderBadgesUniform(params.Badges, params.ValueFontFace, params.LabelFontFace, params.LabelStyle, params.Appearance, params.BadgeScale, params.TextScale, params.LogoScale, params.Colors)
 		}
-		overlayLayoutOnCanvas(canvas, badgeImages, &params.Layout, params.BadgeScale, badgeSideMargin, 0, 0)
+		badgeRects = overlayLayoutOnCanvas(canvas, badgeImages, &params.Layout, params.BadgeScale, badgeSideMargin, 0, 0)
+	}
+
+	// Title logo on a textless poster, placed clear of the badges. Never
+	// fatal: a logo that can't be decoded or has no room is left out.
+	if len(params.TitleLogo) > 0 {
+		if logoImg, err := decodeImage(params.TitleLogo); err == nil {
+			placeTitleLogo(canvas, logoImg, badgeRects, params.TitleLogoPosition, params.TitleLogoSize, params.BadgeScale)
+		}
 	}
 
 	var buf bytes.Buffer
@@ -167,10 +226,12 @@ func RenderPosterSync(posterBytes []byte, params RenderParams) ([]byte, error) {
 
 // overlayLayoutOnCanvas distributes badges across the layout sides and overlays
 // each side's block onto the canvas.
-func overlayLayoutOnCanvas(canvas *image.RGBA, badgeImages []*image.RGBA, layout *services.ImageLayout, badgeScale float32, sideMarginBase uint32, extraX, extraY uint32) {
+// It returns the rectangle each drawn side block occupies, by side name.
+func overlayLayoutOnCanvas(canvas *image.RGBA, badgeImages []*image.RGBA, layout *services.ImageLayout, badgeScale float32, sideMarginBase uint32, extraX, extraY uint32) map[string]image.Rectangle {
 	sp := uint32(math.Round(float64(badgeSpacing) * float64(badgeScale)))
 	rs := uint32(math.Round(float64(badgeRowSpacing) * float64(badgeScale)))
 	bySide := distributeLayout(badgeImages, layout)
+	rects := map[string]image.Rectangle{}
 	for _, side := range layout.OrderOrDefault() {
 		slot := layout.SideSlot(side)
 		if slot == nil {
@@ -181,8 +242,9 @@ func overlayLayoutOnCanvas(canvas *image.RGBA, badgeImages []*image.RGBA, layout
 			continue
 		}
 		block := renderSideBlock(group, int(slot.PerRow), int(slot.Rows), sp, rs)
-		overlaySideBlock(canvas, block, side, slot.Start, badgeScale, sideMarginBase, extraX, extraY)
+		rects[side] = overlaySideBlock(canvas, block, side, slot.Start, badgeScale, sideMarginBase, extraX, extraY)
 	}
+	return rects
 }
 
 func fitPoster(base image.Image, targetWidth uint32, fit services.PosterFit) *image.RGBA {

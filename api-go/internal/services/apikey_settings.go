@@ -73,6 +73,24 @@ type APIKeySettings struct {
 	UseMAL                 bool   `json:"use_mal"`
 	AnimeArtwork           string `json:"anime_artwork"`
 	Colors                 string `json:"colors"`
+	// ArtworkOrder is the artwork source list; "" (rows saved before it
+	// existed) derives it from ImageSource / UseKitsu / UseMAL / AnimeArtwork.
+	ArtworkOrder      string `json:"artwork_order"`
+	OriginalLangFirst bool   `json:"original_lang_first"`
+	TitleLogo         bool   `json:"title_logo"`
+	TitleLogoPosition string `json:"title_logo_position"`
+	TitleLogoSize     int32  `json:"title_logo_size"`
+	// TitleLogoKitsuMAL: see RenderSettings.
+	TitleLogoKitsuMAL bool `json:"title_logo_kitsu_mal"`
+}
+
+// EffectiveArtworkOrder is the stored artwork order, or the one the legacy
+// fields stand for when the row predates it.
+func (s *APIKeySettings) EffectiveArtworkOrder() string {
+	if o := NormalizeArtworkOrder(s.ArtworkOrder); o != "" {
+		return o
+	}
+	return LegacyArtworkOrder(s.ImageSource, s.UseKitsu, s.UseMAL, s.AnimeArtwork)
 }
 
 // apiKeySettingsAlias strips the custom UnmarshalJSON from APIKeySettings so
@@ -352,6 +370,12 @@ func effectiveFromPerKey(ctx context.Context, db *sql.DB, apiKeyID int64, perKey
 			UseKitsu:               perKey.UseKitsu,
 			UseMAL:                 perKey.UseMAL,
 			AnimeArtwork:           ParseAnimeArtwork(perKey.AnimeArtwork),
+			ArtworkOrder:           perKey.EffectiveArtworkOrder(),
+			OriginalLangFirst:      perKey.OriginalLangFirst,
+			TitleLogo:              perKey.TitleLogo,
+			TitleLogoPosition:      ParseTitleLogoPosition(perKey.TitleLogoPosition),
+			TitleLogoSize:          ClampTitleLogoSize(perKey.TitleLogoSize),
+			TitleLogoKitsuMAL:      perKey.TitleLogoKitsuMAL,
 			EpisodeRatingsLimit:    perKey.EpisodeRatingsLimit,
 			EpisodeBadgeStyle:      ParseBadgeStyleOr(perKey.EpisodeBadgeStyle, defaults.EpisodeBadgeStyle),
 			EpisodeLabelStyle:      ParseLabelStyle(perKey.EpisodeLabelStyle),

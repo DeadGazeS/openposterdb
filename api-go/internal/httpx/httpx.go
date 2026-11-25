@@ -3,12 +3,10 @@
 package httpx
 
 import (
-	"context"
 	"encoding/json"
 	stderrors "errors"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"strconv"
 
@@ -62,17 +60,14 @@ func WriteAppError(w http.ResponseWriter, err error) {
 // of our own (0: stays 500), by the network error or provider status the 500
 // wraps.
 func upstreamFailure(err error) (int, string) {
-	var ne net.Error
-	if stderrors.Is(err, context.DeadlineExceeded) || (stderrors.As(err, &ne) && ne.Timeout()) {
+	switch apperr.UpstreamFailureStatus(err) {
+	case http.StatusGatewayTimeout:
 		return http.StatusGatewayTimeout, "Upstream provider did not answer in time"
-	}
-	var us *apperr.UpstreamStatusError
-	if stderrors.As(err, &us) && us.Status >= 500 {
-		return http.StatusBadGateway, "Upstream provider returned an error"
-	}
-	var opErr *net.OpError
-	var dnsErr *net.DNSError
-	if stderrors.As(err, &opErr) || stderrors.As(err, &dnsErr) || stderrors.As(err, &ne) {
+	case http.StatusBadGateway:
+		var us *apperr.UpstreamStatusError
+		if stderrors.As(err, &us) {
+			return http.StatusBadGateway, "Upstream provider returned an error"
+		}
 		return http.StatusBadGateway, "Upstream provider could not be reached"
 	}
 	return 0, ""

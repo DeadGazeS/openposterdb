@@ -143,10 +143,12 @@ func HandleImage(deps func() ImageDeps, isFreeAPIKeyEnabled FreeKeyCheck) http.H
 		}
 
 		var settings *services.RenderSettings
+		var keyID int64 // recorded as the image's last requester
 		// Cached lookups (services/settingscache.go): invalidated by every
 		// settings/key write, so a cache hit needs no DB round-trip here. A
 		// failed settings read is a 500, never a render with the defaults.
 		if apiKey == freeAPIKey {
+			keyID = services.FreeKeyID
 			s, err := services.GlobalRenderSettingsCachedErrCtx(r.Context(), d.DB)
 			if err != nil {
 				slog.Error("image: global settings read failed", "error", err)
@@ -167,6 +169,7 @@ func HandleImage(deps func() ImageDeps, isFreeAPIKeyEnabled FreeKeyCheck) http.H
 				return
 			}
 			recordKey(d.LastUsed, k.ID)
+			keyID = k.ID
 			s, err := services.EffectiveRenderSettingsCachedErrCtx(r.Context(), d.DB, k.ID)
 			if err != nil {
 				slog.Error("image: key settings read failed", "api_key_id", k.ID, "error", err)
@@ -212,6 +215,7 @@ func HandleImage(deps func() ImageDeps, isFreeAPIKeyEnabled FreeKeyCheck) http.H
 				var served services.CDNServed
 				params := d.serveParams(r.Context(), idTypeStr, idValue, kind, settings, query.RatingsLimit, query.ImageSize)
 				params.Served = &served
+				params.APIKeyID = keyID
 				if _, _, err := image.ServeImage(params); err != nil {
 					writeServeError(w, err)
 					return
@@ -239,7 +243,9 @@ func HandleImage(deps func() ImageDeps, isFreeAPIKeyEnabled FreeKeyCheck) http.H
 			}
 		}
 
-		bytes, contentType, err := image.ServeImage(d.serveParams(r.Context(), idTypeStr, idValue, kind, settings, query.RatingsLimit, query.ImageSize))
+		params := d.serveParams(r.Context(), idTypeStr, idValue, kind, settings, query.RatingsLimit, query.ImageSize)
+		params.APIKeyID = keyID
+		bytes, contentType, err := image.ServeImage(params)
 		if err != nil {
 			writeServeError(w, err)
 			return

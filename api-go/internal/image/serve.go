@@ -86,6 +86,12 @@ func GetFontFacesAt(textSizePct float64) (font.Face, font.Face) {
 }
 
 func GenerateImage(imageBytes []byte, badges []services.RatingBadge, settings *services.RenderSettings, kind string, quality uint8, imageSize *services.ImageSize) ([]byte, error) {
+	return GenerateImageWithTitleLogo(imageBytes, nil, badges, settings, kind, quality, imageSize)
+}
+
+// GenerateImageWithTitleLogo is GenerateImage plus, for a poster, the title
+// logo drawn on it (nil: none; see placeTitleLogo for where it goes).
+func GenerateImageWithTitleLogo(imageBytes, titleLogo []byte, badges []services.RatingBadge, settings *services.RenderSettings, kind string, quality uint8, imageSize *services.ImageSize) ([]byte, error) {
 	targetW := uint32(580)
 	badgeScale := float32(1.0)
 
@@ -192,6 +198,9 @@ func GenerateImage(imageBytes []byte, badges []services.RatingBadge, settings *s
 	switch kind {
 	case "poster":
 		params.PosterFit = settings.PosterFit
+		params.TitleLogo = titleLogo
+		params.TitleLogoPosition = settings.TitleLogoPosition
+		params.TitleLogoSize = settings.TitleLogoSize
 		return RenderPosterSync(imageBytes, params)
 
 	case "logo":
@@ -317,6 +326,10 @@ type ServeParams struct {
 	// Served, when set, receives the cache key/path the response was served
 	// under (the CDN redirect records it for the /c/ route).
 	Served *services.CDNServed
+	// APIKeyID is the API key making the request (api_keys.id,
+	// services.FreeKeyID for the free key; 0 unknown); recorded as the image's
+	// last requester.
+	APIKeyID int64
 	// freshRatings bypasses the ratings stale-while-revalidate (background
 	// refreshes must render with current badges).
 	freshRatings bool
@@ -369,7 +382,7 @@ func (p ServeParams) serveColdCache(contentType string) ([]byte, bool) {
 	if p.Served != nil {
 		*p.Served = services.CDNServed{CacheKey: cacheKey, CachePath: cachePath, ContentType: contentType, ReleaseDate: releaseDate}
 	}
-	if err := services.TouchImageAccessCtx(p.Context, p.DB, cacheKey); err != nil {
+	if err := services.TouchImageAccessByCtx(p.Context, p.DB, cacheKey, p.APIKeyID); err != nil {
 		slog.Warn("failed to touch image access", "cache_key", cacheKey, "error", err)
 	}
 	goBackground(func() { p.warmAfterColdHit(cacheKey) })
@@ -393,9 +406,9 @@ func (p ServeParams) idCacheWarm() bool {
 	found := false
 	if id, err := strconv.ParseUint(p.IDValue, 10, 64); err == nil {
 		switch {
-		case idType == "kitsu" && !p.Settings.UseKitsu:
+		case idType == "kitsu" && !p.Settings.ArtworkEnabled(services.ArtworkKitsu):
 			entry, found = p.Mappings.AnimeByKitsu(id)
-		case idType == "mal" && !p.Settings.UseMAL:
+		case idType == "mal" && !p.Settings.ArtworkEnabled(services.ArtworkMAL):
 			entry, found = p.Mappings.AnimeByMAL(id)
 		}
 	}
@@ -687,7 +700,7 @@ const renderTimeout = 2 * time.Minute
 // title identity. The cache key downstream stays the requested
 // (idType, idValue).
 func (p ServeParams) resolveTitle(idType services.IDType) (*services.ResolvedID, error) {
-	resolved, err := resolveWithFallback(p.Context, p.Caches.IDs, idType, p.IDValue, p.idClients(), p.Settings.UseKitsu, p.Settings.UseMAL)
+	resolved, err := resolveWithFallback(p.Context, p.Caches.IDs, idType, p.IDValue, p.idClients(), p.Settings.ArtworkEnabled(services.ArtworkKitsu), p.Settings.ArtworkEnabled(services.ArtworkMAL))
 	if err != nil {
 		// Logged so a request that "returns nothing" (the media server then
 		// shows its own artwork) is visible and explained.
@@ -709,11 +722,9 @@ func (p ServeParams) resolveTitle(idType services.IDType) (*services.ResolvedID,
 		return nil, apperr.NewBadRequest("not an episode - use poster/logo/backdrop endpoint")
 	}
 
-	// Anime artwork preference (Prefer Kitsu / Prefer MAL) — swaps the
-	// direct image URLs before rendering; refreshStale reuses this result.
-	resolved = p.applyAnimeArtworkPreference(resolved)
-	// Title identity (grouping key, ratings cross-ref, release date fill) —
-	// after the artwork swap so a Prefer-Kitsu swap's Kitsu id is used.
+	// Title identity (grouping key, ratings cross-ref, release date fill).
+	// Which artwork source a title gets is decided later by the settings'
+	// artwork order (fetchBaseArtworkEx).
 	return p.withTitleIdentity(resolved), nil
 }
 
@@ -825,7 +836,7 @@ func ServeImage(p ServeParams) ([]byte, string, error) {
 				p.Caches.ImageMem.Touch(cacheKey)
 			}
 			slog.Debug("image mem cache hit", "kind", p.Kind, "cache_key", cacheKey)
-			if err := services.TouchImageAccessCtx(p.Context, p.DB, cacheKey); err != nil {
+			if err := services.TouchImageAccessByCtx(p.Context, p.DB, cacheKey, p.APIKeyID); err != nil {
 				slog.Warn("failed to touch image access", "cache_key", cacheKey, "error", err)
 			}
 			return v.([]byte), contentType, nil
@@ -844,7 +855,7 @@ func ServeImage(p ServeParams) ([]byte, string, error) {
 				if p.Caches.ImageMem != nil {
 					p.Caches.ImageMem.Set(cacheKey, entry.Bytes, int64(len(entry.Bytes)))
 				}
-				if err := services.TouchImageAccessCtx(p.Context, p.DB, cacheKey); err != nil {
+				if err := services.TouchImageAccessByCtx(p.Context, p.DB, cacheKey, p.APIKeyID); err != nil {
 					slog.Warn("failed to touch image access", "cache_key", cacheKey, "error", err)
 				}
 				return entry.Bytes, contentType, nil
@@ -854,7 +865,7 @@ func ServeImage(p ServeParams) ([]byte, string, error) {
 				p.Caches.ImageMem.Set(cacheKey, entry.Bytes, int64(len(entry.Bytes)))
 			}
 			goBackground(func() { p.refreshStale(resolved, imageSize, cacheKey) })
-			if err := services.TouchImageAccessCtx(p.Context, p.DB, cacheKey); err != nil {
+			if err := services.TouchImageAccessByCtx(p.Context, p.DB, cacheKey, p.APIKeyID); err != nil {
 				slog.Warn("failed to touch image access", "cache_key", cacheKey, "error", err)
 			}
 			return entry.Bytes, contentType, nil
@@ -1013,72 +1024,6 @@ func (p ServeParams) withTitleIdentity(resolved *services.ResolvedID) *services.
 	return &out
 }
 
-// applyAnimeArtworkPreference implements Settings.AnimeArtwork for a
-// Kitsu/MAL-resolved title (SourceProvider set) while both UseKitsu and
-// UseMAL are on: "kitsu" swaps a MAL-sourced title to Kitsu's poster/cover
-// (MAL → Kitsu via /mappings, then GetAnimeCtx), "mal" swaps a Kitsu-sourced
-// title to AniList's cover/banner (via the MAL id Kitsu's mappings carry).
-// "id" or anything unavailable keeps the requested ID's own artwork — a
-// failed lookup never errors the request. Returns a copy when it changes
-// anything: resolved may be the memcached resolver result.
-func (p ServeParams) applyAnimeArtworkPreference(resolved *services.ResolvedID) *services.ResolvedID {
-	if resolved == nil || resolved.SourceProvider == "" || p.Settings == nil || !p.Settings.UseKitsu || !p.Settings.UseMAL {
-		return resolved
-	}
-	pref := services.ParseAnimeArtwork(string(p.Settings.AnimeArtwork))
-	switch {
-	case pref == services.AnimeArtworkKitsu && resolved.SourceProvider == "mal":
-		if p.Kitsu == nil {
-			return resolved
-		}
-		kitsuID := resolved.KitsuID
-		if kitsuID == nil && resolved.MALID != nil {
-			kitsuID = kitsuForMAL(p.Context, p.Mappings, p.Kitsu, *resolved.MALID)
-		}
-		if kitsuID == nil {
-			slog.Info("prefer-kitsu artwork: no kitsu id for mal title, keeping mal artwork", "id", p.IDType+"/"+p.IDValue)
-			return resolved
-		}
-		anime, _, err := p.Kitsu.GetAnimeCtx(p.Context, strconv.FormatUint(*kitsuID, 10))
-		if err != nil || anime == nil {
-			slog.Info("prefer-kitsu artwork: kitsu lookup failed, keeping mal artwork", "id", p.IDType+"/"+p.IDValue, "kitsu_id", *kitsuID, "error", err)
-			return resolved
-		}
-		out := *resolved
-		id := anime.ID
-		out.KitsuID = &id
-		out.DirectPosterURL = firstNonEmpty(anime.PosterImageOriginal, resolved.DirectPosterURL)
-		out.DirectCoverURL = firstNonEmpty(anime.CoverImageOriginal, resolved.DirectCoverURL)
-		out.SourceProvider = "kitsu"
-		return &out
-	case pref == services.AnimeArtworkMAL && resolved.SourceProvider == "kitsu":
-		if p.AniList == nil || resolved.MALID == nil {
-			slog.Info("prefer-mal artwork: no mal id for kitsu title, keeping kitsu artwork", "id", p.IDType+"/"+p.IDValue)
-			return resolved
-		}
-		media, err := p.AniList.MediaByMALCtx(p.Context, *resolved.MALID)
-		if err != nil || media == nil {
-			slog.Info("prefer-mal artwork: anilist lookup failed, keeping kitsu artwork", "id", p.IDType+"/"+p.IDValue, "mal_id", *resolved.MALID, "error", err)
-			return resolved
-		}
-		out := *resolved
-		out.DirectPosterURL = firstNonEmpty(media.CoverImageExtra, resolved.DirectPosterURL)
-		out.DirectCoverURL = firstNonEmpty(media.BannerImage, resolved.DirectCoverURL)
-		out.SourceProvider = "mal"
-		return &out
-	}
-	return resolved
-}
-
-// firstNonEmpty returns preferred when it holds a URL, else fallback — so a
-// preferred provider missing one image kind keeps the original for that kind.
-func firstNonEmpty(preferred, fallback *string) *string {
-	if preferred != nil && *preferred != "" {
-		return preferred
-	}
-	return fallback
-}
-
 // idClients bundles the resolver clients of this request.
 func (p ServeParams) idClients() services.IDClients {
 	return services.IDClients{TMDB: p.TMDB, Kitsu: p.Kitsu, AniList: p.AniList, Mappings: p.Mappings, TVDB: p.TVDB}
@@ -1193,7 +1138,7 @@ func (p ServeParams) renderSuffixFromRatings(ratingsSuffix string) string {
 // cacheKeyFor computes the cache key and path for a specific ID form using
 // the request's variant and suffix (both ID-independent).
 func (p ServeParams) cacheKeyFor(idType, idValue, suffix string) (cacheKey, cachePath string, err error) {
-	fanartPrimary := p.Settings.ImageSource.IsFanart() && p.Fanart != nil
+	fanartPrimary := p.Settings.FanartPrimary() && p.Fanart != nil
 	variant := cacheVariant(p.Kind, p.Settings, fanartPrimary)
 	cacheValue := idValue + variant + suffix
 	cacheKey = idType + "/" + cacheValue
@@ -1206,9 +1151,16 @@ func (p ServeParams) cacheKeyFor(idType, idValue, suffix string) (cacheKey, cach
 // the coalescable unit: concurrent requests for the same cache key share one
 // run via the inflight set.
 func (p ServeParams) renderArtwork(resolved *services.ResolvedID, badges []services.RatingBadge, cacheKey, cachePath string, releaseDate *string, imageTypeChar string, available *string, imageSize services.ImageSize) ([]byte, error) {
-	imageBytes, err := p.fetchBaseArtwork(resolved, imageSize)
+	artwork, err := p.fetchBaseArtworkEx(resolved, imageSize)
 	if err != nil {
 		return nil, err
+	}
+	imageBytes, textlessFound := artwork.Bytes, artwork.TitleLogoSafe
+	// The title logo goes on a textless poster only, so the title never
+	// appears twice; without a logo the poster stays as it is.
+	var titleLogo []byte
+	if textlessFound && p.Settings.TitleLogoActive(p.Kind) {
+		titleLogo = p.fetchTitleLogo(resolved, imageSize)
 	}
 
 	// Render badges onto the artwork, at most RENDER_CONCURRENCY at a time
@@ -1219,7 +1171,7 @@ func (p ServeParams) renderArtwork(resolved *services.ResolvedID, badges []servi
 		return nil, err
 	}
 	renderStart := time.Now()
-	rendered, err := GenerateImage(imageBytes, badges, p.Settings, p.Kind, p.Quality, &imageSize)
+	rendered, err := GenerateImageWithTitleLogo(imageBytes, titleLogo, badges, p.Settings, p.Kind, p.Quality, &imageSize)
 	release()
 	services.LogSlow("render", time.Since(renderStart).Milliseconds(), "kind", p.Kind, "cache_key", cacheKey)
 	if err != nil {
@@ -1238,6 +1190,9 @@ func (p ServeParams) renderArtwork(resolved *services.ResolvedID, badges []servi
 	if err := services.UpsertImageMetaCtx(p.Context, p.DB, cacheKey, releaseDate, imageTypeChar, resolved.TitleKey, resolved.Title); err != nil {
 		slog.Warn("failed to upsert image meta", "cache_key", cacheKey, "error", err)
 	}
+	if err := services.SetImageArtworkSourceCtx(p.Context, p.DB, cacheKey, artwork.Source); err != nil {
+		slog.Warn("failed to record artwork source", "cache_key", cacheKey, "error", err)
+	}
 	// The sources this render's key was built from, so serveColdCache can
 	// rebuild the key without fetching ratings (requested id form only).
 	if available != nil && p.DB != nil {
@@ -1245,142 +1200,14 @@ func (p ServeParams) renderArtwork(resolved *services.ResolvedID, badges []servi
 			slog.Warn("failed to upsert available ratings", "id", p.IDType+"/"+p.IDValue, "error", err)
 		}
 	}
-	if err := services.TouchImageAccessCtx(p.Context, p.DB, cacheKey); err != nil {
+	if err := services.TouchImageAccessByCtx(p.Context, p.DB, cacheKey, p.APIKeyID); err != nil {
 		slog.Warn("failed to touch image access", "cache_key", cacheKey, "error", err)
 	}
 
 	// Cross-ID cache writes (fire-and-forget, logged on failure).
-	p.writeCrossIDCache(resolved, badges, rendered, available)
+	p.writeCrossIDCache(resolved, badges, rendered, available, artwork.Source)
 
 	return rendered, nil
-}
-
-// fetchBaseArtwork downloads the artwork to render on, trying in order:
-//  1. the direct Kitsu/AniList URL of a Kitsu/MAL-resolved title;
-//  2. TMDB in the requested language (selectImageRanked tiers) — or
-//     Fanart.tv first when it is the configured image source;
-//  3. Fanart.tv whenever a Fanart client exists (after TMDB);
-//  4. TMDB's default poster_path / backdrop_path;
-//  5. TVDB's artwork (with a TVDB client).
-//
-// A TVDB-only title (TMDbID 0) skips the TMDB steps.
-//
-// A failed step falls through to the next one; only a failure of the last
-// step is returned. (nil, nil) never happens: no artwork is a 404.
-func (p ServeParams) fetchBaseArtwork(resolved *services.ResolvedID, imageSize services.ImageSize) ([]byte, error) {
-	var imageBytes []byte
-	if resolved.SourceProvider != "" {
-		var directURL *string
-		switch p.Kind {
-		case "poster":
-			directURL = resolved.DirectPosterURL
-		case "backdrop":
-			directURL = resolved.DirectCoverURL
-		}
-		if directURL != nil && *directURL != "" {
-			httpClient := http.DefaultClient
-			if p.TMDB != nil && p.TMDB.HTTP != nil {
-				httpClient = p.TMDB.HTTP
-			}
-			bytes, err := fetchDirectImageBytesCtx(p.Context, httpClient, *directURL)
-			if err != nil {
-				slog.Warn("direct image fetch failed", "kind", p.Kind, "url", *directURL, "error", err)
-			} else {
-				imageBytes = bytes
-			}
-		}
-	}
-	if imageBytes != nil {
-		return imageBytes, nil
-	}
-
-	fanartFirst := p.Settings.ImageSource.IsFanart() && p.Fanart != nil
-	tryFanart := func() []byte {
-		if p.Fanart == nil {
-			return nil
-		}
-		return fetchFanartArtworkCtx(p.Context, p.Fanart, p.TVDB, resolved, p.Kind, p.Settings, p.CacheDir, p.ExternalCacheOnly)
-	}
-	if fanartFirst {
-		if b := tryFanart(); b != nil {
-			return b, nil
-		}
-	}
-	// Kitsu/MAL resolvers don't carry a TMDb id. When the direct URL produced
-	// nothing — e.g. logo/episode kinds, which Kitsu/MAL don't carry —
-	// calling TMDB /tv/0 or /movie/0 would only surface a cryptic 404.
-	if resolved.SourceProvider != "" && resolved.TMDbID == 0 {
-		slog.Warn("no artwork for kitsu/mal-resolved title", "kind", p.Kind, "id", p.IDType+"/"+p.IDValue, "reason", "kitsu/mal don't carry this kind of art and no TMDB id was resolved")
-		return nil, apperr.NewIDNotFound(fmt.Sprintf("no %s artwork available for %s/%s: Kitsu / MAL don't carry %s artwork — use an imdb / tmdb / tvdb key instead", p.Kind, p.IDType, p.IDValue, p.Kind))
-	}
-	if b := selectedTmdbArtworkCtx(p.Context, p.TMDB, p.CacheDir, p.ExternalCacheOnly, p.ImageStaleSecs, resolved, p.Kind, p.Settings, imageSize); b != nil {
-		return b, nil
-	}
-	if !fanartFirst {
-		if b := tryFanart(); b != nil {
-			return b, nil
-		}
-	}
-	b, err := defaultTmdbArtworkCtx(p.Context, p.TMDB, p.CacheDir, p.ExternalCacheOnly, p.ImageStaleSecs, resolved, p.Kind, imageSize)
-	if b == nil {
-		if tb := p.tvdbArtwork(resolved); tb != nil {
-			return tb, nil
-		}
-	}
-	if err != nil {
-		return nil, err
-	}
-	if b == nil {
-		slog.Warn("no artwork available", "kind", p.Kind, "id", p.IDType+"/"+p.IDValue)
-		return nil, apperr.NewIDNotFound("no " + p.Kind + " artwork available for this title")
-	}
-	return b, nil
-}
-
-// tvdbArtwork is the last artwork fallback: the TVDB record's artwork
-// (highest score in the request language, its Portuguese sibling, English).
-// nil without a TVDB client or id, or when TVDB has none.
-func (p ServeParams) tvdbArtwork(resolved *services.ResolvedID) []byte {
-	if p.TVDB == nil || p.Kind == "episode" {
-		return nil
-	}
-	var tvdbID *uint64
-	if resolved.MediaType == services.MediaTypeMovie {
-		tvdbID = resolved.TVDBID
-		if tvdbID == nil && resolved.IMDbID != nil {
-			if id, err := p.TVDB.RemoteIDCtx(p.Context, *resolved.IMDbID, services.MediaTypeMovie); err == nil && id != 0 {
-				tvdbID = &id
-			}
-		}
-	} else {
-		tvdbID = services.SeriesTVDBIDCtx(p.Context, resolved, p.TVDB)
-	}
-	if tvdbID == nil {
-		return nil
-	}
-	var rec *services.TVDBRecord
-	var err error
-	if resolved.MediaType == services.MediaTypeMovie {
-		rec, err = p.TVDB.MovieCtx(p.Context, *tvdbID)
-	} else {
-		rec, err = p.TVDB.SeriesCtx(p.Context, *tvdbID)
-	}
-	if err != nil {
-		slog.Info("TVDB artwork lookup failed", "kind", p.Kind, "tvdb_id", *tvdbID, "error", err)
-		return nil
-	}
-	url := services.SelectTVDBArtwork(rec, p.Kind, p.Settings.Lang, p.Settings.Textless && p.Kind == "poster")
-	if url == "" {
-		return nil
-	}
-	httpClient := p.TVDB.HTTP
-	b, err := fetchDirectImageBytesCtx(p.Context, httpClient, url)
-	if err != nil {
-		slog.Info("TVDB artwork download failed", "kind", p.Kind, "url", url, "error", err)
-		return nil
-	}
-	slog.Debug("artwork from TVDB", "kind", p.Kind, "id", p.IDType+"/"+p.IDValue, "tvdb_id", *tvdbID)
-	return b
 }
 
 // fetchDirectImageBytesCtx downloads a base artwork from a fully-qualified URL.
@@ -1403,7 +1230,7 @@ func fetchDirectImageBytesCtx(ctx context.Context, httpClient *http.Client, url 
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("direct image fetch returned %d for %s", resp.StatusCode, url)
+		return nil, apperr.NewUpstreamStatus(fmt.Sprintf("direct image fetch returned %d for %s", resp.StatusCode, url), resp.StatusCode)
 	}
 	return services.ReadAllLimited(resp.Body, services.MaxArtworkBytes)
 }
@@ -1494,14 +1321,14 @@ func cacheVariant(kind string, settings *services.RenderSettings, fanartPrimary 
 // episode still, the default poster for English posters with text, or the
 // best /images entry (selectImageRanked / SelectBackdrop). "" when there is
 // none or the /images list could not be fetched.
-func selectedTmdbArtworkPath(ctx context.Context, tmdb *services.TmdbClient, resolved *services.ResolvedID, kind string, settings *services.RenderSettings) string {
+func selectedTmdbArtworkPath(ctx context.Context, tmdb *services.TmdbClient, resolved *services.ResolvedID, kind string, settings *services.RenderSettings, textless bool) string {
 	switch {
 	case kind == "episode":
 		if resolved.Episode != nil && resolved.Episode.StillPath != nil {
 			return *resolved.Episode.StillPath
 		}
 		return ""
-	case kind == "poster" && settings.Lang == "en" && !settings.Textless:
+	case kind == "poster" && settings.Lang == "en" && !textless:
 		if resolved.PosterPath != nil {
 			return *resolved.PosterPath
 		}
@@ -1519,12 +1346,13 @@ func selectedTmdbArtworkPath(ctx context.Context, tmdb *services.TmdbClient, res
 		slog.Info("TMDB image list failed, trying the next artwork source", "kind", kind, "tmdb_id", resolved.TMDbID, "error", err)
 		return ""
 	}
+	originalFirst := settings.OriginalLangFirst
 	var selected *services.TmdbImage
 	switch kind {
 	case "poster":
-		selected = services.SelectPoster(images.Posters, settings.Lang, resolved.OriginalLanguage, settings.Textless)
+		selected = services.SelectPosterOpts(images.Posters, settings.Lang, resolved.OriginalLanguage, textless, originalFirst)
 	case "logo":
-		selected = services.SelectImage(images.Logos, settings.Lang, resolved.OriginalLanguage, false)
+		selected = services.SelectImageOpts(images.Logos, settings.Lang, resolved.OriginalLanguage, false, originalFirst)
 	case "backdrop":
 		selected = services.SelectBackdrop(images.Backdrops, settings.Lang)
 	}
@@ -1552,8 +1380,8 @@ func defaultTmdbArtworkPath(resolved *services.ResolvedID, kind string) string {
 
 // selectedTmdbArtworkCtx downloads the selected TMDB artwork; nil when there
 // is none or the download failed (the caller moves on to the next source).
-func selectedTmdbArtworkCtx(ctx context.Context, tmdb *services.TmdbClient, cacheDir string, externalCacheOnly bool, imageStaleSecs uint64, resolved *services.ResolvedID, kind string, settings *services.RenderSettings, imageSize services.ImageSize) []byte {
-	filePath := selectedTmdbArtworkPath(ctx, tmdb, resolved, kind, settings)
+func selectedTmdbArtworkCtx(ctx context.Context, tmdb *services.TmdbClient, cacheDir string, externalCacheOnly bool, imageStaleSecs uint64, resolved *services.ResolvedID, kind string, settings *services.RenderSettings, imageSize services.ImageSize, textless bool) []byte {
+	filePath := selectedTmdbArtworkPath(ctx, tmdb, resolved, kind, settings, textless)
 	if filePath == "" {
 		return nil
 	}
@@ -1578,7 +1406,8 @@ func defaultTmdbArtworkCtx(ctx context.Context, tmdb *services.TmdbClient, cache
 // fetchTmdbArtworkCtx is the TMDB part of the chain on its own (selected
 // artwork, then the default): used where Fanart doesn't apply.
 func fetchTmdbArtworkCtx(ctx context.Context, tmdb *services.TmdbClient, cacheDir string, externalCacheOnly bool, imageStaleSecs uint64, resolved *services.ResolvedID, kind string, settings *services.RenderSettings, imageSize services.ImageSize) ([]byte, error) {
-	if b := selectedTmdbArtworkCtx(ctx, tmdb, cacheDir, externalCacheOnly, imageStaleSecs, resolved, kind, settings, imageSize); b != nil {
+	textless := settings.Textless && kind == "poster"
+	if b := selectedTmdbArtworkCtx(ctx, tmdb, cacheDir, externalCacheOnly, imageStaleSecs, resolved, kind, settings, imageSize, textless); b != nil {
 		return b, nil
 	}
 	return defaultTmdbArtworkCtx(ctx, tmdb, cacheDir, externalCacheOnly, imageStaleSecs, resolved, kind, imageSize)
@@ -1587,10 +1416,11 @@ func fetchTmdbArtworkCtx(ctx context.Context, tmdb *services.TmdbClient, cacheDi
 // fetchFanartArtworkCtx downloads the base artwork from fanart.tv. Movies are
 // looked up by TMDB id, series only by TVDB id (fanart.tv has no TMDB index
 // for TV) — a series without a known TVDB id is skipped. Returns nil when
-// unavailable so the caller moves on.
-func fetchFanartArtworkCtx(ctx context.Context, fanart *services.FanartClient, tvdbClient *services.TVDBClient, resolved *services.ResolvedID, kind string, settings *services.RenderSettings, cacheDir string, externalCacheOnly bool) []byte {
+// unavailable so the caller moves on; the error says why a request to
+// fanart.tv failed (the walk reports it when no source has artwork).
+func fetchFanartArtworkCtx(ctx context.Context, fanart *services.FanartClient, tvdbClient *services.TVDBClient, resolved *services.ResolvedID, kind string, settings *services.RenderSettings, cacheDir string, externalCacheOnly bool, textlessOnly bool) ([]byte, error) {
 	if kind == "episode" {
-		return nil
+		return nil, nil
 	}
 
 	var images *services.FanartImages
@@ -1598,19 +1428,19 @@ func fetchFanartArtworkCtx(ctx context.Context, fanart *services.FanartClient, t
 	switch resolved.MediaType {
 	case services.MediaTypeMovie:
 		if resolved.TMDbID == 0 {
-			return nil
+			return nil, nil
 		}
 		images, err = fanart.GetMovieImagesCtx(ctx, resolved.TMDbID)
 	default:
 		tvdb := services.SeriesTVDBIDCtx(ctx, resolved, tvdbClient)
 		if tvdb == nil {
 			slog.Debug("fanart skipped: series has no TVDB id", "tmdb_id", resolved.TMDbID)
-			return nil
+			return nil, nil
 		}
 		images, err = fanart.GetTVImagesCtx(ctx, *tvdb)
 	}
 	if err != nil || images == nil {
-		return nil
+		return nil, err
 	}
 
 	var candidates []services.FanartPoster
@@ -1623,37 +1453,39 @@ func fetchFanartArtworkCtx(ctx context.Context, fanart *services.FanartClient, t
 		candidates = images.Backdrops
 	}
 	// Backdrops prefer textless ("00") and untagged art, like on TMDB.
-	lang, textless := settings.Lang, settings.Textless && kind == "poster"
+	lang, textless := settings.Lang, textlessOnly && kind == "poster"
 	if kind == "backdrop" {
 		lang, textless = "", true
 	}
-	selected, _, ok := services.SelectFanartImage(candidates, lang, textless)
+	originalFirst := settings.OriginalLangFirst && (kind == "poster" || kind == "logo")
+	selected, _, ok := services.SelectFanartImageOpts(candidates, lang, resolved.OriginalLanguage, textless, originalFirst, textlessOnly && kind == "poster")
 	if !ok {
-		return nil
+		return nil, nil
 	}
 
 	if !externalCacheOnly {
 		if basePath, err := services.BaseFanartPath(cacheDir, selected.ID, services.ImageExt(kind)); err == nil {
 			if entry, err := services.ReadCache(basePath, 0); err == nil {
 				services.NoteBaseAccess(basePath) // cache cap LRU order, as for TMDB base art
-				return entry.Bytes
+				return entry.Bytes, nil
 			}
-			if bytes, err := fanart.FetchPosterBytesCtx(ctx, selected.URL); err == nil {
-				// Fire-and-forget cache write — log on failure but don't block the
-				// refresh; the bytes are already returned to the caller.
-				if err := services.WriteCache(basePath, bytes); err != nil {
-					slog.Warn("fanart cache write failed", "base_path", basePath, "error", err)
-				}
-				return bytes
+			bytes, err := fanart.FetchPosterBytesCtx(ctx, selected.URL)
+			if err != nil {
+				return nil, err
 			}
-			return nil
+			// Fire-and-forget cache write — log on failure but don't block the
+			// refresh; the bytes are already returned to the caller.
+			if err := services.WriteCache(basePath, bytes); err != nil {
+				slog.Warn("fanart cache write failed", "base_path", basePath, "error", err)
+			}
+			return bytes, nil
 		}
 	}
 	bytes, err := fanart.FetchPosterBytesCtx(ctx, selected.URL)
 	if err != nil {
-		return nil
+		return nil, err
 	}
-	return bytes
+	return bytes, nil
 }
 
 func derefStr(s *string) string {

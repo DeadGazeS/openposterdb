@@ -1,7 +1,10 @@
 package errors
 
 import (
+	"context"
+	"errors"
 	"fmt"
+	"net"
 	"net/http"
 )
 
@@ -85,4 +88,25 @@ func (e *AppError) ClientMessage() string {
 		return "Internal server error"
 	}
 	return e.Message
+}
+
+// UpstreamFailureStatus tells a provider that could not be reached or answered
+// with a server error (502), or did not answer in time (504), from a failure of
+// our own or a plain "not found" (0), by the network error or provider status
+// the error wraps.
+func UpstreamFailureStatus(err error) int {
+	var ne net.Error
+	if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &ne) && ne.Timeout()) {
+		return http.StatusGatewayTimeout
+	}
+	var us *UpstreamStatusError
+	if errors.As(err, &us) && us.Status >= 500 {
+		return http.StatusBadGateway
+	}
+	var opErr *net.OpError
+	var dnsErr *net.DNSError
+	if errors.As(err, &opErr) || errors.As(err, &dnsErr) || errors.As(err, &ne) {
+		return http.StatusBadGateway
+	}
+	return 0
 }

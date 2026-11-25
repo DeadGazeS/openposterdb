@@ -123,17 +123,17 @@ func main() {
 	}
 
 	state := &router.AppState{
-		Config:          cfg,
-		DB:              db,
-		HTTPClient:      httpClient,
-		TMDB:            tmdbClient,
-		Kitsu:           services.NewKitsuClient(httpClient),
-		AniList:         services.NewAniListClient(httpClient),
-		Mappings:        idMappings,
-		ServiceKeys:     mgr,
-		SecureCookies:   cfg.SecureCookies,
-		JWTSecret:       cfg.JWTSecret,
-		SecretsKey:      cfg.SecretsKey,
+		Config:        cfg,
+		DB:            db,
+		HTTPClient:    httpClient,
+		TMDB:          tmdbClient,
+		Kitsu:         services.NewKitsuClient(httpClient),
+		AniList:       services.NewAniListClient(httpClient),
+		Mappings:      idMappings,
+		ServiceKeys:   mgr,
+		SecureCookies: cfg.SecureCookies,
+		JWTSecret:     cfg.JWTSecret,
+		SecretsKey:    cfg.SecretsKey,
 	}
 
 	// Process-wide in-memory caches (mirroring the Rust moka caches): rendered
@@ -167,6 +167,13 @@ func main() {
 	state.SetupTrakt(mgr.TraktClientIDs())
 	state.SetupTVDB(mgr.TVDBKey())
 
+	// Optional text check service for Kitsu/MAL posters (ocr/); OCR_URL unset = off.
+	textCheck := services.NewTextChecker(cfg.OCRURL, db, cfg.CacheDir, &http.Client{Timeout: 15 * time.Second, Transport: transport})
+	services.SetTextChecker(textCheck)
+	if textCheck != nil {
+		slog.Info("text check service configured", "url", cfg.OCRURL)
+	}
+
 	if !cfg.ExternalCacheOnly {
 		if err := os.MkdirAll(cfg.CacheDir, 0755); err != nil {
 			slog.Error("cannot create the cache directory", "dir", cfg.CacheDir, "error", err)
@@ -182,6 +189,13 @@ func main() {
 		}
 		if n := services.SweepTempFiles(cfg.CacheDir); n > 0 {
 			slog.Info("removed leftover cache temp files", "count", n)
+		}
+		// Once per install: kitsu:/mal: renders made before the artwork
+		// source list follow the list from now on.
+		if ran, err := services.PurgeKitsuMALRendersOnce(context.Background(), db, cfg.CacheDir); err != nil {
+			slog.Warn("one-time purge of kitsu/mal renders failed, retried on the next start", "error", err)
+		} else if ran {
+			slog.Info("removed cached kitsu/mal renders once: they follow the artwork source list now")
 		}
 	}()
 	if !cfg.ExternalCacheOnly {
@@ -268,6 +282,7 @@ func main() {
 	// After the server stopped accepting and drained requests, so uses
 	// recorded by in-flight requests aren't lost: persist last_used and the
 	// batched image access times (services.TouchImageAccessCtx).
+	textCheck.Close()
 	flusher.Stop()
 	flusher.Flush()
 	services.FlushImageAccess(db)

@@ -239,17 +239,4 @@ func ParseAnimeArtwork(s string) AnimeArtwork {
 	}
 }
 
-// CacheSuffix folds a non-default preference into the image cache key; the
-// default adds nothing so existing keys stay stable.
-func (a AnimeArtwork) CacheSuffix() string {
-	switch ParseAnimeArtwork(string(a)) {
-	case AnimeArtworkKitsu:
-		return ".ak"
-	case AnimeArtworkMAL:
-		return ".am"
-	default:
-		return ""
-	}
-}
-
 // --- Default values ---

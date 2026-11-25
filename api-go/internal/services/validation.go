@@ -19,6 +19,8 @@ var settingEnums = map[string][]string{
 	"image_source":     {"t", "f"},
 	"poster_fit":       {"native", "cover", "pad", "blur"},
 	"anime_artwork":    {"id", "kitsu", "mal"},
+
+	"title_logo_position": {"auto", "top", "center", "bottom"},
 }
 
 // ValidateSettingEnum checks an enum-valued settings field (by JSON name).

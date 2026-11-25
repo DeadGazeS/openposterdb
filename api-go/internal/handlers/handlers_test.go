@@ -253,7 +253,7 @@ func TestGlobalSettingsBadgeWidthHeightRoundTrip(t *testing.T) {
 	}
 
 	rec = httptest.NewRecorder()
-	HandleGetSettings(db, false, false, false)(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	HandleGetSettings(db, false, false, false, false)(rec, httptest.NewRequest(http.MethodGet, "/", nil))
 	if rec.Code != 200 {
 		t.Fatalf("GET failed: %d %s", rec.Code, rec.Body.String())
 	}

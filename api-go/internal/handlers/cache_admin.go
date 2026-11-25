@@ -93,7 +93,7 @@ func HandleFetchImage(deps ImageDeps, imageType, idType, idValue string) http.Ha
 			CacheDir: deps.Config.CacheDir, ExternalCacheOnly: deps.Config.ExternalCacheOnly,
 			RatingsMinStaleSecs: deps.Config.RatingsMinStaleSecs, RatingsMaxAgeSecs: deps.Config.RatingsMaxAgeSecs,
 			ImageStaleSecs: deps.Config.ImageStaleSecs, Quality: deps.Config.ImageQuality,
-			Caches: deps.Config.Caches,
+			Caches: deps.Config.Caches, APIKeyID: services.AdminFetchID,
 		})
 		if err != nil {
 			if appErr, ok := err.(*apperr.AppError); ok {

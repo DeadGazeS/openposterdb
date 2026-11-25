@@ -87,7 +87,21 @@ func CacheIsStale(path string, staleSecs uint64) (bool, error) {
 	return isStaleAge(info.ModTime(), staleSecs), nil
 }
 
+// staleMarkTime is the mtime MarkCacheStale sets: a file at (or before) it is
+// stale whatever its stale window, including "never stale" (0).
+var staleMarkTime = time.Unix(0, 0)
+
+// MarkCacheStale makes a cached render stale, so the next request serves it
+// and refreshes it in the background (also for titles that are otherwise
+// never stale).
+func MarkCacheStale(path string) error {
+	return os.Chtimes(path, staleMarkTime, staleMarkTime)
+}
+
 func isStaleAge(modTime time.Time, staleSecs uint64) bool {
+	if !modTime.After(staleMarkTime) {
+		return true
+	}
 	return staleSecs > 0 && uint64(time.Since(modTime).Seconds()) > staleSecs
 }
 

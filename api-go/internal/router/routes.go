@@ -208,7 +208,7 @@ func (r *Router) registerKeyRoutes() {
 	r.mux.Handle("/api/keys/{id}/settings", handlers.RequireAuth(r.jwtSecret(), r.state.DB)(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		switch req.Method {
 		case http.MethodGet:
-			handlers.HandleGetKeySettings(s.DB, s.fanartAvailable())(w, req)
+			handlers.HandleGetKeySettings(s.DB, s.fanartAvailable(), s.tvdbAvailable())(w, req)
 		case http.MethodPut:
 			handlers.HandleUpdateKeySettings(s.DB)(w, req)
 		case http.MethodDelete:
@@ -225,7 +225,7 @@ func (r *Router) registerKeyRoutes() {
 	r.mux.Handle("/api/key/me/settings", handlers.RequireAPIKeyAuth(r.jwtSecret(), r.lastUsed(), r.state.DB)(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		switch req.Method {
 		case http.MethodGet:
-			handlers.HandleSelfSettings(s.DB, s.fanartAvailable())(w, req)
+			handlers.HandleSelfSettings(s.DB, s.fanartAvailable(), s.tvdbAvailable())(w, req)
 		case http.MethodPut:
 			handlers.HandleUpdateSelfSettings(s.DB)(w, req)
 		case http.MethodDelete:
@@ -235,7 +235,7 @@ func (r *Router) registerKeyRoutes() {
 		}
 	})))
 
-	r.mux.HandleFunc("/api/free-key/settings", handlers.HandleFreeKeySettings(s.DB, s.isFreeAPIKeyEnabled))
+	r.mux.HandleFunc("/api/free-key/settings", handlers.HandleFreeKeySettings(s.DB, s.isFreeAPIKeyEnabled, s.fanartAvailable, s.tvdbAvailable))
 }
 
 func (r *Router) registerAdminRoutes() {
@@ -248,7 +248,7 @@ func (r *Router) registerAdminRoutes() {
 	r.mux.Handle("/api/admin/settings", handlers.RequireAuth(r.jwtSecret(), r.state.DB)(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		switch req.Method {
 		case http.MethodGet:
-			handlers.HandleGetSettings(s.DB, s.isFreeAPIKeyEnabled(), s.Config.FreeKeyEnabled != nil, s.fanartAvailable())(w, req)
+			handlers.HandleGetSettings(s.DB, s.isFreeAPIKeyEnabled(), s.Config.FreeKeyEnabled != nil, s.fanartAvailable(), s.tvdbAvailable())(w, req)
 		case http.MethodPut:
 			handlers.HandleUpdateSettings(s.DB, s.Config.FreeKeyEnabled != nil)(w, req)
 		default:

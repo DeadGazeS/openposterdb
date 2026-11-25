@@ -130,7 +130,7 @@ func chainParams(t *testing.T, stub *chainStub, withFanart bool) ServeParams {
 		Context:  context.Background(),
 		TMDB:     services.NewTmdbClient("k", client),
 		Kind:     "poster",
-		Settings: &services.RenderSettings{ImageSource: "t", Lang: "de"},
+		Settings: &services.RenderSettings{ArtworkOrder: "t,f,v", Lang: "de"},
 		CacheDir: t.TempDir(),
 	}
 	if withFanart {
@@ -166,9 +166,9 @@ func TestFetchBaseArtwork_Chain(t *testing.T) {
 			t.Fatalf("got %q %v", b, err)
 		}
 	})
-	t.Run("Fanart first when it is the image source", func(t *testing.T) {
+	t.Run("Fanart first when the artwork order puts it first", func(t *testing.T) {
 		p := chainParams(t, &chainStub{imagesStatus: 200}, true)
-		p.Settings.ImageSource = "f"
+		p.Settings.ArtworkOrder = "f,t,v"
 		b, err := p.fetchBaseArtwork(moviePoster(), services.ImageSizeMedium)
 		if err != nil || string(b) != "fanart:/p.jpg" {
 			t.Fatalf("got %q %v", b, err)

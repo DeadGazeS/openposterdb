@@ -199,15 +199,12 @@ func SettingsCacheSuffixWithRatings(settings *RenderSettings, kind string, image
 	if len(settings.Colors) > 0 {
 		result += ".col" + ColorsCacheToken(settings.Colors)
 	}
-	// Kitsu/MAL artwork choices change which image a kitsu:/mal: title
-	// renders with. Same rule: defaults (both on, match the ID) add nothing.
-	if !settings.UseKitsu {
-		result += ".nk"
-	}
-	if !settings.UseMAL {
-		result += ".nm"
-	}
-	result += settings.AnimeArtwork.CacheSuffix()
+	// The artwork source list decides which image a title renders with. Same
+	// rule: the default order (and the one image_source=f stood for) adds
+	// nothing. Language order and the title logo only add a token when on.
+	result += ArtworkOrderCacheSuffix(settings)
+	result += OriginalLangCacheSuffix(settings, kind)
+	result += TitleLogoCacheSuffix(settings, kind)
 	return result
 }
 
