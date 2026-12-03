@@ -118,6 +118,47 @@ async function copyServiceKey(svc: string, chip: ServiceKeyChip) {
   }
 }
 
+// "Check keys": live-checks each stored key of a service against its provider.
+type KeyCheckStatus = 'valid' | 'invalid' | 'limited' | 'unverified'
+type KeyCheckResult = { id: string; masked: string; status: KeyCheckStatus; detail?: string }
+const keyChecks = ref<Record<string, KeyCheckResult[]>>({})
+const keyChecking = ref<string | null>(null)
+const keyCheckError = ref<Record<string, string>>({})
+
+async function checkServiceKeys(svc: string) {
+  // One check at a time; a key added meanwhile is checked once it is free.
+  while (keyChecking.value) await new Promise((r) => setTimeout(r, 100))
+  keyChecking.value = svc
+  keyCheckError.value = { ...keyCheckError.value, [svc]: '' }
+  try {
+    const res = await adminApi.checkServiceKeys(svc)
+    if (!res.ok) {
+      const data = await res.json().catch(() => null)
+      keyCheckError.value = { ...keyCheckError.value, [svc]: data?.error || 'Check failed' }
+      return
+    }
+    const data = (await res.json()) as { results: KeyCheckResult[] }
+    keyChecks.value = { ...keyChecks.value, [svc]: data.results }
+  } catch {
+    keyCheckError.value = { ...keyCheckError.value, [svc]: 'Check failed' }
+  } finally {
+    keyChecking.value = null
+  }
+}
+
+const keyCheckLabels: Record<KeyCheckStatus, string> = {
+  valid: 'Valid',
+  invalid: 'Invalid',
+  limited: 'Request limit reached',
+  unverified: "Couldn't verify",
+}
+const keyCheckClasses: Record<KeyCheckStatus, string> = {
+  valid: 'text-green-500',
+  invalid: 'text-destructive',
+  limited: 'text-yellow-500',
+  unverified: 'text-yellow-500',
+}
+
 // Per-service key chips. Each chip is one key; the whole list is saved
 // (comma-joined, matching the backend's multi-key format) whenever a chip is
 // added or removed — there is no separate Save button.
@@ -277,9 +318,18 @@ async function saveServiceKeys(svc: string) {
   try {
     // Stored keys go back as references; only newly typed keys travel as text.
     const value = (serviceKeyChips.value[svc] ?? []).map((c) => (c.id ? `ref:${c.id}` : c.value)).join(',')
+    const addedKey = (serviceKeyChips.value[svc] ?? []).some((c) => !c.id)
     const res = await adminApi.updateServiceKeys({ [svc]: value })
     if (res.ok) {
       await refetchServiceKeys()
+      // Keys are saved as entered; a newly added one is then checked so the
+      // verdict shows right away. After a removal, drop the stale verdicts.
+      if (addedKey) {
+        void checkServiceKeys(svc)
+      } else if (keyChecks.value[svc]) {
+        const keep = new Set((serviceKeys.value?.[svc as keyof ServiceKeysResponse]?.keys ?? []).map((k: ServiceKeyRef) => k.id))
+        keyChecks.value = { ...keyChecks.value, [svc]: keyChecks.value[svc]!.filter((r) => keep.has(r.id)) }
+      }
     } else {
       const data = await res.json().catch(() => null)
       serviceKeysError.value = data?.error || 'Failed to save'
@@ -546,7 +596,8 @@ async function handleRefresh() {
               Keys for external rating and image providers. Keys set via environment
               variables are locked and cannot be changed here. Each key is its own entry —
               press Enter (or type a comma/space) to add one, use the × to remove it.
-              Changes are saved automatically.
+              Changes are saved automatically, without checking the keys: use Check key to
+              see whether a provider accepts them.
             </p>
             <p v-if="serviceKeysError" class="text-sm text-destructive">{{ serviceKeysError }}</p>
 
@@ -574,7 +625,28 @@ async function handleRefresh() {
                 </Tooltip>
                 <span v-if="serviceKeys?.[service]?.locked" class="text-xs text-muted-foreground bg-muted px-1.5 py-0.5 rounded">env</span>
                 <span v-if="serviceKeysSaving === service" class="text-xs text-muted-foreground">Saving…</span>
+                <Button
+                  v-if="serviceKeys?.[service]?.has_key"
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  class="ml-auto h-6 px-2 text-xs"
+                  :disabled="keyChecking !== null"
+                  :data-testid="`check-keys-${service}`"
+                  @click="checkServiceKeys(service)"
+                >
+                  <Loader2 v-if="keyChecking === service" class="size-3 animate-spin mr-1" />
+                  {{ (keyChecks[service] ?? []).length > 1 ? 'Check keys' : 'Check key' }}
+                </Button>
               </label>
+              <p v-if="keyCheckError[service]" class="text-xs text-destructive">{{ keyCheckError[service] }}</p>
+              <ul v-if="(keyChecks[service] ?? []).length" class="space-y-0.5 text-xs" :data-testid="`key-checks-${service}`">
+                <li v-for="r in keyChecks[service]" :key="r.id" class="flex items-center gap-2">
+                  <span class="font-mono text-muted-foreground">{{ r.masked }}</span>
+                  <span :class="keyCheckClasses[r.status]">{{ keyCheckLabels[r.status] }}</span>
+                  <span v-if="r.detail" class="text-muted-foreground">{{ r.detail }}</span>
+                </li>
+              </ul>
               <div v-if="serviceKeys?.[service]?.locked" class="text-sm text-muted-foreground">
                 {{ serviceKeys?.[service]?.masked }}
               </div>

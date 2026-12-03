@@ -233,6 +233,9 @@ export const adminApi = {
     put('/api/admin/settings/network', settings),
   // Server checks cloudflare.com for newer edge ranges (rate-limited there).
   checkCloudflareRanges: (): Promise<Response> => post('/api/admin/settings/network/cloudflare-check'),
+  // Live-checks every stored key of one service against its provider.
+  checkServiceKeys: (service: string): Promise<Response> =>
+    post('/api/admin/settings/services/check', { service }),
   // The status lists keys only as {id, masked}; reveal fetches one key.
   revealServiceKey: (service: string, id: string): Promise<Response> =>
     post('/api/admin/settings/services/reveal', { service, id }),

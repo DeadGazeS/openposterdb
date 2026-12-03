@@ -29,6 +29,7 @@ const mockAdminApi = vi.hoisted(() => ({
   getServiceKeys: vi.fn(),
   updateServiceKeys: vi.fn(),
   revealServiceKey: vi.fn(),
+  checkServiceKeys: vi.fn(),
 }))
 
 const mockKeysApi = vi.hoisted(() => ({
@@ -600,6 +601,77 @@ describe('SettingsView', () => {
     await remove[1]!.trigger('click')
     await flushPromises()
     expect(mockAdminApi.updateServiceKeys).toHaveBeenCalledWith({ omdb: 'ref:aaa111' })
+  })
+
+  // "Check key(s)" live-checks the stored keys of one service and lists a
+  // per-key verdict; services without a key have no button.
+  it('source API keys: check button shows each key\'s verdict', async () => {
+    const empty = { locked: false, has_key: false, masked: null }
+    mockAdminApi.getServiceKeys.mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve({
+        tmdb: empty, mdblist: empty, fanart: empty, trakt: empty,
+        omdb: { locked: false, has_key: true, masked: 'omdb...e001, omdb...e002', keys: [
+          { id: 'aaa111', masked: 'omdb...e001' },
+          { id: 'bbb222', masked: 'omdb...e002' },
+        ] },
+      }),
+    })
+    mockAdminApi.checkServiceKeys.mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve({ results: [
+        { id: 'aaa111', masked: 'omdb...e001', status: 'valid' },
+        { id: 'bbb222', masked: 'omdb...e002', status: 'invalid', detail: 'invalid key (HTTP 401)' },
+        { id: 'ccc333', masked: 'omdb...e003', status: 'limited' },
+      ] }),
+    })
+    mockRoute.query = { tab: 'source-api-keys' }
+
+    const wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.find('[data-testid="check-keys-tmdb"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="key-checks-omdb"]').exists()).toBe(false)
+
+    await wrapper.find('[data-testid="check-keys-omdb"]').trigger('click')
+    await flushPromises()
+    expect(mockAdminApi.checkServiceKeys).toHaveBeenCalledWith('omdb')
+    const list = wrapper.find('[data-testid="key-checks-omdb"]')
+    expect(list.text()).toContain('omdb...e001')
+    expect(list.text()).toContain('Valid')
+    expect(list.text()).toContain('Invalid')
+    expect(list.text()).toContain('invalid key (HTTP 401)')
+    expect(list.text()).toContain('Request limit reached')
+  })
+
+  // A newly added key is saved first and then checked automatically; a
+  // failing check never undoes the save.
+  it('source API keys: a newly added key is checked after it is saved', async () => {
+    const empty = { locked: false, has_key: false, masked: null }
+    mockAdminApi.getServiceKeys.mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve({
+        tmdb: empty, mdblist: empty, fanart: empty, trakt: empty,
+        omdb: { locked: false, has_key: true, masked: 'newk...0001', keys: [{ id: 'nnn111', masked: 'newk...0001' }] },
+      }),
+    })
+    mockAdminApi.updateServiceKeys.mockResolvedValue({ ok: true, json: () => Promise.resolve({}) })
+    mockAdminApi.checkServiceKeys.mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve({ results: [{ id: 'nnn111', masked: 'newk...0001', status: 'invalid', detail: 'invalid key (HTTP 401)' }] }),
+    })
+    mockAdminApi.checkServiceKeys.mockClear()
+    mockRoute.query = { tab: 'source-api-keys' }
+
+    const wrapper = mountView()
+    await flushPromises()
+    const input = wrapper.find('input#key-omdb')
+    await input.setValue('newkey-secret-0001')
+    await input.trigger('keydown.enter')
+    await flushPromises()
+
+    expect(mockAdminApi.updateServiceKeys).toHaveBeenCalled()
+    expect(mockAdminApi.checkServiceKeys).toHaveBeenCalledWith('omdb')
+    expect(wrapper.find('[data-testid="key-checks-omdb"]').text()).toContain('Invalid')
   })
 
   // TheTVDB is a source key like the others: editable, or shown masked and
