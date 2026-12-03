@@ -15,6 +15,10 @@ import (
 type orderStub struct {
 	tmdbImages string
 	fanartLang string
+	// fanartStatus, when set, is the fanart.tv API's answer (an outage);
+	// fanartCalls counts the API requests.
+	fanartStatus int
+	fanartCalls  int
 }
 
 func (s *orderStub) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -23,6 +27,11 @@ func (s *orderStub) RoundTrip(req *http.Request) (*http.Response, error) {
 	case strings.Contains(host, "image.tmdb.org"):
 		return &http.Response{StatusCode: 200, Header: http.Header{}, Body: nopCloser{bytes.NewReader([]byte("tmdb:" + path))}}, nil
 	case strings.Contains(host, "webservice.fanart.tv"):
+		s.fanartCalls++
+		if s.fanartStatus != 0 {
+			// Retry-After past the retry policy: no retries within one ask.
+			return &http.Response{StatusCode: s.fanartStatus, Header: http.Header{"Retry-After": []string{"3600"}}, Body: nopCloser{bytes.NewReader(nil)}}, nil
+		}
 		return jsonResponse(`{"movieposter":[{"id":"f1","url":"https://assets.fanart.tv/p.jpg","lang":"` + s.fanartLang + `","likes":"1"}]}`), nil
 	case strings.Contains(host, "assets.fanart.tv"):
 		return &http.Response{StatusCode: 200, Header: http.Header{}, Body: nopCloser{bytes.NewReader([]byte("fanart:" + path))}}, nil
@@ -133,5 +142,130 @@ func TestFetchBaseArtwork_EpisodeAlwaysTMDB(t *testing.T) {
 	r := &services.ResolvedID{TMDbID: 1, MediaType: services.MediaTypeEpisode, Episode: &services.EpisodeInfo{StillPath: &still}}
 	if b, err := p.fetchBaseArtwork(r, services.ImageSizeMedium); err != nil || string(b) != "tmdb:/t/p/w780/still.jpg" {
 		t.Fatalf("got %q %v, want the TMDB still", b, err)
+	}
+}
+
+// The language decides before the source order: the preferred language is
+// asked of every source, then English and the original language (in the
+// checkbox's order), and only then each source's own fallbacks.
+func TestFetchBaseArtwork_LanguageRoundsAcrossSources(t *testing.T) {
+	de := `{"posters":[{"file_path":"/de.jpg","iso_639_1":"de","aspect_ratio":0.667}]}`
+	en := `{"posters":[{"file_path":"/en.jpg","iso_639_1":"en","aspect_ratio":0.667}]}`
+	ja := `{"posters":[{"file_path":"/ja.jpg","iso_639_1":"ja","aspect_ratio":0.667}]}`
+	cases := []struct {
+		name       string
+		tmdb       string
+		fanartLang string
+		order      string
+		origFirst  bool
+		want       string
+	}{
+		{"lower source with the language beats a higher source without", en, "de", "t,f", false, "fanart:/p.jpg"},
+		{"higher source wins within one language", de, "de", "t,f", false, "tmdb:/t/p/w780/de.jpg"},
+		{"English before original when off", ja, "en", "t,f", false, "fanart:/p.jpg"},
+		{"original before English when on", ja, "en", "f,t", true, "tmdb:/t/p/w780/ja.jpg"},
+		{"English across sources before original on a lower source", en, "ja", "f,t", false, "tmdb:/t/p/w780/en.jpg"},
+		{"untagged only in the last round", `{"posters":[{"file_path":"/xx.jpg","iso_639_1":null,"aspect_ratio":0.667}]}`, "de", "t,f", false, "fanart:/p.jpg"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			p := orderParams(t, &orderStub{tmdbImages: c.tmdb, fanartLang: c.fanartLang}, c.order)
+			p.Settings.OriginalLangFirst = c.origFirst
+			b, err := p.fetchBaseArtwork(jaMovie(), services.ImageSizeMedium)
+			if err != nil || string(b) != c.want {
+				t.Fatalf("got %q %v, want %q", b, err, c.want)
+			}
+		})
+	}
+}
+
+// The textless pass still comes first: a textless poster on any source beats a
+// poster in the preferred language.
+func TestFetchBaseArtwork_TextlessBeforeLanguageRounds(t *testing.T) {
+	de := `{"posters":[{"file_path":"/de.jpg","iso_639_1":"de","aspect_ratio":0.667}]}`
+	p := orderParams(t, &orderStub{tmdbImages: de, fanartLang: "00"}, "t,f")
+	p.Settings.Textless = true
+	r, err := p.fetchBaseArtworkEx(moviePoster(), services.ImageSizeMedium)
+	if err != nil || string(r.Bytes) != "fanart:/p.jpg" || !r.Textless {
+		t.Fatalf("got %q textless=%v err=%v, want the textless Fanart poster", r.Bytes, r.Textless, err)
+	}
+}
+
+// A title resolved only through Kitsu/MAL gets the original-language round of
+// the title it was cross-referenced to, like the same title by IMDb id does.
+func TestFetchBaseArtwork_KitsuResolvedGetsOriginalLanguageRound(t *testing.T) {
+	ja := `{"posters":[{"file_path":"/ja.jpg","iso_639_1":"ja","aspect_ratio":0.667}]}`
+	p := orderParams(t, &orderStub{tmdbImages: ja, fanartLang: "00"}, "f,t")
+	kitsu := &services.ResolvedID{SourceProvider: "kitsu", MediaType: services.MediaTypeMovie, RatingsTarget: jaMovie()}
+	if got := p.languageRounds(kitsu); len(got) != 3 || got[2] != "ja" {
+		t.Fatalf("rounds = %v, want [de en ja]", got)
+	}
+	b, err := p.fetchBaseArtwork(kitsu, services.ImageSizeMedium)
+	if err != nil || string(b) != "tmdb:/t/p/w780/ja.jpg" {
+		t.Fatalf("got %q %v, want the ja TMDB poster from the ja round", b, err)
+	}
+}
+
+// A provider that fails is asked once per walk, not again in every language
+// round and pass; the walk still ends with its error when nothing else has art.
+func TestFetchBaseArtwork_FailedSourceAskedOncePerWalk(t *testing.T) {
+	none := `{"posters":[]}`
+	stub := &orderStub{tmdbImages: none, fanartStatus: 503}
+	p := orderParams(t, stub, "f")
+	p.Settings.Textless = true
+	// One ask, for the baseline (the client may retry within it).
+	if _, _, err := p.artworkFromSource(services.ArtworkFanart, jaMovie(), jaMovie(), services.ImageSizeMedium, true); err == nil {
+		t.Fatal("want the outage as an error")
+	}
+	perAsk := stub.fanartCalls
+	stub.fanartCalls = 0
+
+	p = orderParams(t, stub, "f")
+	p.Settings.Textless = true
+	_, err := p.fetchBaseArtworkEx(jaMovie(), services.ImageSizeMedium)
+	if err == nil {
+		t.Fatal("want the upstream error when no source has art")
+	}
+	if stub.fanartCalls != perAsk {
+		t.Errorf("fanart.tv asked %d times in one walk, want %d (one ask)", stub.fanartCalls, perAsk)
+	}
+}
+
+// In the English round of an English key, TMDB's main poster (poster_path)
+// wins over a higher-voted English image when the list tags it English, as it
+// did before the rounds; a main poster in another language isn't taken there.
+func TestFetchBaseArtwork_MainPosterInItsLanguageRound(t *testing.T) {
+	images := `{"posters":[
+		{"file_path":"/top.jpg","iso_639_1":"en","vote_average":9,"aspect_ratio":0.667},
+		{"file_path":"/default.jpg","iso_639_1":"en","vote_average":1,"aspect_ratio":0.667}]}`
+	p := orderParams(t, &orderStub{tmdbImages: images}, "t")
+	p.Settings.Lang = "en"
+	b, err := p.fetchBaseArtwork(moviePoster(), services.ImageSizeMedium)
+	if err != nil || string(b) != "tmdb:/t/p/w780/default.jpg" {
+		t.Fatalf("got %q %v, want the main poster", b, err)
+	}
+
+	jaMain := `{"posters":[
+		{"file_path":"/top.jpg","iso_639_1":"en","vote_average":9,"aspect_ratio":0.667},
+		{"file_path":"/default.jpg","iso_639_1":"ja","vote_average":1,"aspect_ratio":0.667}]}`
+	p = orderParams(t, &orderStub{tmdbImages: jaMain}, "t")
+	p.Settings.Lang = "en"
+	b, err = p.fetchBaseArtwork(moviePoster(), services.ImageSizeMedium)
+	if err != nil || string(b) != "tmdb:/t/p/w780/top.jpg" {
+		t.Fatalf("got %q %v, want the top English poster (the main one is Japanese)", b, err)
+	}
+}
+
+// Q4: with Textless on and no textless poster anywhere, the higher-ranked of
+// TMDB and Fanart.tv gives the English poster.
+func TestFetchBaseArtwork_TextlessEnglishFallbackFollowsOrder(t *testing.T) {
+	en := `{"posters":[{"file_path":"/en.jpg","iso_639_1":"en","aspect_ratio":0.667}]}`
+	for order, want := range map[string]string{"t,f": "tmdb:/t/p/w780/en.jpg", "f,t": "fanart:/p.jpg"} {
+		p := orderParams(t, &orderStub{tmdbImages: en, fanartLang: "en"}, order)
+		p.Settings.Textless = true
+		r, err := p.fetchBaseArtworkEx(moviePoster(), services.ImageSizeMedium)
+		if err != nil || string(r.Bytes) != want || r.Textless {
+			t.Errorf("%s: got %q textless=%v err=%v, want %q", order, r.Bytes, r.Textless, err, want)
+		}
 	}
 }

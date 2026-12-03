@@ -23,12 +23,14 @@ func TestParseArtworkOrder(t *testing.T) {
 }
 
 func TestValidateArtworkOrder(t *testing.T) {
-	for _, ok := range []string{"t", "t,f,v", "m,k,t"} {
+	// Any combination is allowed, Kitsu/MAL only too: titles the listed
+	// sources have nothing for get an error image.
+	for _, ok := range []string{"t", "t,f,v", "m,k,t", "k", "m,k", "k;m", "f", "v"} {
 		if err := ValidateArtworkOrder(ok); err != nil {
 			t.Errorf("%q: %v", ok, err)
 		}
 	}
-	for _, bad := range []string{"", " ", "x", "t,x", "k", "m,k", "k;m"} {
+	for _, bad := range []string{"", " ", ",", "x", "t,x"} {
 		if err := ValidateArtworkOrder(bad); err == nil {
 			t.Errorf("%q: expected an error", bad)
 		}
@@ -155,5 +157,23 @@ func TestApplyUpdatePayload_LegacySourceFields(t *testing.T) {
 	// The new list always wins.
 	if got := apply("t,f,v", `{"image_source":"f","artwork_order":"v,t"}`); got != "v,t" {
 		t.Errorf("artwork_order in the payload: got %q", got)
+	}
+}
+
+func TestArtworkOrderCacheSuffix_OnlySourcesTheKindCanUse(t *testing.T) {
+	s := RenderSettings{ArtworkOrder: "k,m,t,f,v"}
+	if got := ArtworkOrderCacheSuffix(&s, "poster"); got != ".aokmtfv" {
+		t.Errorf("poster: %q", got)
+	}
+	// Kitsu/MAL serve no logos and episodes come from TMDB: same keys as t,f,v.
+	if got := ArtworkOrderCacheSuffix(&s, "logo"); got != "" {
+		t.Errorf("logo: %q", got)
+	}
+	if got := ArtworkOrderCacheSuffix(&s, "episode"); got != "" {
+		t.Errorf("episode: %q", got)
+	}
+	s.ArtworkOrder = "k,v,t"
+	if got := ArtworkOrderCacheSuffix(&s, "logo"); got != ".aovt" {
+		t.Errorf("logo with another general order: %q", got)
 	}
 }

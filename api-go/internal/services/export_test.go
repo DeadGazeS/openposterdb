@@ -638,3 +638,34 @@ func TestDecryptPayload_RejectsExcessiveIterations(t *testing.T) {
 		t.Fatal("rejection must happen before key derivation")
 	}
 }
+
+// A backup from before the artwork source list restores its source choice even
+// when the install has stored an artwork_order since the upgrade.
+func TestImportLegacyBackupRestoresArtworkChoice(t *testing.T) {
+	db := newExportTestDB(t)
+	defer db.Close()
+	ctx := context.Background()
+	if err := SetGlobalSettingCtx(ctx, db, "artwork_order", "t,f,v"); err != nil {
+		t.Fatal(err)
+	}
+	p := &ExportPayload{Version: MinExportVersion, Settings: map[string]string{"image_source": "f", "use_kitsu": "false", "use_mal": "false"}}
+	if _, err := ApplyImportPayloadCtx(ctx, db, nil, p); err != nil {
+		t.Fatal(err)
+	}
+	globals, err := GetGlobalSettingsCtx(ctx, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := ParseGlobalRenderSettings(globals).ArtworkOrder; got != "f,t,v" {
+		t.Errorf("artwork order after importing image_source=f: %q, want f,t,v", got)
+	}
+
+	// An invalid order in a backup is dropped, not stored.
+	p = &ExportPayload{Version: MinExportVersion, Settings: map[string]string{"artwork_order": "t,x"}}
+	if _, err := ApplyImportPayloadCtx(ctx, db, nil, p); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := GetGlobalSettingCtx(ctx, db, "artwork_order"); v != "" {
+		t.Errorf("invalid artwork_order from a backup stored as %q", v)
+	}
+}

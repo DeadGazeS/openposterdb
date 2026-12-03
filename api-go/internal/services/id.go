@@ -378,6 +378,10 @@ func refreshIDInBackground(cache *MemCache, key, flightKey string, idType IDType
 
 var idFlight flightGroup[*ResolvedID]
 
+// IsIDNotFound reports whether err is a "no such title" answer (404), as
+// opposed to a failure that may pass.
+func IsIDNotFound(err error) bool { return isIDNotFound(err) }
+
 func isIDNotFound(err error) bool {
 	var appErr *apperr.AppError
 	return stderrors.As(err, &appErr) && appErr.Status == http.StatusNotFound

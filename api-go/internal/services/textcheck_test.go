@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -22,8 +23,8 @@ func newTextCheckTestDB(t *testing.T) *sql.DB {
 	t.Cleanup(func() { db.Close() })
 	if _, err := db.Exec(`
 CREATE TABLE image_meta (cache_key TEXT PRIMARY KEY, image_type TEXT NOT NULL DEFAULT 'p', title_key TEXT NOT NULL DEFAULT '', artwork_source TEXT NOT NULL DEFAULT '');
-CREATE TABLE artwork_text_check (image_url TEXT PRIMARY KEY, version TEXT NOT NULL, verdict TEXT NOT NULL,
-	box_pct REAL NOT NULL DEFAULT 0, title_match INTEGER NOT NULL DEFAULT 0, checked_at INTEGER NOT NULL);`); err != nil {
+CREATE TABLE artwork_text_check (image_url TEXT NOT NULL, profile TEXT NOT NULL DEFAULT 'anime', version TEXT NOT NULL, verdict TEXT NOT NULL,
+	box_pct REAL NOT NULL DEFAULT 0, title_match INTEGER NOT NULL DEFAULT 0, checked_at INTEGER NOT NULL, PRIMARY KEY (image_url, profile));`); err != nil {
 		t.Fatal(err)
 	}
 	return db
@@ -232,8 +233,109 @@ func (c *TextChecker) Verdict2() bool {
 	return ok
 }
 
+// A service whose image wasn't rebuilt runs another check version: every
+// result is thrown away, so the settings must say so.
+func TestTextChecker_StatusOutdated(t *testing.T) {
+	current := `"version":"` + TextCheckVersion + `","versions":{"anime":"` + TextCheckVersion + `","general":"` + TextCheckVersionGeneral + `"}`
+	for body, want := range map[string]bool{
+		current:                                false,
+		`"version":"1"`:                        true,
+		`"version":""`:                         false,
+		`"version":"` + TextCheckVersion + `"`: true, // no "general" profile yet: an old image
+		`"version":"2","versions":{"general":"g0"}`: true,
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Write([]byte(`{"ok":true,"animetext":false,` + body + `}`))
+		}))
+		c := NewTextChecker(srv.URL, nil, "", srv.Client())
+		if st := c.Status(context.Background()); !st.Reachable || st.Outdated != want {
+			t.Errorf("health %s: status %+v, want outdated=%v", body, st, want)
+		}
+		c.Close()
+		srv.Close()
+	}
+}
+
 func TestNewTextChecker_EmptyURLIsOff(t *testing.T) {
 	if NewTextChecker("  ", nil, "", http.DefaultClient) != nil {
 		t.Error("an empty OCR_URL must switch the check off")
+	}
+}
+
+// The "general" profile has its own version: a result is used only with the
+// version of the profile it was asked for, and stored under that profile.
+func TestTextChecker_GeneralProfileVersion(t *testing.T) {
+	var profiles []string
+	var mu = make(chan struct{}, 1)
+	mu <- struct{}{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Profile string `json:"profile"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		<-mu
+		profiles = append(profiles, req.Profile)
+		mu <- struct{}{}
+		v := TextCheckVersionGeneral
+		if req.Profile != TextProfileGeneral {
+			v = "999" // an old service: it ignores the profile
+		}
+		w.Write([]byte(`{"verdict":"text","version":"` + v + `"}`))
+	}))
+	defer srv.Close()
+	db := newTextCheckTestDB(t)
+	c := NewTextChecker(srv.URL, db, t.TempDir(), srv.Client())
+	defer c.Close()
+	c.Enqueue(TextJob{URL: "u", Bytes: []byte("img"), Profile: TextProfileGeneral, Source: ArtworkTVDB})
+	waitFor(t, "the verdict", func() bool { _, ok := c.VerdictFor(context.Background(), "u", TextProfileGeneral); return ok })
+	if _, ok := c.Verdict(context.Background(), "u"); ok {
+		t.Error("a general result must not count as an anime one")
+	}
+	// Restart: read back from the database under the right profile only.
+	c2 := NewTextChecker(srv.URL, db, t.TempDir(), srv.Client())
+	defer c2.Close()
+	if v, ok := c2.VerdictFor(context.Background(), "u", TextProfileGeneral); !ok || v != TextVerdictText {
+		t.Errorf("stored general verdict: %q %v", v, ok)
+	}
+	if _, ok := c2.Verdict(context.Background(), "u"); ok {
+		t.Error("a stored general result must not count as an anime one")
+	}
+	// An anime job (no profile set) is sent as "anime"; the old-version answer is discarded.
+	c.Enqueue(TextJob{URL: "w", Bytes: []byte("img")})
+	waitFor(t, "the second call", func() bool { <-mu; n := len(profiles); mu <- struct{}{}; return n == 2 })
+	<-mu
+	got := append([]string(nil), profiles...)
+	mu <- struct{}{}
+	if got[0] != TextProfileGeneral || got[1] != TextProfileAnime {
+		t.Errorf("profiles sent: %v", got)
+	}
+}
+
+// A TheTVDB poster with text makes the title's TheTVDB renders stale, and only
+// those; "clean" changes nothing there (the tagged poster had the logo already).
+func TestTextChecker_TVDBVerdictMarksTVDBRenders(t *testing.T) {
+	for verdict, wantStale := range map[string]bool{TextVerdictText: true, TextVerdictClean: false, TextVerdictTextless: false} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Write([]byte(`{"verdict":"` + verdict + `","version":"` + TextCheckVersionGeneral + `"}`))
+		}))
+		db := newTextCheckTestDB(t)
+		cacheDir := t.TempDir()
+		paths := map[string]string{}
+		for key, src := range map[string]string{"tmdb/movie-1.v": "v", "tmdb/movie-1.tla70k": "k", "tmdb/movie-1.t": "t"} {
+			db.Exec(`INSERT INTO image_meta (cache_key, title_key, artwork_source) VALUES (?, 'tmdb:movie:1', ?)`, key, src)
+			path, _ := TypedCachePath(cacheDir, ImageSubdir("poster"), "tmdb", key[len("tmdb/"):], ImageExt("poster"))
+			os.MkdirAll(filepath.Dir(path), 0o755)
+			os.WriteFile(path, []byte("x"), 0o644)
+			paths[src] = path
+		}
+		c := NewTextChecker(srv.URL, db, cacheDir, srv.Client())
+		c.Enqueue(TextJob{URL: "u", Bytes: []byte("img"), TitleKey: "tmdb:movie:1", Profile: TextProfileGeneral, Source: ArtworkTVDB})
+		waitFor(t, "the verdict", func() bool { _, ok := c.VerdictFor(context.Background(), "u", TextProfileGeneral); return ok })
+		stale := func(src string) bool { fi, _ := os.Stat(paths[src]); return fi.ModTime().Equal(time.Unix(0, 0)) }
+		if stale("v") != wantStale || stale("k") || stale("t") {
+			t.Errorf("%s: stale v=%v k=%v t=%v, want v=%v and no other", verdict, stale("v"), stale("k"), stale("t"), wantStale)
+		}
+		c.Close()
+		srv.Close()
 	}
 }

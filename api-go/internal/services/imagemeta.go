@@ -116,7 +116,7 @@ func ListImageMetaByKindCtx(ctx context.Context, db *sql.DB, imageType, sortBy, 
 // of what it just fetched without searching the list page.
 func ImageMetaForTitleCtx(ctx context.Context, db *sql.DB, imageType, key string) ([]ImageMetaItem, error) {
 	FlushImageAccess(db)
-	rows, err := db.QueryContext(ctx, "SELECT cache_key, release_date, image_type, created_at, updated_at, last_accessed, title_key, title, artwork_source, last_key_id, CASE WHEN last_key_id = -1 THEN 'Free key' WHEN last_key_id = -2 THEN 'Admin fetch' ELSE (SELECT name FROM api_keys WHERE api_keys.id = image_meta.last_key_id) END FROM image_meta WHERE image_type = ? AND (cache_key = ? OR substr(cache_key, 1, ?) IN (? || '_', ? || '@')) ORDER BY updated_at DESC, cache_key DESC LIMIT 50",
+	rows, err := db.QueryContext(ctx, "SELECT cache_key, release_date, image_type, created_at, updated_at, last_accessed, title_key, title, artwork_source, last_key_id, CASE WHEN last_key_id = -1 THEN 'Free key' WHEN last_key_id = -2 THEN 'Admin fetch' ELSE (SELECT name FROM api_keys WHERE api_keys.id = image_meta.last_key_id) END FROM image_meta WHERE image_type = ? AND (cache_key = ? OR substr(cache_key, 1, ?) IN (? || '_', ? || '@')) ORDER BY last_accessed DESC, updated_at DESC, cache_key DESC LIMIT 50",
 		imageType, key, len(key)+1, key, key)
 	if err != nil {
 		return nil, err

@@ -82,15 +82,18 @@ var SchemaSQL = []string{
 		path          TEXT PRIMARY KEY,
 		last_accessed INTEGER NOT NULL
 	)`,
-	// Verdicts of the optional OCR text check on Kitsu/MAL posters
-	// (services/textcheck.go): one row per poster URL and check version.
+	// Verdicts of the optional OCR text check (services/textcheck.go): one row
+	// per poster URL and profile ("anime", "general"); a re-check of a newer
+	// version overwrites it.
 	`CREATE TABLE IF NOT EXISTS artwork_text_check (
-		image_url   TEXT PRIMARY KEY,
+		image_url   TEXT NOT NULL,
+		profile     TEXT NOT NULL DEFAULT 'anime',
 		version     TEXT NOT NULL,
 		verdict     TEXT NOT NULL,
 		box_pct     REAL NOT NULL DEFAULT 0,
 		title_match INTEGER NOT NULL DEFAULT 0,
-		checked_at  INTEGER NOT NULL
+		checked_at  INTEGER NOT NULL,
+		PRIMARY KEY (image_url, profile)
 	)`,
 }
 
@@ -586,5 +589,11 @@ var Migrations = []Migration{
 	{
 		SQL:           "DROP INDEX IF EXISTS idx_image_meta_type_created", // superseded (no tiebreaker column)
 		ExpectedError: "no such index",
+	},
+	{
+		// artwork_text_check keyed by URL alone: a poster checked under both
+		// profiles overwrote the other's verdict. Rebuilt with the profile in
+		// the key; the profile of an old row follows from its version.
+		Func: migrateTextCheckProfile,
 	},
 }

@@ -165,6 +165,11 @@ type RenderSettings struct {
 	// the poster and logo language order.
 	OriginalLangFirst bool `json:"original_lang_first"`
 
+	// LangRound is set by the artwork walk on a copy of the settings: when not
+	// empty, sources return only an image tagged with exactly that language.
+	// Never stored and not part of any cache key.
+	LangRound string `json:"-"`
+
 	// TitleLogo adds the title's logo to a textless poster (Textless on).
 	// TitleLogoPosition is auto/top/center/bottom, TitleLogoSize the logo
 	// width as a percentage of the poster width (40-90).

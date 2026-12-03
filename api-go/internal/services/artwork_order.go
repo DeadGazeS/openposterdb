@@ -44,21 +44,20 @@ func NormalizeArtworkOrder(s string) string {
 	return strings.Join(ParseArtworkOrder(s), ",")
 }
 
-// ValidateArtworkOrder rejects unknown sources and a list without TMDB,
-// Fanart.tv or TheTVDB: Kitsu and MAL only have anime posters and backdrops,
-// so a list of only those would leave every other title without artwork.
+// ValidateArtworkOrder rejects unknown sources and a list naming no source
+// (stored empty, it would mean the default order). Any combination is
+// allowed, Kitsu/MAL only included: a title the listed sources have nothing
+// for gets an error image saying so.
 func ValidateArtworkOrder(s string) error {
 	for _, tok := range strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return r == ',' || r == ' ' || r == ';' }) {
 		if !artworkSourceLetters[tok] {
 			return fmt.Errorf("invalid artwork_order %q: sources are k (Kitsu), m (MAL), t (TMDB), f (Fanart.tv), v (TheTVDB)", tok)
 		}
 	}
-	for _, o := range ParseArtworkOrder(s) {
-		if o == ArtworkTMDB || o == ArtworkFanart || o == ArtworkTVDB {
-			return nil
-		}
+	if len(ParseArtworkOrder(s)) == 0 {
+		return fmt.Errorf("invalid artwork_order: at least one source must be on")
 	}
-	return fmt.Errorf("invalid artwork_order: TMDB, Fanart.tv or TheTVDB must stay on (Kitsu and MAL only have anime art)")
+	return nil
 }
 
 // LegacyArtworkOrder maps the old settings (image_source t/f, use_kitsu,
@@ -146,20 +145,6 @@ func (s *RenderSettings) ArtworkEnabled(source string) bool {
 	return false
 }
 
-// ArtworkBefore reports whether source a is on and comes before source b (b
-// off counts as "after everything").
-func (s *RenderSettings) ArtworkBefore(a, b string) bool {
-	for _, o := range s.ArtworkSources() {
-		if o == a {
-			return true
-		}
-		if o == b {
-			return false
-		}
-	}
-	return false
-}
-
 // FanartPrimary reports whether Fanart.tv comes before TMDB and TheTVDB; the
 // cache key's variant follows it.
 func (s *RenderSettings) FanartPrimary() bool {
@@ -178,8 +163,23 @@ func (s *RenderSettings) FanartPrimary() bool {
 // orders the old image_source setting could express (t,f,v and f,t,v) add
 // nothing — the key's variant already tells them apart — so existing keys stay
 // valid; any other order gets a token.
-func ArtworkOrderCacheSuffix(s *RenderSettings) string {
+//
+// Only sources that can serve the kind count: episodes always come from TMDB,
+// Kitsu/MAL have no logos, so reordering them leaves those keys alone.
+func ArtworkOrderCacheSuffix(s *RenderSettings, kind string) string {
+	if kind == "episode" {
+		return ""
+	}
 	order := s.ArtworkSources()
+	if kind == "logo" {
+		general := order[:0:0]
+		for _, o := range order {
+			if o != ArtworkKitsu && o != ArtworkMAL {
+				general = append(general, o)
+			}
+		}
+		order = general
+	}
 	joined := strings.Join(order, ",")
 	if joined == DefaultArtworkOrder || joined == "f,t,v" {
 		return ""

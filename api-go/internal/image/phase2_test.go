@@ -169,6 +169,7 @@ func TestFetchBaseArtwork_Chain(t *testing.T) {
 	t.Run("Fanart first when the artwork order puts it first", func(t *testing.T) {
 		p := chainParams(t, &chainStub{imagesStatus: 200}, true)
 		p.Settings.ArtworkOrder = "f,t,v"
+		p.Settings.Lang = "en" // Fanart.tv's poster is English, TMDB's German: the language decides
 		b, err := p.fetchBaseArtwork(moviePoster(), services.ImageSizeMedium)
 		if err != nil || string(b) != "fanart:/p.jpg" {
 			t.Fatalf("got %q %v", b, err)

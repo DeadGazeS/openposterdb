@@ -456,15 +456,15 @@ func (p ServeParams) warmAfterColdHit(staleKey string) {
 			return
 		}
 		if err == nil {
-			err = bg.rerender(resolved, bg.imageSize())
+			cacheKey, err = bg.rerender(resolved, bg.imageSize())
+		}
+		if err == nil {
+			finishRefresh(staleKey, cacheKey)
+			return
 		}
 	}
-	if err != nil {
-		slog.Debug("warm-up after cold cache hit failed", "cache_key", staleKey, "error", err)
-		refreshFailures.failed(staleKey, time.Now())
-		return
-	}
-	refreshFailures.succeeded(staleKey)
+	slog.Debug("warm-up after cold cache hit failed", "cache_key", staleKey, "error", err)
+	refreshFailures.failed(staleKey, time.Now())
 }
 
 // renderIsCurrent reports whether cacheKey's render exists and is not stale
@@ -1151,6 +1151,7 @@ func (p ServeParams) cacheKeyFor(idType, idValue, suffix string) (cacheKey, cach
 // the coalescable unit: concurrent requests for the same cache key share one
 // run via the inflight set.
 func (p ServeParams) renderArtwork(resolved *services.ResolvedID, badges []services.RatingBadge, cacheKey, cachePath string, releaseDate *string, imageTypeChar string, available *string, imageSize services.ImageSize) ([]byte, error) {
+	started := time.Now()
 	artwork, err := p.fetchBaseArtworkEx(resolved, imageSize)
 	if err != nil {
 		return nil, err
@@ -1159,8 +1160,9 @@ func (p ServeParams) renderArtwork(resolved *services.ResolvedID, badges []servi
 	// The title logo goes on a textless poster only, so the title never
 	// appears twice; without a logo the poster stays as it is.
 	var titleLogo []byte
+	var titleLogoFailed bool
 	if textlessFound && p.Settings.TitleLogoActive(p.Kind) {
-		titleLogo = p.fetchTitleLogo(resolved, imageSize)
+		titleLogo, titleLogoFailed = p.fetchTitleLogo(resolved, imageSize)
 	}
 
 	// Render badges onto the artwork, at most RENDER_CONCURRENCY at a time
@@ -1185,7 +1187,16 @@ func (p ServeParams) renderArtwork(resolved *services.ResolvedID, badges []servi
 	if !p.ExternalCacheOnly {
 		if err := services.WriteCache(cachePath, rendered); err != nil {
 			slog.Warn("failed to write image cache", "cache_key", cacheKey, "error", err)
+		} else if titleLogoFailed {
+			_ = services.MarkCacheStale(cachePath)
 		}
+	}
+	if titleLogoFailed {
+		// Refreshed for the logo later, not on the next request: its lookup
+		// failed just now, and a refresh that fails it again would re-mark
+		// the file and run the whole walk on every request. Backs off like a
+		// failed refresh (refreshStale leaves the entry in place).
+		refreshFailures.failed(cacheKey, time.Now())
 	}
 	if err := services.UpsertImageMetaCtx(p.Context, p.DB, cacheKey, releaseDate, imageTypeChar, resolved.TitleKey, resolved.Title); err != nil {
 		slog.Warn("failed to upsert image meta", "cache_key", cacheKey, "error", err)
@@ -1204,8 +1215,19 @@ func (p ServeParams) renderArtwork(resolved *services.ResolvedID, badges []servi
 		slog.Warn("failed to touch image access", "cache_key", cacheKey, "error", err)
 	}
 
-	// Cross-ID cache writes (fire-and-forget, logged on failure).
-	p.writeCrossIDCache(resolved, badges, rendered, available, artwork.Source)
+	// A text check queued by this render may have finished while it ran.
+	textChecked := p.Kind == "poster" && (artwork.Source == services.ArtworkKitsu || artwork.Source == services.ArtworkMAL ||
+		(artwork.Source == services.ArtworkTVDB && artwork.Textless))
+	if textChecked {
+		services.ActiveTextChecker().RecheckAfterRender(resolved.TitleKey, started)
+	}
+
+	// Cross-ID cache writes (fire-and-forget, logged on failure). Not for a
+	// render that lacks its title logo: the copies wouldn't be marked for the
+	// retry, so other id forms render on their own instead.
+	if !titleLogoFailed {
+		p.writeCrossIDCache(resolved, badges, rendered, available, artwork.Source, textChecked, started)
+	}
 
 	return rendered, nil
 }
@@ -1261,21 +1283,39 @@ func (p ServeParams) refreshStale(resolved *services.ResolvedID, imageSize servi
 	defer cancel()
 	bgParams := p
 	bgParams.Context = ctx
-	if err := bgParams.rerender(resolved, imageSize); err != nil {
+	renderedKey, err := bgParams.rerender(resolved, imageSize)
+	if err != nil {
 		refreshFailures.failed(staleKey, time.Now())
 		return
 	}
-	refreshFailures.succeeded(staleKey)
+	finishRefresh(staleKey, renderedKey)
+}
+
+// finishRefresh records a successful refresh of staleKey that rendered
+// renderedKey (another key when the fresh ratings changed it). A render that
+// backed its own key off (its title logo failed: renderArtwork) counts as a
+// failure for staleKey too; otherwise the back-off is cleared.
+func finishRefresh(staleKey, renderedKey string) {
+	now := time.Now()
+	if !refreshFailures.blocked(renderedKey, now) {
+		refreshFailures.succeeded(staleKey)
+		return
+	}
+	if renderedKey != staleKey {
+		refreshFailures.failed(staleKey, now)
+	}
 }
 
 // rerender renders resolved again with fresh ratings (the body of a
 // background refresh; the caller holds a refresh slot).
-func (p ServeParams) rerender(resolved *services.ResolvedID, imageSize services.ImageSize) error {
+//
+// cacheKey is the key it rendered.
+func (p ServeParams) rerender(resolved *services.ResolvedID, imageSize services.ImageSize) (cacheKey string, err error) {
 	p.freshRatings = true
 	badges, cacheKey, cachePath, releaseDate, imageTypeChar, available, err := p.prepareRender(resolved)
 	if err != nil {
 		slog.Debug("background refresh: ratings failed", "id", p.IDType+"/"+p.IDValue, "error", err)
-		return err
+		return cacheKey, err
 	}
 	render := func() ([]byte, error) {
 		return p.renderArtwork(resolved, badges, cacheKey, cachePath, releaseDate, imageTypeChar, available, imageSize)
@@ -1288,7 +1328,7 @@ func (p ServeParams) rerender(resolved *services.ResolvedID, imageSize services.
 	if err != nil {
 		slog.Debug("background refresh failed", "kind", p.Kind, "cache_key", cacheKey, "error", err)
 	}
-	return err
+	return cacheKey, err
 }
 
 func cacheVariant(kind string, settings *services.RenderSettings, fanartPrimary bool) string {
@@ -1296,7 +1336,11 @@ func cacheVariant(kind string, settings *services.RenderSettings, fanartPrimary 
 	case "poster":
 		if fanartPrimary {
 			if settings.Textless {
-				return "_f_tl"
+				// The language is always in the key: without a textless Fanart
+				// poster the textless pass moves on, and the with-text pass can
+				// pick a poster in the requested language; the title logo is also
+				// chosen by language.
+				return "_f_tl_" + settings.Lang
 			}
 			return "_f_" + settings.Lang
 		}
@@ -1328,7 +1372,7 @@ func selectedTmdbArtworkPath(ctx context.Context, tmdb *services.TmdbClient, res
 			return *resolved.Episode.StillPath
 		}
 		return ""
-	case kind == "poster" && settings.Lang == "en" && !textless:
+	case kind == "poster" && settings.Lang == "en" && !textless && settings.LangRound == "":
 		if resolved.PosterPath != nil {
 			return *resolved.PosterPath
 		}
@@ -1348,6 +1392,21 @@ func selectedTmdbArtworkPath(ctx context.Context, tmdb *services.TmdbClient, res
 	}
 	originalFirst := settings.OriginalLangFirst
 	var selected *services.TmdbImage
+	if settings.LangRound != "" {
+		switch kind {
+		case "poster":
+			selected = services.TmdbMainImageInLang(images.Posters, resolved.PosterPath, settings.LangRound)
+			if selected == nil {
+				selected = services.SelectTmdbImageInLang(images.Posters, settings.LangRound, true)
+			}
+		case "logo":
+			selected = services.SelectTmdbImageInLang(images.Logos, settings.LangRound, false)
+		}
+		if selected == nil {
+			return ""
+		}
+		return selected.FilePath
+	}
 	switch kind {
 	case "poster":
 		selected = services.SelectPosterOpts(images.Posters, settings.Lang, resolved.OriginalLanguage, textless, originalFirst)
@@ -1458,7 +1517,14 @@ func fetchFanartArtworkCtx(ctx context.Context, fanart *services.FanartClient, t
 		lang, textless = "", true
 	}
 	originalFirst := settings.OriginalLangFirst && (kind == "poster" || kind == "logo")
-	selected, _, ok := services.SelectFanartImageOpts(candidates, lang, resolved.OriginalLanguage, textless, originalFirst, textlessOnly && kind == "poster")
+	var selected *services.FanartPoster
+	ok := false
+	if settings.LangRound != "" {
+		selected = services.SelectFanartImageInLang(candidates, settings.LangRound)
+		ok = selected != nil
+	} else {
+		selected, _, ok = services.SelectFanartImageOpts(candidates, lang, resolved.OriginalLanguage, textless, originalFirst, textlessOnly && kind == "poster")
+	}
 	if !ok {
 		return nil, nil
 	}

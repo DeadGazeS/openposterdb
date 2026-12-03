@@ -202,7 +202,7 @@ func SettingsCacheSuffixWithRatings(settings *RenderSettings, kind string, image
 	// The artwork source list decides which image a title renders with. Same
 	// rule: the default order (and the one image_source=f stood for) adds
 	// nothing. Language order and the title logo only add a token when on.
-	result += ArtworkOrderCacheSuffix(settings)
+	result += ArtworkOrderCacheSuffix(settings, kind)
 	result += OriginalLangCacheSuffix(settings, kind)
 	result += TitleLogoCacheSuffix(settings, kind)
 	return result

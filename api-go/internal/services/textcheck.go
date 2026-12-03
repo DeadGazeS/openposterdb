@@ -29,8 +29,46 @@ const (
 )
 
 // TextCheckVersion must match the service's check version (ocr/check.py): a
-// stored result of another version is checked again.
-const TextCheckVersion = "2"
+// stored result of another version is checked again. TextCheckVersionGeneral
+// is the same for the "general" profile (GENERAL_VERSION).
+const (
+	TextCheckVersion        = "3"
+	TextCheckVersionGeneral = "g1"
+)
+
+// Text check profiles (ocr/check.py): "anime" for anime posters (Kitsu/MAL, and
+// TheTVDB's for an anime title), "general" for every other poster. "general"
+// reads a large box before it counts as text (faces and smoke get boxed too)
+// and also detects at small sizes (large stylised titles).
+const (
+	TextProfileAnime   = "anime"
+	TextProfileGeneral = "general"
+)
+
+// textCheckVersionFor is the check version a profile's stored result must have.
+func textCheckVersionFor(profile string) string {
+	if profile == TextProfileGeneral {
+		return TextCheckVersionGeneral
+	}
+	return TextCheckVersion
+}
+
+// textCheckProfile is a job's profile as stored: "" counts as anime.
+func textCheckProfile(profile string) string {
+	if profile == TextProfileGeneral {
+		return TextProfileGeneral
+	}
+	return TextProfileAnime
+}
+
+// textCheckKey keys the in-memory maps: the same URL may be checked under both
+// profiles (a title the anime list starts or stops listing).
+func textCheckKey(url, profile string) string {
+	if profile == TextProfileGeneral {
+		return "general\x00" + url
+	}
+	return url
+}
 
 const (
 	textCheckQueueSize = 32
@@ -53,8 +91,16 @@ type TextJob struct {
 	Bytes    []byte
 	Langs    []string // languages to read: the key's, English, the title's original
 	Titles   []string // title variants to look for
-	TitleKey string   // image_meta.title_key: its Kitsu/MAL renders are refreshed on a verdict
+	TitleKey string   // image_meta.title_key: its renders from Source are refreshed on a verdict
+	// Profile: TextProfileAnime ("" counts as anime) or TextProfileGeneral.
+	Profile string
+	// Source is the artwork source the poster came from (ArtworkKitsu, ArtworkMAL,
+	// ArtworkTVDB): which of the title's renders a verdict makes stale. "" is
+	// Kitsu/MAL.
+	Source string
 }
+
+func (j TextJob) key() string { return textCheckKey(j.URL, j.Profile) }
 
 // TextCheckStatus is what the admin settings show.
 type TextCheckStatus struct {
@@ -64,10 +110,13 @@ type TextCheckStatus struct {
 	// cap or the app's timeout); those posters stay unchecked.
 	Slow      bool `json:"slow"`
 	AnimeText bool `json:"animetext"`
+	// Outdated: the service runs another check version than this build
+	// (its image wasn't rebuilt): every result is discarded.
+	Outdated bool `json:"outdated"`
 }
 
-// TextChecker asks the optional OCR service whether Kitsu/MAL posters carry
-// text. Renders never wait for it: they use the stored verdict, or treat the
+// TextChecker asks the optional OCR service whether a poster carries text:
+// Kitsu/MAL posters, and TheTVDB posters picked as textless. Renders never wait for it: they use the stored verdict, or treat the
 // poster as unknown and queue the check.
 type TextChecker struct {
 	url      string
@@ -78,9 +127,13 @@ type TextChecker struct {
 	queue chan TextJob
 
 	mu      sync.Mutex
-	known   map[string]string    // URL → verdict (this version)
-	pending map[string]bool      // queued or being checked
-	retry   map[string]time.Time // URL → no new attempt before
+	known   map[string]string    // textCheckKey → verdict (this version)
+	pending map[string]bool      // queued or being checked (textCheckKey)
+	retry   map[string]time.Time // textCheckKey → no new attempt before
+	// decided: title key → when a verdict that changes renders was stored.
+	// A render that read "unknown" and wrote its file after that moment is
+	// marked stale by RecheckAfterRender (MarkKitsuMALStale ran too early for it).
+	decided map[string]decision
 	wg      sync.WaitGroup
 	closed  bool
 
@@ -90,11 +143,21 @@ type TextChecker struct {
 	// page doesn't wait on a down service every time it loads.
 	healthAt                  time.Time
 	healthOK, healthAnimeText bool
+	healthOutdated            bool
 
 	// ctx is cancelled by Close: the check in flight stops, queued ones are dropped.
 	ctx    context.Context
 	cancel context.CancelFunc
 }
+
+type decision struct {
+	at            time.Time
+	onlyTitleLogo bool
+	sources       []string // the artwork sources whose renders the verdict changes
+}
+
+// decidedKeep bounds the decided map: no render takes this long.
+const decidedKeep = 10 * time.Minute
 
 var activeTextChecker atomic.Pointer[TextChecker]
 
@@ -115,6 +178,7 @@ func NewTextChecker(url string, db *sql.DB, cacheDir string, client *http.Client
 		url: url, client: client, db: db, cacheDir: cacheDir,
 		queue: make(chan TextJob, textCheckQueueSize),
 		known: map[string]string{}, pending: map[string]bool{}, retry: map[string]time.Time{},
+		decided: map[string]decision{},
 	}
 	c.ctx, c.cancel = context.WithCancel(context.Background())
 	c.wg.Add(1)
@@ -139,14 +203,20 @@ func (c *TextChecker) Close() {
 	c.wg.Wait()
 }
 
-// Verdict returns the stored verdict for a poster URL, if one of the current
-// check version exists.
+// Verdict returns the stored "anime" verdict for a poster URL; see VerdictFor.
 func (c *TextChecker) Verdict(ctx context.Context, imageURL string) (string, bool) {
+	return c.VerdictFor(ctx, imageURL, TextProfileAnime)
+}
+
+// VerdictFor returns the stored verdict for a poster URL, if one of the
+// profile's current check version exists.
+func (c *TextChecker) VerdictFor(ctx context.Context, imageURL, profile string) (string, bool) {
 	if c == nil {
 		return "", false
 	}
+	key := textCheckKey(imageURL, profile)
 	c.mu.Lock()
-	v, ok := c.known[imageURL]
+	v, ok := c.known[key]
 	c.mu.Unlock()
 	if ok {
 		return v, true
@@ -155,12 +225,12 @@ func (c *TextChecker) Verdict(ctx context.Context, imageURL string) (string, boo
 		return "", false
 	}
 	var verdict, version string
-	err := c.db.QueryRowContext(ctx, `SELECT verdict, version FROM artwork_text_check WHERE image_url = ?`, imageURL).Scan(&verdict, &version)
-	if err != nil || version != TextCheckVersion {
+	err := c.db.QueryRowContext(ctx, `SELECT verdict, version FROM artwork_text_check WHERE image_url = ? AND profile = ?`, imageURL, textCheckProfile(profile)).Scan(&verdict, &version)
+	if err != nil || version != textCheckVersionFor(profile) {
 		return "", false
 	}
 	c.mu.Lock()
-	c.known[imageURL] = verdict
+	c.known[key] = verdict
 	c.mu.Unlock()
 	return verdict, true
 }
@@ -171,14 +241,15 @@ func (c *TextChecker) Enqueue(job TextJob) {
 	if c == nil || job.URL == "" || len(job.Bytes) == 0 {
 		return
 	}
+	key := job.key()
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if _, done := c.known[job.URL]; done || c.closed || c.pending[job.URL] || time.Now().Before(c.retry[job.URL]) {
+	if _, done := c.known[key]; done || c.closed || c.pending[key] || time.Now().Before(c.retry[key]) {
 		return
 	}
 	select {
 	case c.queue <- job:
-		c.pending[job.URL] = true
+		c.pending[key] = true
 	default:
 		slog.Debug("text check queue full, poster not queued", "url", job.URL)
 	}
@@ -191,13 +262,13 @@ func (c *TextChecker) worker() {
 			continue // closing: drop the rest of the queue
 		}
 		res, err := c.call(job)
-		if err == nil && res.Version != TextCheckVersion {
-			err = fmt.Errorf("text check service version %q differs from this build's %q; result not used", res.Version, TextCheckVersion)
+		if want := textCheckVersionFor(job.Profile); err == nil && res.Version != want {
+			err = fmt.Errorf("text check service version %q differs from this build's %q; result not used", res.Version, want)
 		}
 		if err != nil {
 			c.mu.Lock()
-			delete(c.pending, job.URL)
-			c.backOff(job.URL, err)
+			delete(c.pending, job.key())
+			c.backOff(job.key(), err)
 			c.mu.Unlock()
 			if c.ctx.Err() == nil {
 				slog.Info("text check failed, will retry later", "url", job.URL, "error", err)
@@ -208,7 +279,7 @@ func (c *TextChecker) worker() {
 		// between doesn't queue the poster a second time.
 		c.store(job, res)
 		c.mu.Lock()
-		delete(c.pending, job.URL)
+		delete(c.pending, job.key())
 		c.mu.Unlock()
 	}
 }
@@ -265,8 +336,10 @@ type textCheckResult struct {
 }
 
 func (c *TextChecker) call(job TextJob) (*textCheckResult, error) {
+	profile := textCheckProfile(job.Profile)
 	body, err := json.Marshal(map[string]any{
 		"image": base64.StdEncoding.EncodeToString(job.Bytes), "langs": job.Langs, "titles": job.Titles,
+		"profile": profile,
 	})
 	if err != nil {
 		return nil, err
@@ -307,29 +380,81 @@ func (c *TextChecker) call(job TextJob) (*textCheckResult, error) {
 }
 
 func (c *TextChecker) store(job TextJob, res *textCheckResult) {
+	// A verdict of an older check version that differs from the new one: the
+	// renders built on it may come from any source (an old "text" sent the
+	// poster to TMDB; an old "clean" added the logo), so all of the title's
+	// poster renders are refreshed once.
+	var prevVerdict, prevVersion string
 	if c.db != nil {
-		_, err := c.db.Exec(`INSERT INTO artwork_text_check (image_url, version, verdict, box_pct, title_match, checked_at) VALUES (?, ?, ?, ?, ?, ?)
-			ON CONFLICT(image_url) DO UPDATE SET version = excluded.version, verdict = excluded.verdict, box_pct = excluded.box_pct,
+		_ = c.db.QueryRow(`SELECT verdict, version FROM artwork_text_check WHERE image_url = ? AND profile = ?`, job.URL, textCheckProfile(job.Profile)).Scan(&prevVerdict, &prevVersion)
+	}
+	if c.db != nil {
+		_, err := c.db.Exec(`INSERT INTO artwork_text_check (image_url, profile, version, verdict, box_pct, title_match, checked_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+			ON CONFLICT(image_url, profile) DO UPDATE SET version = excluded.version, verdict = excluded.verdict, box_pct = excluded.box_pct,
 			title_match = excluded.title_match, checked_at = excluded.checked_at`,
-			job.URL, res.Version, res.Verdict, res.MaxBoxPct, res.TitleMatch, time.Now().Unix())
+			job.URL, textCheckProfile(job.Profile), res.Version, res.Verdict, res.MaxBoxPct, res.TitleMatch, time.Now().Unix())
 		if err != nil {
 			slog.Warn("storing the text check result failed", "url", job.URL, "error", err)
 		}
 	}
+	// Which renders the verdict changes. Kitsu/MAL: "text" moves the poster to
+	// the second pass, so the title's Kitsu/MAL renders are out of date; "clean"
+	// only adds the title logo, so only renders made with the logo on Kitsu/MAL
+	// posters change. TheTVDB (a poster tagged textless): only "text" changes
+	// anything, it moves the poster out of the textless pass.
+	sources, onlyTitleLogo := []string{ArtworkKitsu, ArtworkMAL}, res.Verdict == TextVerdictClean
+	changes := res.Verdict != TextVerdictTextless
+	if job.Source == ArtworkTVDB {
+		sources, onlyTitleLogo, changes = []string{ArtworkTVDB}, false, res.Verdict == TextVerdictText
+	}
+	changes = changes && job.TitleKey != ""
 	c.mu.Lock()
-	c.known[job.URL] = res.Verdict
+	c.known[job.key()] = res.Verdict
+	if changes {
+		now := time.Now()
+		for k, d := range c.decided {
+			if now.Sub(d.at) > decidedKeep {
+				delete(c.decided, k)
+			}
+		}
+		c.decided[job.TitleKey] = decision{at: now, onlyTitleLogo: onlyTitleLogo, sources: sources}
+	}
 	c.mu.Unlock()
-	slog.Debug("text check", "url", job.URL, "verdict", res.Verdict, "box_pct", res.MaxBoxPct, "title_match", res.TitleMatch, "ms", res.MS)
-	// "text" moves the poster to the second pass: the title's Kitsu/MAL renders
-	// are out of date. "clean" only adds the title logo, so only renders made
-	// with the logo on Kitsu/MAL posters change.
-	if res.Verdict != TextVerdictTextless && job.TitleKey != "" {
-		onlyTitleLogo := res.Verdict == TextVerdictClean
-		if n, err := MarkKitsuMALStale(context.Background(), c.db, c.cacheDir, job.TitleKey, onlyTitleLogo); err != nil {
-			slog.Warn("marking Kitsu/MAL renders stale failed", "title", job.TitleKey, "error", err)
+	slog.Debug("text check", "url", job.URL, "profile", job.Profile, "verdict", res.Verdict, "box_pct", res.MaxBoxPct, "title_match", res.TitleMatch, "ms", res.MS)
+	if changes {
+		if n, err := markPostersStale(context.Background(), c.db, c.cacheDir, job.TitleKey, sources, onlyTitleLogo); err != nil {
+			slog.Warn("marking renders stale failed", "title", job.TitleKey, "sources", sources, "error", err)
 		} else if n > 0 {
 			slog.Info("text check changed the outcome, renders marked stale", "title", job.TitleKey, "verdict", res.Verdict, "renders", n)
 		}
+	}
+	if prevVersion != "" && prevVersion != res.Version && prevVerdict != res.Verdict && job.TitleKey != "" {
+		if n, err := MarkTitlePostersStale(context.Background(), c.db, c.cacheDir, job.TitleKey); err != nil {
+			slog.Warn("marking poster renders stale failed", "title", job.TitleKey, "error", err)
+		} else if n > 0 {
+			slog.Info("re-check changed the verdict, renders marked stale", "title", job.TitleKey, "was", prevVerdict, "now", res.Verdict, "renders", n)
+		}
+	}
+}
+
+// RecheckAfterRender closes the gap between a render and the check it queued:
+// the render read "unknown", the verdict arrived while it was still working,
+// and the stale marking found its file not written yet. Called after a poster
+// render on a checked poster (Kitsu/MAL, TheTVDB textless) has written its
+// file(s); started is when the render began. If a verdict that changes renders
+// came in since, the renders it concerns are marked stale (again).
+func (c *TextChecker) RecheckAfterRender(titleKey string, started time.Time) {
+	if c == nil || titleKey == "" {
+		return
+	}
+	c.mu.Lock()
+	d, ok := c.decided[titleKey]
+	c.mu.Unlock()
+	if !ok || d.at.Before(started) {
+		return
+	}
+	if _, err := markPostersStale(context.Background(), c.db, c.cacheDir, titleKey, d.sources, d.onlyTitleLogo); err != nil {
+		slog.Warn("marking renders stale failed", "title", titleKey, "sources", d.sources, "error", err)
 	}
 }
 
@@ -341,42 +466,49 @@ func (c *TextChecker) Status(ctx context.Context) TextCheckStatus {
 	c.mu.Lock()
 	st := TextCheckStatus{Enabled: true, Slow: time.Now().Before(c.slowUntil)}
 	if time.Since(c.healthAt) < textCheckHealthTTL {
-		st.Reachable, st.AnimeText = c.healthOK, c.healthAnimeText
+		st.Reachable, st.AnimeText, st.Outdated = c.healthOK, c.healthAnimeText, c.healthOutdated
 		c.mu.Unlock()
 		return st
 	}
 	c.mu.Unlock()
-	st.Reachable, st.AnimeText = c.health(ctx)
+	st.Reachable, st.AnimeText, st.Outdated = c.health(ctx)
 	c.mu.Lock()
-	c.healthAt, c.healthOK, c.healthAnimeText = time.Now(), st.Reachable, st.AnimeText
+	c.healthAt, c.healthOK, c.healthAnimeText, c.healthOutdated = time.Now(), st.Reachable, st.AnimeText, st.Outdated
 	c.mu.Unlock()
 	return st
 }
 
-// health asks the service's /health: reachable, and whether AnimeText is on.
-func (c *TextChecker) health(ctx context.Context) (ok, animeText bool) {
+// health asks the service's /health: reachable, whether AnimeText is on, and
+// whether it runs another check version than this build.
+func (c *TextChecker) health(ctx context.Context) (ok, animeText, outdated bool) {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.url+"/health", nil)
 	if err != nil {
-		return false, false
+		return false, false, false
 	}
 	resp, err := c.client.Do(req)
 	if err != nil {
-		return false, false
+		return false, false, false
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return false, false
+		return false, false, false
 	}
 	var h struct {
-		OK        bool `json:"ok"`
-		AnimeText bool `json:"animetext"`
+		OK        bool              `json:"ok"`
+		AnimeText bool              `json:"animetext"`
+		Version   string            `json:"version"`
+		Versions  map[string]string `json:"versions"`
 	}
 	if json.NewDecoder(io.LimitReader(resp.Body, textCheckMaxBody)).Decode(&h) == nil && h.OK {
-		return true, h.AnimeText
+		// A service without the "general" profile (no versions list) is an old
+		// image too: its TheTVDB results would all be discarded.
+		outdated = (h.Version != "" && h.Version != TextCheckVersion) ||
+			(h.Version != "" && h.Versions[TextProfileGeneral] != TextCheckVersionGeneral)
+		return true, h.AnimeText, outdated
 	}
-	return false, false
+	return false, false, false
 }
 
 // titleLogoKitsuMALToken matches the cache key token of a render whose
@@ -388,10 +520,30 @@ var titleLogoKitsuMALToken = regexp.MustCompile(`\.tl[atcb]\d+k`)
 // refreshed like any stale render. onlyTitleLogo limits it to renders made
 // with the title logo on Kitsu/MAL posters. Returns how many files were marked.
 func MarkKitsuMALStale(ctx context.Context, db *sql.DB, cacheDir, titleKey string, onlyTitleLogo bool) (int, error) {
+	return markPostersStale(ctx, db, cacheDir, titleKey, []string{ArtworkKitsu, ArtworkMAL}, onlyTitleLogo)
+}
+
+// MarkTitlePostersStale marks every cached poster render of a title stale,
+// whatever source its artwork came from.
+func MarkTitlePostersStale(ctx context.Context, db *sql.DB, cacheDir, titleKey string) (int, error) {
+	return markPostersStale(ctx, db, cacheDir, titleKey, nil, false)
+}
+
+// markPostersStale marks the title's poster renders stale; sources limits it
+// to renders whose artwork came from one of them (nil: every source).
+func markPostersStale(ctx context.Context, db *sql.DB, cacheDir, titleKey string, sources []string, onlyTitleLogo bool) (int, error) {
 	if db == nil || cacheDir == "" {
 		return 0, nil
 	}
-	rows, err := db.QueryContext(ctx, `SELECT cache_key FROM image_meta WHERE title_key = ? AND image_type = 'p' AND artwork_source IN ('k', 'm')`, titleKey)
+	q := `SELECT cache_key FROM image_meta WHERE title_key = ? AND image_type = 'p'`
+	args := []any{titleKey}
+	if len(sources) > 0 {
+		q += ` AND artwork_source IN (?` + strings.Repeat(`, ?`, len(sources)-1) + `)`
+		for _, s := range sources {
+			args = append(args, s)
+		}
+	}
+	rows, err := db.QueryContext(ctx, q, args...)
 	if err != nil {
 		return 0, err
 	}

@@ -56,9 +56,16 @@ func kitsuMovie() *services.ResolvedID {
 // Kitsu knows still gets its own image when the source is off.
 func TestFetchBaseArtwork_KitsuInTheWalk(t *testing.T) {
 	stub := &errStub{orderStub: orderStub{tmdbImages: `{"posters":[{"file_path":"/de.jpg","iso_639_1":"de","aspect_ratio":0.667}]}`, fanartLang: "de"}}
+	// The language decides before the list position: TMDB has a German poster.
 	r, err := errParams(t, stub, "k,t,f").fetchBaseArtworkEx(kitsuMovie(), services.ImageSizeMedium)
+	if err != nil || r.Source != "t" {
+		t.Fatalf("k first, TMDB has the language: got %q source=%q err=%v", r.Bytes, r.Source, err)
+	}
+	// Nobody has the language: Kitsu's poster (no tag) comes before TMDB's default.
+	bare := &errStub{orderStub: orderStub{tmdbImages: `{"posters":[]}`}}
+	r, err = errParams(t, bare, "k,t,f").fetchBaseArtworkEx(kitsuMovie(), services.ImageSizeMedium)
 	if err != nil || string(r.Bytes) != "kitsu:/poster.jpg" || r.Source != "k" {
-		t.Fatalf("k first: got %q source=%q err=%v", r.Bytes, r.Source, err)
+		t.Fatalf("k first, no language anywhere: got %q source=%q err=%v", r.Bytes, r.Source, err)
 	}
 	r, err = errParams(t, stub, "t,k,f").fetchBaseArtworkEx(kitsuMovie(), services.ImageSizeMedium)
 	if err != nil || r.Source != "t" {

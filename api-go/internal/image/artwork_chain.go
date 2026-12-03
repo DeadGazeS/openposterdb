@@ -72,9 +72,37 @@ func (p ServeParams) fetchBaseArtworkEx(resolved *services.ResolvedID, imageSize
 	// when no source has artwork it is returned (502/504) instead of a 404, so
 	// an outage isn't mistaken for "no artwork" and remembered as such.
 	var lastErr error
+	// down: sources whose provider failed (unreachable, 5xx, timeout) during
+	// this walk. Their answers aren't cached, so asking again in the next
+	// round or pass would only wait for the same failure up to five times.
+	down := map[string]bool{}
+	ask := func(q ServeParams, src string, textlessOnly bool) ([]byte, string) {
+		if down[src] {
+			return nil, ""
+		}
+		b, verdict, err := q.artworkFromSource(src, resolved, target, imageSize, textlessOnly)
+		if b == nil && err != nil && apperr.UpstreamFailureStatus(err) != 0 {
+			down[src] = true
+			lastErr = err
+		}
+		return b, verdict
+	}
+	// After the textless pass: one round per language across all sources, then
+	// a last round with each source's own fallbacks (untagged, any poster).
+	rounds := p.languageRounds(resolved)
 	for _, textlessOnly := range passes {
+		if !textlessOnly {
+			for _, code := range rounds {
+				rp := p.withLangRound(code)
+				for _, src := range sources {
+					if b, _ := ask(rp, src, false); b != nil {
+						return artworkResult{Bytes: b, Source: src}, nil
+					}
+				}
+			}
+		}
 		for _, src := range sources {
-			b, verdict, err := p.artworkFromSource(src, resolved, target, imageSize, textlessOnly)
+			b, verdict := ask(p, src, textlessOnly)
 			if b != nil {
 				safe := textlessOnly && src != services.ArtworkKitsu && src != services.ArtworkMAL
 				if src == services.ArtworkKitsu || src == services.ArtworkMAL {
@@ -84,7 +112,6 @@ func (p ServeParams) fetchBaseArtworkEx(resolved *services.ResolvedID, imageSize
 				}
 				return artworkResult{Bytes: b, Textless: textlessOnly, TitleLogoSafe: safe, Source: src}, nil
 			}
-			lastErr = noteUpstreamFailure(lastErr, err)
 		}
 	}
 
@@ -121,6 +148,54 @@ func (p ServeParams) fetchBaseArtworkEx(resolved *services.ResolvedID, imageSize
 	return artworkResult{}, apperr.NewIDNotFound("no " + p.Kind + " artwork available for this title")
 }
 
+// languageRounds are the language tags the walk asks every source for, one
+// round each: the requested language, then the title's original language and
+// English (original first when the setting says so). Only posters and logos
+// have languages; other kinds go straight to the last round.
+func (p ServeParams) languageRounds(resolved *services.ResolvedID) []string {
+	if p.Kind != "poster" && p.Kind != "logo" {
+		return nil
+	}
+	var rounds []string
+	seen := map[string]bool{}
+	add := func(code string) {
+		base := services.LangBase(code)
+		if base == "" || seen[base] {
+			return
+		}
+		seen[base] = true
+		rounds = append(rounds, code)
+	}
+	add(p.Settings.Lang)
+	if p.Settings.OriginalLangFirst {
+		add(originalLanguage(resolved))
+		add("en")
+	} else {
+		add("en")
+		add(originalLanguage(resolved))
+	}
+	return rounds
+}
+
+// originalLanguage is the title's original language. A title resolved only
+// through Kitsu/MAL has none of its own; the TMDB/IMDb equivalent it was
+// cross-referenced to (RatingsTarget) knows it, so every id form of a title
+// gets the same language rounds.
+func originalLanguage(resolved *services.ResolvedID) string {
+	if resolved.OriginalLanguage == "" && resolved.RatingsTarget != nil {
+		return resolved.RatingsTarget.OriginalLanguage
+	}
+	return resolved.OriginalLanguage
+}
+
+// withLangRound is p asking its sources for one language only.
+func (p ServeParams) withLangRound(code string) ServeParams {
+	s := *p.Settings
+	s.LangRound = code
+	p.Settings = &s
+	return p
+}
+
 // artworkTarget is the title TMDB, Fanart.tv and TheTVDB are asked about. A
 // title resolved only through Kitsu/MAL carries no TMDB id; the TMDB/IMDb
 // equivalent it was cross-referenced to (RatingsTarget) stands in for it.
@@ -140,6 +215,11 @@ func (p ServeParams) artworkTarget(resolved *services.ResolvedID) *services.Reso
 func (p ServeParams) artworkFromSource(src string, resolved, target *services.ResolvedID, imageSize services.ImageSize, textlessOnly bool) (b []byte, verdict string, err error) {
 	switch src {
 	case services.ArtworkKitsu, services.ArtworkMAL:
+		// No language tag: their art carries the title's original language, so
+		// they answer in that round (or in the last one, when it is unknown).
+		if p.Settings.LangRound != "" && services.LangBase(p.Settings.LangRound) != services.LangBase(originalLanguage(resolved)) {
+			return nil, "", nil
+		}
 		// Kitsu/MAL don't tag text: in the textless pass their poster is
 		// "unknown" and takes part at its list position, unless the text check
 		// found text on it.
@@ -156,7 +236,7 @@ func (p ServeParams) artworkFromSource(src string, resolved, target *services.Re
 		b, err = fetchFanartArtworkCtx(p.Context, p.Fanart, p.TVDB, target, p.Kind, p.Settings, p.CacheDir, p.ExternalCacheOnly, textlessOnly)
 		return b, "", err
 	case services.ArtworkTVDB:
-		b, err = p.tvdbArtwork(target, textlessOnly)
+		b, err = p.tvdbArtwork(resolved, target, textlessOnly)
 		return b, "", err
 	}
 	return nil, "", nil
@@ -190,7 +270,13 @@ func (p ServeParams) originalLangFirst() bool {
 // tvdbArtwork asks TheTVDB for the record's artwork (highest score in the
 // request language, its Portuguese sibling, the original language, English).
 // nil without a TVDB client or id, or when TVDB has none.
-func (p ServeParams) tvdbArtwork(resolved *services.ResolvedID, textlessOnly bool) ([]byte, error) {
+//
+// In the textless pass a poster (one without a language tag) goes through the
+// optional text check: a stored verdict "text" moves it out of the pass;
+// without a verdict it is taken (the tag is trusted, as before) and queued.
+// Other verdicts change nothing. resolved is the requested title (its title
+// key and names), target the one TheTVDB is asked about.
+func (p ServeParams) tvdbArtwork(requested, resolved *services.ResolvedID, textlessOnly bool) ([]byte, error) {
 	if p.TVDB == nil || p.Kind == "episode" {
 		return nil, nil
 	}
@@ -220,14 +306,38 @@ func (p ServeParams) tvdbArtwork(resolved *services.ResolvedID, textlessOnly boo
 		return nil, err
 	}
 	textlessOnly = textlessOnly && p.Kind == "poster"
-	url := services.SelectTVDBArtworkOpts(rec, p.Kind, p.Settings.Lang, resolved.OriginalLanguage, textlessOnly, p.originalLangFirst(), textlessOnly)
+	var url string
+	if p.Settings.LangRound != "" {
+		url = services.SelectTVDBArtworkInLang(rec, p.Kind, p.Settings.LangRound)
+	} else {
+		url = services.SelectTVDBArtworkOpts(rec, p.Kind, p.Settings.Lang, resolved.OriginalLanguage, textlessOnly, p.originalLangFirst(), textlessOnly)
+	}
 	if url == "" {
 		return nil, nil
+	}
+	checker := services.ActiveTextChecker()
+	if !textlessOnly || checker == nil {
+		checker = nil
+	}
+	profile := p.textCheckProfile(requested)
+	verdict, known := "", false
+	if checker != nil {
+		verdict, known = checker.VerdictFor(p.Context, url, profile)
+		if known && verdict == services.TextVerdictText {
+			slog.Debug("TVDB textless poster has text, skipped", "id", p.IDType+"/"+p.IDValue, "url", url)
+			return nil, nil
+		}
 	}
 	b, err := fetchDirectImageBytesCtx(p.Context, p.TVDB.HTTP, url)
 	if err != nil {
 		slog.Info("TVDB artwork download failed", "kind", p.Kind, "url", url, "error", err)
 		return nil, err
+	}
+	if checker != nil && !known {
+		if titles, complete := p.textCheckTitles(requested); complete {
+			checker.Enqueue(services.TextJob{URL: url, Bytes: b, Langs: p.textCheckLangs(requested), Titles: titles,
+				TitleKey: requested.TitleKey, Profile: profile, Source: services.ArtworkTVDB})
+		}
 	}
 	slog.Debug("artwork from TVDB", "kind", p.Kind, "id", p.IDType+"/"+p.IDValue, "tvdb_id", *tvdbID)
 	return b, nil
@@ -287,26 +397,47 @@ func (p ServeParams) animeArtwork(src string, resolved *services.ResolvedID, tex
 	}
 	b, err := p.downloadDirect(url)
 	if b != nil && !known {
-		checker.Enqueue(services.TextJob{URL: url, Bytes: b, Langs: p.textCheckLangs(resolved), Titles: p.textCheckTitles(resolved), TitleKey: resolved.TitleKey})
+		// The verdict is stored for good: without the title's names (AniList
+		// or Kitsu failing) a poster showing only its native title could pass
+		// as "clean", so the check waits for a render when they answer again.
+		if titles, complete := p.textCheckTitles(resolved); complete {
+			checker.Enqueue(services.TextJob{URL: url, Bytes: b, Langs: p.textCheckLangs(resolved), Titles: titles, TitleKey: resolved.TitleKey})
+		}
 	}
 	return b, verdict, err
+}
+
+// textCheckProfile is the text check profile for a title's posters: "anime"
+// for a title Kitsu/MAL or the offline anime list knows, "general" otherwise.
+// Lookups only: no request goes out for it.
+func (p ServeParams) textCheckProfile(resolved *services.ResolvedID) string {
+	if resolved.SourceProvider != "" || resolved.KitsuID != nil || resolved.MALID != nil {
+		return services.TextProfileAnime
+	}
+	if imdb := animeIMDbID(resolved); imdb != "" && p.Mappings != nil {
+		if _, ok := p.Mappings.AnimeByIMDb(imdb); ok {
+			return services.TextProfileAnime
+		}
+	}
+	return services.TextProfileGeneral
 }
 
 // textCheckLangs are the languages the text check reads: the key's poster
 // language, English and the title's original language.
 func (p ServeParams) textCheckLangs(resolved *services.ResolvedID) []string {
 	langs := []string{p.Settings.Lang, "en"}
-	if resolved.OriginalLanguage != "" {
-		langs = append(langs, resolved.OriginalLanguage)
+	if orig := originalLanguage(resolved); orig != "" {
+		langs = append(langs, orig)
 	}
 	return langs
 }
 
 // textCheckTitles are the title variants to look for on a poster: the display
 // name, AniList's titles (english, romaji, native, synonyms) and Kitsu's
-// canonical title.
-func (p ServeParams) textCheckTitles(resolved *services.ResolvedID) []string {
-	var titles []string
+// canonical title. complete is false when a lookup failed (not "not found").
+// Never nil: the service reads a missing list as a box-only check.
+func (p ServeParams) textCheckTitles(resolved *services.ResolvedID) (titles []string, complete bool) {
+	titles, complete = []string{}, true
 	add := func(s string) {
 		if s = strings.TrimSpace(s); s != "" {
 			titles = append(titles, s)
@@ -316,8 +447,31 @@ func (p ServeParams) textCheckTitles(resolved *services.ResolvedID) []string {
 	if resolved.RatingsTarget != nil {
 		add(derefStr(resolved.RatingsTarget.Title))
 	}
+	// TMDB's own title in the poster language and in the original language:
+	// the display name above is TMDB's default (English), a poster in another
+	// language shows the translated one.
+	if target := p.artworkTarget(resolved); p.TMDB != nil && target.TMDbID != 0 {
+		mediaType := "tv"
+		if target.MediaType == services.MediaTypeMovie {
+			mediaType = "movie"
+		}
+		for _, lang := range []string{p.Settings.Lang, originalLanguage(resolved)} {
+			if services.LangBase(lang) == "" || services.LangBase(lang) == "en" {
+				continue
+			}
+			t, err := p.TMDB.TitleInLanguageCtx(p.Context, mediaType, target.TMDbID, lang)
+			if err != nil && !services.IsIDNotFound(err) {
+				complete = false
+			}
+			add(t)
+		}
+	}
 	if id := p.malIDFor(resolved); id != 0 && p.AniList != nil {
-		if m, err := p.AniList.MediaByMALCtx(p.Context, id); err == nil && m != nil {
+		m, err := p.AniList.MediaByMALCtx(p.Context, id)
+		if err != nil && !services.IsIDNotFound(err) {
+			complete = false
+		}
+		if err == nil && m != nil {
 			add(m.TitleEnglish)
 			add(m.TitleRomaji)
 			add(m.TitleNative)
@@ -327,11 +481,15 @@ func (p ServeParams) textCheckTitles(resolved *services.ResolvedID) []string {
 		}
 	}
 	if id := p.kitsuIDFor(resolved); id != 0 && p.Kitsu != nil {
-		if a, _, err := p.Kitsu.GetAnimeCtx(p.Context, strconv.FormatUint(id, 10)); err == nil && a != nil {
+		a, _, err := p.Kitsu.GetAnimeCtx(p.Context, strconv.FormatUint(id, 10))
+		if err != nil && !services.IsIDNotFound(err) {
+			complete = false
+		}
+		if err == nil && a != nil {
 			add(a.CanonicalTitle)
 		}
 	}
-	return titles
+	return titles, complete
 }
 
 // animeArtworkURL returns the image URL Kitsu or MAL has for the title: the
@@ -437,13 +595,21 @@ func (p ServeParams) malIDFor(resolved *services.ResolvedID) uint64 {
 // fetchTitleLogo downloads the title's logo for the overlay on a textless
 // poster: the logo walk of the same source and language order. nil when there
 // is none (the poster then stays without a title).
-func (p ServeParams) fetchTitleLogo(resolved *services.ResolvedID, imageSize services.ImageSize) []byte {
+//
+// failed is true when the lookup failed (provider down, timeout) rather than
+// finding no logo: the poster is then rendered without one but kept stale, so
+// the logo is added on a later request instead of never.
+func (p ServeParams) fetchTitleLogo(resolved *services.ResolvedID, imageSize services.ImageSize) (logo []byte, failed bool) {
 	lp := p
 	lp.Kind = "logo"
 	r, err := lp.fetchBaseArtworkEx(resolved, imageSize)
 	if err != nil {
-		slog.Debug("title logo not available", "id", p.IDType+"/"+p.IDValue, "error", err)
-		return nil
+		if services.IsIDNotFound(err) {
+			slog.Debug("title logo not available", "id", p.IDType+"/"+p.IDValue, "error", err)
+			return nil, false
+		}
+		slog.Warn("title logo lookup failed; poster kept stale", "id", p.IDType+"/"+p.IDValue, "error", err)
+		return nil, true
 	}
-	return r.Bytes
+	return r.Bytes, false
 }

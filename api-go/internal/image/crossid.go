@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"strconv"
+	"time"
 
 	"openposterdb/internal/services"
 )
@@ -111,7 +112,7 @@ func (p ServeParams) filterAnimeAlternates(resolved *services.ResolvedID, alts [
 //
 // available (the title's rating sources, nil when none were fetched) is
 // stored for each alternate too, so serveColdCache can rebuild its key.
-func (p ServeParams) writeCrossIDCache(resolved *services.ResolvedID, badges []services.RatingBadge, rendered []byte, available *string, artworkSource string) {
+func (p ServeParams) writeCrossIDCache(resolved *services.ResolvedID, badges []services.RatingBadge, rendered []byte, available *string, artworkSource string, textChecked bool, renderStarted time.Time) {
 	if p.ExternalCacheOnly || p.Kind == "episode" {
 		return
 	}
@@ -157,6 +158,9 @@ func (p ServeParams) writeCrossIDCache(resolved *services.ResolvedID, badges []s
 					slog.Warn("cross-id available ratings write failed", "id", altID, "error", err)
 				}
 			}
+		}
+		if textChecked { // the copies too: see renderArtwork
+			services.ActiveTextChecker().RecheckAfterRender(titleKey, renderStarted)
 		}
 	})
 	if !started { // shutting down
