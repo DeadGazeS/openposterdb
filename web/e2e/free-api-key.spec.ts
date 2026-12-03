@@ -43,7 +43,7 @@ async function hasRealKeys(request: APIRequestContext, token: string): Promise<b
   const res = await request.get(`/${key}/imdb/poster-default/${TEST_IMDB_ID}.jpg`, {
     timeout: 60_000,
   })
-  return res.status() === 200
+  return res.status() === 200 && !res.headers()['x-error-reason']
 }
 
 /** Login as admin and navigate to the General settings section. */

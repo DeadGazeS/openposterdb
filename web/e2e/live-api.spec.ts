@@ -7,6 +7,14 @@ import { test, expect } from '@playwright/test'
  * Automatically skipped when the backend runs with dummy API keys.
  */
 
+/**
+ * A failed image request answers 200 with an error image (see docs/api.md,
+ * "Error images"), so a real image is a 200 without X-Error-Reason.
+ */
+function isRealImage(res: { status(): number; headers(): Record<string, string> }): boolean {
+  return res.status() === 200 && !res.headers()['x-error-reason']
+}
+
 // The Shawshank Redemption — stable, well-known title
 const TEST_IMDB_ID = 'tt0111161'
 const TEST_TMDB_ID = '278'
@@ -39,7 +47,7 @@ test.describe('live API - poster generation', () => {
       timeout: 60_000,
     })
 
-    if (res.status() !== 200) {
+    if (!isRealImage(res)) {
       test.skip(true, 'Real API keys not configured — skipping live tests')
       return
     }
@@ -61,7 +69,7 @@ test.describe('live API - poster generation', () => {
       timeout: 60_000,
     })
 
-    if (res.status() !== 200) {
+    if (!isRealImage(res)) {
       test.skip(true, 'Real API keys not configured')
       return
     }
@@ -78,19 +86,18 @@ test.describe('live API - poster generation', () => {
     expect(res.status()).toBe(401)
   })
 
-  test('returns error for non-existent IMDB ID', async ({ request }) => {
+  test('returns an error image for a non-existent IMDB ID', async ({ request }) => {
     const { apiKey } = await setupAdminAndKey(request)
 
     const res = await request.get(`/${apiKey}/imdb/poster-default/tt9999999.jpg`, {
       timeout: 30_000,
     })
 
-    // With dummy keys this will fail differently — only assert if keys are real
-    if (res.status() === 200) {
-      // Shouldn't happen for a non-existent ID, but don't fail the suite
-      return
-    }
-    expect(res.status()).toBeGreaterThanOrEqual(400)
+    // Whatever the cause (title not found, dummy keys): 200, a JPEG that is never cached.
+    expect(res.status()).toBe(200)
+    expect(res.headers()['x-error-reason']).toBeTruthy()
+    expect(res.headers()['content-type']).toBe('image/jpeg')
+    expect(res.headers()['cache-control']).toBe('no-store')
   })
 
   test('second fetch is faster (cache hit)', async ({ request }) => {
@@ -101,7 +108,7 @@ test.describe('live API - poster generation', () => {
       timeout: 60_000,
     })
 
-    if (firstRes.status() !== 200) {
+    if (!isRealImage(firstRes)) {
       test.skip(true, 'Real API keys not configured')
       return
     }
@@ -124,7 +131,7 @@ test.describe('live API - poster generation', () => {
       timeout: 60_000,
     })
 
-    if (posterRes.status() !== 200) {
+    if (!isRealImage(posterRes)) {
       test.skip(true, 'Real API keys not configured')
       return
     }
@@ -152,7 +159,7 @@ test.describe('live API - imageSize parameter', () => {
       { timeout: 60_000 },
     )
 
-    if (res.status() !== 200) {
+    if (!isRealImage(res)) {
       test.skip(true, 'Real API keys not configured — skipping live tests')
       return
     }
@@ -191,7 +198,7 @@ test.describe('live API - imageSize parameter', () => {
     )
 
     // If fanart keys not configured, skip — but should NOT be 400
-    if (res.status() !== 200) {
+    if (!isRealImage(res)) {
       // small is valid for backdrops, so it should never be 400
       expect(res.status()).not.toBe(400)
       test.skip(true, 'Fanart API key not configured or no backdrop available')
@@ -219,7 +226,7 @@ test.describe('live API - preview endpoints', () => {
     const checkRes = await request.get(`/${apiKey}/imdb/poster-default/${TEST_IMDB_ID}.jpg`, {
       timeout: 60_000,
     })
-    if (checkRes.status() !== 200) {
+    if (!isRealImage(checkRes)) {
       test.skip(true, 'Real API keys not configured')
       return
     }
@@ -248,7 +255,7 @@ test.describe('live API - preview endpoints', () => {
     const checkRes = await request.get(`/${apiKey}/imdb/poster-default/${TEST_IMDB_ID}.jpg`, {
       timeout: 60_000,
     })
-    if (checkRes.status() !== 200) {
+    if (!isRealImage(checkRes)) {
       test.skip(true, 'Real API keys not configured')
       return
     }
@@ -275,7 +282,7 @@ test.describe('live API - free API key', () => {
     const checkRes = await request.get(`/${apiKey}/imdb/poster-default/${TEST_IMDB_ID}.jpg`, {
       timeout: 60_000,
     })
-    if (checkRes.status() !== 200) {
+    if (!isRealImage(checkRes)) {
       test.skip(true, 'Real API keys not configured')
       return
     }
@@ -308,7 +315,7 @@ test.describe('live API - logo generation', () => {
     })
 
     // Logo requires real Fanart.tv key + logo availability
-    if (res.status() !== 200) {
+    if (!isRealImage(res)) {
       test.skip(true, 'Fanart API key not configured or no logo available')
       return
     }
@@ -333,7 +340,7 @@ test.describe('live API - backdrop generation', () => {
     })
 
     // Backdrop requires real Fanart.tv key + backdrop availability
-    if (res.status() !== 200) {
+    if (!isRealImage(res)) {
       test.skip(true, 'Fanart API key not configured or no backdrop available')
       return
     }
@@ -354,7 +361,7 @@ test.describe('live API - UI poster fetch', () => {
     const checkRes = await request.get(`/${apiKey}/imdb/poster-default/${TEST_IMDB_ID}.jpg`, {
       timeout: 60_000,
     })
-    if (checkRes.status() !== 200) {
+    if (!isRealImage(checkRes)) {
       test.skip(true, 'Real API keys not configured')
       return
     }
@@ -428,7 +435,7 @@ test.describe('live API - UI fetch shows preview immediately', () => {
     const checkRes = await request.get(`/${apiKey}/imdb/poster-default/${TEST_IMDB_ID}.jpg`, {
       timeout: 60_000,
     })
-    if (checkRes.status() !== 200) {
+    if (!isRealImage(checkRes)) {
       test.skip(true, 'Real API keys not configured')
       return
     }
@@ -444,7 +451,7 @@ test.describe('live API - UI fetch shows preview immediately', () => {
     const checkRes = await request.get(`/${apiKey}/imdb/logo-default/${TEST_IMDB_ID}.png`, {
       timeout: 60_000,
     })
-    if (checkRes.status() !== 200) {
+    if (!isRealImage(checkRes)) {
       test.skip(true, 'Fanart API key not configured or no logo available')
       return
     }
@@ -460,7 +467,7 @@ test.describe('live API - UI fetch shows preview immediately', () => {
     const checkRes = await request.get(`/${apiKey}/imdb/backdrop-default/${TEST_IMDB_ID}.jpg`, {
       timeout: 60_000,
     })
-    if (checkRes.status() !== 200) {
+    if (!isRealImage(checkRes)) {
       test.skip(true, 'Fanart API key not configured or no backdrop available')
       return
     }
