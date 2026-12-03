@@ -54,7 +54,7 @@ MSYS_NO_PATHCONV=1 docker run --rm -u root -v "$(pwd -W)/ocr/tests:/app/tests:ro
     runuser -u ocr -- python -m pytest -q -p no:cacheprovider tests"
 ```
 
-The app and the service share a check version (`TextCheckVersion` in `api-go/internal/services/textcheck.go`, `CHECK_VERSION` in `ocr/check.py`); bump both when thresholds or matching rules change, so stored verdicts are checked again.
+The app and the service share a check version per profile: `TextCheckVersion` / `CHECK_VERSION` for `anime`, `TextCheckVersionGeneral` / `GENERAL_VERSION` for `general` (`api-go/internal/services/textcheck.go`, `ocr/check.py`). When a profile's thresholds or matching rules change, bump both of its constants, so its stored verdicts are checked again.
 
 ## Tech stack
 

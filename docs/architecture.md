@@ -91,7 +91,7 @@ The variant marker encodes the source and the language, and carries the kind let
 | Poster | TMDB default | *(none)* | Default English poster from TMDB (backward-compatible) |
 | Poster | TMDB language | `_t_{lang}` | Language-specific TMDB poster (e.g. `_t_de`) |
 | Poster | TMDB textless | `_t_tl` | Textless TMDB poster |
-| Poster | Fanart textless | `_f_tl` | Fanart image with no text overlay |
+| Poster | Fanart textless | `_f_tl_{lang}` | Fanart image with no text overlay (language kept: the with-text pass can fall back to a poster in that language) |
 | Poster | Fanart language | `_f_{lang}` | Fanart image matching language (e.g. `_f_en`) |
 | Logo | TMDB | `_l_t_{lang}` | Logo sourced from TMDB (e.g. `_l_t_en`) |
 | Logo | Fanart | `_l_f_{lang}` | Logo sourced from Fanart.tv |
@@ -112,7 +112,7 @@ The `image_meta` table tracks metadata for cached images:
 | `artwork_source` | `k`, `m`, `t`, `f`, `v` | Source the render's base artwork came from (Kitsu, MAL, TMDB, Fanart.tv, TheTVDB); `''` for renders made before the column existed |
 | `last_key_id` | `api_keys.id`, `-1`, `-2`, `0` | API key that requested the image last; `-1` the free key, `-2` an admin fetch, `0` unknown |
 
-The `artwork_text_check` table stores the optional OCR text check's verdict per Kitsu / MAL poster URL (`text`, `textless`, `clean`, plus the largest text box and the title match) with the check version; a result of another version is checked again.
+The `artwork_text_check` table stores the optional OCR text check's verdict per poster URL and check profile (`anime` for Kitsu / MAL and anime titles, `general` for TheTVDB's untagged posters) (`text`, `textless`, `clean`, plus the largest text box and the title match) with the check version; a result of another version is checked again.
 
 ### Settings short values
 
@@ -143,7 +143,7 @@ imdb/tt0111161@mil.lr.lo.h.shr.ba80.zm
 imdb/tt0111161@mil.lr.lo.h.ts145.zl
 
 # Fanart textless poster
-imdb/tt0111161_f_tl@mil.lr.lo.h.shr.ba80.zm
+imdb/tt0111161_f_tl_en@mil.lr.lo.h.shr.ba80.zm
 
 # Logo from TMDB with English language, 3 ratings, icon labels
 imdb/tt0111161_l_t_en@mil.lr.lo.li.shr.ba80.zm
