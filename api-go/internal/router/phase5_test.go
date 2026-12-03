@@ -227,6 +227,23 @@ func TestServiceKeysPut_MalformedBody400(t *testing.T) {
 	}
 }
 
+// Keys save as entered, even malformed ones: validity is what the Check
+// button reports, not a condition for saving.
+func TestServiceKeysPut_SavesBadKeys(t *testing.T) {
+	r, s := phase5Router(t, nil)
+	s.ServiceKeys = services.NewServiceKeyManager(s.DB, []byte("test-secrets-key"), nil, s.HTTPClient, "", nil, "", "", "", "")
+	tok, _ := handlers.CreateToken("admin", phase5Secret)
+	h := map[string]string{"Authorization": "Bearer " + tok}
+	rec := serve(r, "PUT", "/api/admin/settings/services", `{"tmdb":"abc,has space 123,bad&key=1,abc"}`, h)
+	if rec.Code != 200 {
+		t.Fatalf("bad keys rejected: %d %s", rec.Code, rec.Body.String())
+	}
+	got := serve(r, "GET", "/api/admin/settings/services", "", h)
+	if !strings.Contains(got.Body.String(), `"has_key":true`) {
+		t.Errorf("bad key not stored: %s", got.Body.String())
+	}
+}
+
 func TestAPIKeyPrefix(t *testing.T) {
 	if apiKeyPrefix("0123456789abcdefXYZ") != "0123456789abcdef" || apiKeyPrefix("short") != "short" {
 		t.Error("prefix")

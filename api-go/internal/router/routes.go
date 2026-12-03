@@ -1,6 +1,7 @@
 package router
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
 	"openposterdb/internal/config"
@@ -286,27 +287,8 @@ func (r *Router) registerAdminRoutes() {
 				*f.value = &expanded
 			}
 
-			validators := []struct {
-				name  string
-				value *string
-			}{
-				{"tmdb", update.TMDB},
-				{"mdblist", update.MDBList},
-				{"omdb", update.OMDB},
-				{"fanart", update.Fanart},
-				{"trakt", update.Trakt},
-				{"tvdb", update.TVDB},
-			}
-			for _, v := range validators {
-				if v.value == nil || strings.TrimSpace(*v.value) == "" {
-					continue
-				}
-				if err := services.ValidateServiceKeyStringCtx(req.Context(), v.name, *v.value, s.HTTPClient); err != nil {
-					httpx.WriteError(w, 400, v.name+": "+err.Error())
-					return
-				}
-			}
-
+			// Keys are saved as entered, even bad ones: the Check button
+			// (/services/check) reports whether the provider accepts them.
 			if err := s.ServiceKeys.UpdateKeys(&update); err != nil {
 				slog.Error("updating service keys failed", "error", err)
 				httpx.WriteError(w, 500, "failed to update keys")
@@ -393,6 +375,30 @@ func (r *Router) registerAdminRoutes() {
 		}
 		w.Header().Set("Cache-Control", "no-store")
 		httpx.WriteJSON(w, 200, map[string]string{"key": key})
+	}))
+
+	// Live-check every stored key of one service against its provider.
+	r.mux.HandleFunc("/api/admin/settings/services/check", r.requireAuth(func(w http.ResponseWriter, req *http.Request) {
+		if req.Method != http.MethodPost {
+			httpx.WriteError(w, 405, "Method not allowed")
+			return
+		}
+		var body struct {
+			Service string `json:"service"`
+		}
+		if err := httpx.DecodeJSON(req, &body); err != nil {
+			httpx.WriteError(w, 400, "invalid request body")
+			return
+		}
+		ctx, cancel := context.WithTimeout(req.Context(), 30*time.Second)
+		defer cancel()
+		results, ok := s.ServiceKeys.CheckStoredKeys(ctx, body.Service, s.HTTPClient)
+		if !ok {
+			httpx.WriteError(w, 400, "unknown service")
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		httpx.WriteJSON(w, 200, map[string]any{"results": results})
 	}))
 
 	r.mux.HandleFunc("/api/admin/settings/export", r.requireAuth(handlers.HandleExportSettings(s.DB, s.ServiceKeys)))

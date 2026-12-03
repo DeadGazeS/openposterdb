@@ -636,45 +636,6 @@ func ParseServiceKeys(keys string) []string {
 	return parseKeys(keys)
 }
 
-// ValidateServiceKeyStringCtx validates a comma-separated service key value before
-// saving it. It rejects clearly-malformed input (empty entries when a value was
-// provided, duplicates, whitespace garbage) and performs a live check against
-// the provider for a definitive answer. Network/provider errors and rate limits
-// are tolerated (the key is accepted) — only a clear 401/403 rejects the key.
-func ValidateServiceKeyStringCtx(ctx context.Context, service, value string, httpClient *http.Client) error {
-	rawKeys := parseKeys(value)
-	if len(rawKeys) == 0 {
-		if strings.TrimSpace(value) == "" {
-			return nil
-		}
-		return fmt.Errorf("value contained no usable keys")
-	}
-
-	seen := make(map[string]bool)
-	for _, k := range rawKeys {
-		if k == "" {
-			return fmt.Errorf("contains an empty key")
-		}
-		if seen[k] {
-			return fmt.Errorf("duplicate key: %s", MaskKey(k))
-		}
-		seen[k] = true
-		if err := ValidateServiceKeyCtx(ctx, service, k, httpClient); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// ValidateServiceKeyString validates a comma-separated service key value before
-// saving it. It rejects clearly-malformed input (empty entries when a value was
-// provided, duplicates, whitespace garbage) and performs a live check against
-// the provider for a definitive answer. Network/provider errors and rate limits
-// are tolerated (the key is accepted) — only a clear 401/403 rejects the key.
-func ValidateServiceKeyString(service, value string, httpClient *http.Client) error {
-	return ValidateServiceKeyStringCtx(context.Background(), service, value, httpClient)
-}
-
 // ValidateServiceKeyCtx performs a live check against the provider for a single key.
 // Only a definitive 401/403 is treated as invalid; network errors, 5xx, and rate
 // limits are tolerated so flaky providers don't block saving a good key.
@@ -683,16 +644,8 @@ func ValidateServiceKeyCtx(ctx context.Context, service, key string, httpClient 
 	if key == "" {
 		return nil
 	}
-	if len(key) < 6 {
-		return fmt.Errorf("key is too short (%d chars)", len(key))
-	}
-	// Provider keys are tokens of letters, digits and - _ . ; anything else
-	// (spaces, control characters, URL syntax) is a paste error — and used
-	// to make the check request fail to build, which counted as "valid".
-	for _, r := range key {
-		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_' || r == '.') {
-			return fmt.Errorf("key contains an invalid character (%q)", r)
-		}
+	if err := checkKeyShape(key); err != nil {
+		return err
 	}
 
 	switch service {
@@ -715,24 +668,18 @@ func ValidateServiceKeyCtx(ctx context.Context, service, key string, httpClient 
 // checkTVDBKeyCtx logs in to TVDB v4 with the key: a 401 means the key is
 // wrong. Network errors and other statuses are tolerated like the others.
 func checkTVDBKeyCtx(ctx context.Context, httpClient *http.Client, key string) error {
+	return tolerantProbe(probeTVDBKey(ctx, httpClient, key))
+}
+
+func probeTVDBKey(ctx context.Context, httpClient *http.Client, key string) KeyCheckResult {
 	body, _ := json.Marshal(map[string]string{"apikey": key})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, tvdbDefaultBaseURL+"/login", bytes.NewReader(body))
 	if err != nil {
-		return nil
+		return KeyCheckResult{Status: KeyUnverified, Detail: "could not build the request"}
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", UserAgent())
-	resp, err := httpClient.Do(req)
-	if err != nil {
-		slog.Warn("service key validation request failed", "service", "tvdb", "error", err)
-		return nil
-	}
-	defer resp.Body.Close()
-	io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
-	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
-		return fmt.Errorf("invalid key (HTTP %d)", resp.StatusCode)
-	}
-	return nil
+	return doKeyProbe(httpClient, req, "tvdb", "invalid key")
 }
 
 // ValidateServiceKey performs a live check against the provider for a single key.
@@ -747,19 +694,20 @@ func checkProviderURLCtx(ctx context.Context, httpClient *http.Client, url, serv
 	if err != nil {
 		return fmt.Errorf("invalid key: %w", apperr.RedactURLSecrets(err))
 	}
-	req.Header.Set("User-Agent", UserAgent())
-	resp, err := httpClient.Do(req)
-	if err != nil {
-		slog.Warn("service key validation request failed", "service", service, "error", apperr.RedactURLSecrets(err))
-		return nil
-	}
-	defer resp.Body.Close()
-	io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
+	return tolerantProbe(probeProviderRequest(httpClient, req, service))
+}
 
-	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
-		return fmt.Errorf("invalid key (HTTP %d)", resp.StatusCode)
+func probeProviderURL(ctx context.Context, httpClient *http.Client, url, service string) KeyCheckResult {
+	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
+	if err != nil {
+		return KeyCheckResult{Status: KeyInvalid, Detail: "invalid key"}
 	}
-	return nil
+	return probeProviderRequest(httpClient, req, service)
+}
+
+func probeProviderRequest(httpClient *http.Client, req *http.Request, service string) KeyCheckResult {
+	req.Header.Set("User-Agent", UserAgent())
+	return doKeyProbe(httpClient, req, service, "invalid key")
 }
 
 func checkProviderURL(httpClient *http.Client, url, service string) error {
@@ -767,25 +715,18 @@ func checkProviderURL(httpClient *http.Client, url, service string) error {
 }
 
 func checkTraktClientIDCtx(ctx context.Context, httpClient *http.Client, clientID string) error {
+	return tolerantProbe(probeTraktClientID(ctx, httpClient, clientID))
+}
+
+func probeTraktClientID(ctx context.Context, httpClient *http.Client, clientID string) KeyCheckResult {
 	req, err := http.NewRequestWithContext(ctx, "GET", "https://api.trakt.tv/movies/tt3896198", nil)
 	if err != nil {
-		return nil
+		return KeyCheckResult{Status: KeyUnverified, Detail: "could not build the request"}
 	}
 	req.Header.Set("trakt-api-version", "2")
 	req.Header.Set("trakt-api-key", clientID)
 	req.Header.Set("User-Agent", UserAgent())
-	resp, err := httpClient.Do(req)
-	if err != nil {
-		slog.Warn("service key validation request failed", "service", "trakt", "error", err)
-		return nil
-	}
-	defer resp.Body.Close()
-	io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
-
-	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
-		return fmt.Errorf("invalid Client ID (HTTP %d)", resp.StatusCode)
-	}
-	return nil
+	return doKeyProbe(httpClient, req, "trakt", "invalid Client ID")
 }
 
 func checkTraktClientID(httpClient *http.Client, clientID string) error {
@@ -855,4 +796,21 @@ func (m *ServiceKeyManager) ExpandKeyRefs(service, value string) (string, error)
 		}
 	}
 	return strings.Join(parts, ","), nil
+}
+
+// checkKeyShape rejects keys that are clearly malformed before any request.
+func checkKeyShape(key string) error {
+	if len(key) < 6 {
+		return fmt.Errorf("key is too short (%d chars)", len(key))
+	}
+	// Provider keys are tokens of letters, digits and - _ . ; anything else
+	// (spaces, control characters, URL syntax) is a paste error — and used
+	// to make the check request fail to build, which counted as "valid".
+	for _, r := range key {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_' || r == '.') {
+			return fmt.Errorf("key contains an invalid character (%q)", r)
+		}
+	}
+
+	return nil
 }
