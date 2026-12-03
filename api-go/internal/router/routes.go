@@ -354,6 +354,16 @@ func (r *Router) registerAdminRoutes() {
 		httpx.WriteJSON(w, 200, r.cloudflare.check(req.Context()))
 	}))
 
+	// Sidebar badge for testing builds: is a newer testing image published?
+	// Answers {"available":false} for every other build. Cached server-side.
+	r.mux.HandleFunc("/api/admin/update-check", r.requireAuth(func(w http.ResponseWriter, req *http.Request) {
+		if req.Method != http.MethodGet {
+			httpx.WriteError(w, 405, "Method not allowed")
+			return
+		}
+		httpx.WriteJSON(w, 200, r.updates.Check(req.Context()))
+	}))
+
 	// Reveal one stored provider key (the list only carries masked forms).
 	r.mux.HandleFunc("/api/admin/settings/services/reveal", r.requireAuth(func(w http.ResponseWriter, req *http.Request) {
 		if req.Method != http.MethodPost {
@@ -417,7 +427,7 @@ func (r *Router) registerAdminRoutes() {
 			badgeLimiter.SweepIdle()
 		}
 	}()
-	r.mux.Handle("/api/icons/badge", RateLimit(badgeLimiter)(handlers.HandleBadgePreview(s.DB)))
+	r.mux.Handle("/api/icons/badge", RateLimit(badgeLimiter)(QueryFromBody(handlers.HandleBadgePreview(s.DB))))
 }
 
 // registerKindRoutes wires the list/clear, per-title purge/image/fetch routes
@@ -484,8 +494,8 @@ func (r *Router) registerPreviewRoutes() {
 				preview.HandleEpisode(w, req)
 			}
 		}
-		r.mux.Handle("/api/admin/preview/"+kind, r.requireAuth(serve))
-		r.mux.Handle("/api/key/me/preview/"+kind, handlers.RequireAPIKeyAuth(r.jwtSecret(), r.lastUsed(), r.state.DB)(http.HandlerFunc(serve)))
+		r.mux.Handle("/api/admin/preview/"+kind, r.requireAuth(QueryFromBody(http.HandlerFunc(serve)).ServeHTTP))
+		r.mux.Handle("/api/key/me/preview/"+kind, handlers.RequireAPIKeyAuth(r.jwtSecret(), r.lastUsed(), r.state.DB)(QueryFromBody(http.HandlerFunc(serve))))
 	}
 }
 

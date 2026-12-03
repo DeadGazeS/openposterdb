@@ -52,6 +52,7 @@ func New(state *AppState) *Router {
 		mux:        http.NewServeMux(),
 		trust:      newProxyTrust(state.Config, state.DB),
 		cloudflare: newCFUpdater(state.DB, state.HTTPClient),
+		updates:    services.NewUpdateChecker(state.HTTPClient, services.Version),
 	}
 	r.registerRoutes()
 	return r
@@ -60,8 +61,9 @@ func New(state *AppState) *Router {
 type Router struct {
 	state      *AppState
 	mux        *http.ServeMux
-	trust      *proxyTrust // which peers may set X-Forwarded-For (rate-limit keys)
-	cloudflare *cfUpdater  // Cloudflare edge ranges: built-in, or updated from cloudflare.com
+	trust      *proxyTrust             // which peers may set X-Forwarded-For (rate-limit keys)
+	cloudflare *cfUpdater              // Cloudflare edge ranges: built-in, or updated from cloudflare.com
+	updates    *services.UpdateChecker // newer-testing-image check (sidebar badge)
 	staticDir  string
 	fs         http.Handler
 }

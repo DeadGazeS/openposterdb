@@ -137,7 +137,8 @@ var routeProbes = []probe{
 	// free key + icons (open)
 	{"GET", "/api/free-key/settings", 200},
 	{"GET", "/api/icons/bogus/key", -1}, // handler JSON 404 proves route exists
-	{"POST", "/api/icons/badge", 405},
+	{"POST", "/api/icons/badge", 400},   // body params; empty body = missing source/value
+	{"PUT", "/api/icons/badge", 405},
 	{"GET", "/api/icons/badge", 400}, // missing source/value params
 	// image catch-all (unknown API key -> JSON error, not mux 404)
 	{"GET", "/" + strings.Repeat("a", 64) + "/p/tmdb/1", -1},

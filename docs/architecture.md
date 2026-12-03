@@ -220,3 +220,7 @@ Under `EXTERNAL_CACHE_ONLY`, there are no files on disk to remove and the CDN's 
 The list endpoints `GET /api/admin/{posters,logos,backdrops,episodes}` page through `image_meta` (`page`, `page_size`, `sort_by`, `sort_dir`); with `?key={id_type}/{id_value}` they return just that id's rows (the key and its variants), which the fetch dialog uses to show where a just-fetched image came from.
 
 **One-time cleanup on upgrade:** the first start with the artwork source list removes the cached `kitsu/` and `mal/` poster and backdrop renders (and their `image_meta` rows) once, because they used to follow "match the ID" and now follow the list (`PurgeKitsuMALRendersOnce`, marker `artwork_order_kitsu_mal_purged` in `global_settings`).
+
+## Update badge
+
+The admin sidebar shows a small badge when a newer build exists. Release builds ask the GitHub Releases API from the browser. Testing builds (version `<base>-testing-<sha>`, stamped by `docker-build.yml`) have no GitHub Release, so the server answers instead: `GET /api/admin/update-check` (admin session) compares the build's commit with the `testing` branch (`compare/<sha>...testing`) and checks that the image for the branch head (tag = its 7-character commit) is already published in GHCR with the anonymous pull token. The badge reads `testing +N` (N commits behind) and only appears once that image exists. The answer is cached for 30 minutes (5 minutes after a failure), so the GitHub API's 60 requests per hour per IP are never an issue. Any other build gets `{"available": false}` without a network call.
