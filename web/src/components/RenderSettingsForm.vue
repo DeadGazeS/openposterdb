@@ -5,6 +5,7 @@ import { useSavedFlash } from '@/composables/useSavedFlash'
 import { Loader2, Check, Info } from 'lucide-vue-next'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { Button } from '@/components/ui/button'
+import BadgeImg from '@/components/BadgeImg.vue'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Label } from '@/components/ui/label'
 import {
@@ -24,7 +25,7 @@ import type { PreviewKind, PreviewParams, RenderSettings, SaveSettingsPayload, S
 import { LANGUAGES, ALL_RATING_SOURCES, parseArtworkOrder, normalizeArtworkOrder, RATING_COLOR_ROWS, SOURCE_BADGE_SAMPLES, parseRatingsOrder, parseRatingsExclude } from '@/lib/constants'
 import type { ImageLayout } from '@/lib/layout'
 import { parseLayout, layoutToJSON, layoutTotal } from '@/lib/layout'
-import { apiUrl, colorsQuery } from '@/lib/api'
+import { colorsQuery } from '@/lib/api'
 
 
 
@@ -700,20 +701,21 @@ updateAllPreviews()
 // render params (colors, alpha, shape, label style, order) so live, unsaved
 // changes show up there too. The serialized params are debounced so dragging a
 // colour picker doesn't trigger a reload per event.
-const galleryParams = ref('')
+const galleryParams = ref<Record<string, string>>({})
 let galleryTimer: ReturnType<typeof setTimeout> | null = null
 
-function buildGalleryParams(): string {
-  const p = new URLSearchParams()
-  p.set('ratings_order', editRatingsOrder.value.join(','))
-  p.set('ratings_exclude', editRatingsExclude.value.join(','))
-  p.set('ratings_limit', String(posterTotal.value))
-  p.set('badge_alpha', String(editPosterBadgeAlpha.value))
-  p.set('badge_shape', editPosterBadgeShape.value)
-  p.set('label_style', editPosterLabelStyle.value)
+function buildGalleryParams(): Record<string, string> {
+  const p: Record<string, string> = {
+    ratings_order: editRatingsOrder.value.join(','),
+    ratings_exclude: editRatingsExclude.value.join(','),
+    ratings_limit: String(posterTotal.value),
+    badge_alpha: String(editPosterBadgeAlpha.value),
+    badge_shape: editPosterBadgeShape.value,
+    label_style: editPosterLabelStyle.value,
+  }
   const colors = colorsQuery(editColors.value)
-  if (colors) p.set('colors', colors)
-  return p.toString()
+  if (colors) p.colors = colors
+  return p
 }
 
 galleryParams.value = buildGalleryParams()
@@ -726,8 +728,8 @@ watch([editRatingsOrder, editRatingsExclude, editPosterLayout, editPosterBadgeAl
   }, 300)
 }, { deep: true })
 
-function badgePreviewUrl(sourceKey: string, value: string): string {
-  return apiUrl(`/api/icons/badge?source=${encodeURIComponent(sourceKey)}&value=${encodeURIComponent(value)}&${galleryParams.value}`)
+function badgeParams(sourceKey: string, value: string): Record<string, string> {
+  return { source: sourceKey, value, ...galleryParams.value }
 }
 
 // The badge API resolves source logos by their base key ("rt"/"rta"); the
@@ -1041,14 +1043,12 @@ function toggleExclude(key: string, checked: boolean) {
             >
               <Label class="w-44 text-sm font-normal shrink-0">{{ source.label }}</Label>
               <div class="flex flex-wrap items-start gap-x-3 gap-y-2">
-                <img
+                <BadgeImg
                   v-for="sample in badgeSamplesForRow(source)"
                   :key="sample.value"
-                  :src="badgePreviewUrl(baseSourceKey(source), sample.value)"
-                  :alt="`${source.label} badge (${sample.label})`"
+                  :params="badgeParams(baseSourceKey(source), sample.value)"
+                  :aria-label="`${source.label} badge (${sample.label})`"
                   :title="`${source.label} badge — ${sample.label}`"
-                  loading="lazy"
-                  class="h-10 w-auto"
                 />
               </div>
               <input

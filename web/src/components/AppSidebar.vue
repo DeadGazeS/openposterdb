@@ -4,6 +4,7 @@ import { version } from '../../package.json'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useAdminPrefs } from '@/composables/useAdminPrefs'
+import { adminApi } from '@/lib/api'
 import { LayoutDashboard, Image, Stamp, Wallpaper, Clapperboard, Settings, LogOut, ChevronRight, Github, ExternalLink, Minus, Plus } from 'lucide-vue-next'
 import {
   Sidebar,
@@ -59,7 +60,7 @@ const settingsItems = computed(() =>
 // user's fork beats the local package version → show a small link. Fails
 // silently (no indicator) on any network/API error.
 const latestVersion = ref<string | null>(null)
-const latestVersionUrl = 'https://github.com/DeadGazeS/openposterdb/pkgs/container/openposterdb'
+const latestVersionUrl = ref('https://github.com/DeadGazeS/openposterdb/pkgs/container/openposterdb')
 
 // Disclaimer minimisation: clicking the header row (between "Disclaimer:" and
 // the dash, or the dash itself) collapses the box to just the title. The
@@ -147,6 +148,19 @@ async function fetchReleaseTag(): Promise<string | null> {
 
 onMounted(async () => {
   try {
+    // Testing builds have no GitHub Release: the server compares the branch
+    // and the registry (see /api/admin/update-check).
+    if (/-testing-[0-9a-f]{7,40}$/.test(version)) {
+      if (!auth.isAdminSession) return
+      const res = await adminApi.getUpdateCheck()
+      if (!res.ok) return
+      const info = (await res.json()) as { available?: boolean; latest?: string; url?: string }
+      if (info.available && info.latest) {
+        latestVersion.value = info.latest
+        if (info.url) latestVersionUrl.value = info.url
+      }
+      return
+    }
     const tag = await fetchReleaseTag()
     if (!tag) return
     const remote = parseVersion(tag)

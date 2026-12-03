@@ -181,13 +181,15 @@ describe('selfApi', () => {
     expect(options.credentials).toBeUndefined()
   })
 
-  it('preview calls GET with the kind path and params', async () => {
+  it('preview calls POST with the kind path and params', async () => {
     const fetchMock = vi.fn().mockResolvedValue(makeFetchResponse(200))
     vi.stubGlobal('fetch', fetchMock)
 
     await selfApi.preview('poster', { ratingsLimit: 3, ratingsOrder: 'imdb,rt,tmdb' })
 
-    const [url] = fetchMock.mock.calls[0]!
+    const [path, opts] = fetchMock.mock.calls[0]!
+    expect(opts.method).toBe('POST')
+    const url = `${path}?${new URLSearchParams(JSON.parse(opts.body)).toString()}`
     expect(url).toContain('/api/key/me/preview/poster')
     expect(url).toContain('ratings_limit=3')
     expect(url).toContain('ratings_order=imdb%2Crt%2Ctmdb')
@@ -199,7 +201,9 @@ describe('selfApi', () => {
 
     await selfApi.preview('poster', { ratingsLimit: 3, ratingsOrder: 'imdb,rt', layout: '{"bottom":{"per_row":2}}' })
 
-    const [url] = fetchMock.mock.calls[0]!
+    const [path, opts] = fetchMock.mock.calls[0]!
+    expect(opts.method).toBe('POST')
+    const url = `${path}?${new URLSearchParams(JSON.parse(opts.body)).toString()}`
     expect(url).toContain('layout=%7B%22bottom%22%3A%7B%22per_row%22%3A2%7D%7D')
   })
 
@@ -209,7 +213,9 @@ describe('selfApi', () => {
 
     await selfApi.preview('logo', { ratingsLimit: 3, ratingsOrder: 'imdb,rt', badgeStyle: 'h', labelStyle: 'i' })
 
-    const [url] = fetchMock.mock.calls[0]!
+    const [path, opts] = fetchMock.mock.calls[0]!
+    expect(opts.method).toBe('POST')
+    const url = `${path}?${new URLSearchParams(JSON.parse(opts.body)).toString()}`
     expect(url).toContain('/api/key/me/preview/logo')
     expect(url).toContain('label_style=i')
   })
@@ -220,7 +226,9 @@ describe('selfApi', () => {
 
     await selfApi.preview('poster', { ratingsLimit: 3, ratingsOrder: 'imdb,rt', badgeStyle: 'h', labelStyle: 'i', badgeDirection: 'v' })
 
-    const [url] = fetchMock.mock.calls[0]!
+    const [path, opts] = fetchMock.mock.calls[0]!
+    expect(opts.method).toBe('POST')
+    const url = `${path}?${new URLSearchParams(JSON.parse(opts.body)).toString()}`
     expect(url).toContain('badge_direction=v')
   })
 
@@ -230,7 +238,9 @@ describe('selfApi', () => {
 
     await selfApi.preview('episode', { ratingsLimit: 3, ratingsOrder: 'imdb,rt', blur: true })
 
-    const [url] = fetchMock.mock.calls[0]!
+    const [path, opts] = fetchMock.mock.calls[0]!
+    expect(opts.method).toBe('POST')
+    const url = `${path}?${new URLSearchParams(JSON.parse(opts.body)).toString()}`
     expect(url).toContain('blur=true')
   })
 
@@ -240,7 +250,9 @@ describe('selfApi', () => {
 
     await selfApi.preview('episode', { ratingsLimit: 3, ratingsOrder: 'imdb,rt', blur: false })
 
-    const [url] = fetchMock.mock.calls[0]!
+    const [path, opts] = fetchMock.mock.calls[0]!
+    expect(opts.method).toBe('POST')
+    const url = `${path}?${new URLSearchParams(JSON.parse(opts.body)).toString()}`
     expect(url).not.toContain('blur')
   })
 
@@ -250,7 +262,9 @@ describe('selfApi', () => {
 
     await selfApi.preview('backdrop', { ratingsLimit: 3, ratingsOrder: 'imdb,rt', edgeInsetX: 8, edgeInsetY: 3 })
 
-    const [url] = fetchMock.mock.calls[0]!
+    const [path, opts] = fetchMock.mock.calls[0]!
+    expect(opts.method).toBe('POST')
+    const url = `${path}?${new URLSearchParams(JSON.parse(opts.body)).toString()}`
     expect(url).toContain('edge_inset_x=8')
     expect(url).toContain('edge_inset_y=3')
   })

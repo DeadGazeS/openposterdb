@@ -187,6 +187,15 @@ describe('api', () => {
     expect(options.body).toBeUndefined()
   })
 
+  it('adminApi.getUpdateCheck calls GET /api/admin/update-check', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(makeFetchResponse(200, { available: false }))
+    vi.stubGlobal('fetch', fetchMock)
+    await adminApi.getUpdateCheck()
+    const [url, opts] = fetchMock.mock.calls[0]!
+    expect(String(url)).toContain('/api/admin/update-check')
+    expect(opts.method ?? 'GET').toBe('GET')
+  })
+
   it('adminApi.fetchPoster calls POST with correct URL', async () => {
     const fetchMock = vi.fn().mockResolvedValue(makeFetchResponse(200))
     vi.stubGlobal('fetch', fetchMock)
@@ -263,13 +272,15 @@ describe('api', () => {
     expect(options.method).toBe('DELETE')
   })
 
-  it('adminApi.preview calls GET with the kind path and params', async () => {
+  it('adminApi.preview calls POST with the kind path and params', async () => {
     const fetchMock = vi.fn().mockResolvedValue(makeFetchResponse(200))
     vi.stubGlobal('fetch', fetchMock)
 
     await adminApi.preview('poster', { ratingsLimit: 3, ratingsOrder: 'imdb,rt,tmdb' })
 
-    const [url] = fetchMock.mock.calls[0]!!
+    const [path, opts] = fetchMock.mock.calls[0]!!
+    expect(opts.method).toBe('POST')
+    const url = `${path}?${new URLSearchParams(JSON.parse(opts.body)).toString()}`
     expect(url).toContain('/api/admin/preview/poster')
     expect(url).toContain('ratings_limit=3')
     expect(url).toContain('ratings_order=imdb%2Crt%2Ctmdb')
@@ -281,7 +292,9 @@ describe('api', () => {
 
     await adminApi.preview('poster', { ratingsLimit: 3, ratingsOrder: 'imdb,rt', layout: '{"bottom":{"per_row":2}}' })
 
-    const [url] = fetchMock.mock.calls[0]!!
+    const [path, opts] = fetchMock.mock.calls[0]!!
+    expect(opts.method).toBe('POST')
+    const url = `${path}?${new URLSearchParams(JSON.parse(opts.body)).toString()}`
     expect(url).toContain('layout=%7B%22bottom%22%3A%7B%22per_row%22%3A2%7D%7D')
   })
 
@@ -291,7 +304,9 @@ describe('api', () => {
 
     await adminApi.preview('logo', { ratingsLimit: 3, ratingsOrder: 'imdb,rt', badgeStyle: 'h', labelStyle: 'i' })
 
-    const [url] = fetchMock.mock.calls[0]!!
+    const [path, opts] = fetchMock.mock.calls[0]!!
+    expect(opts.method).toBe('POST')
+    const url = `${path}?${new URLSearchParams(JSON.parse(opts.body)).toString()}`
     expect(url).toContain('/api/admin/preview/logo')
     expect(url).toContain('label_style=i')
   })
@@ -302,7 +317,9 @@ describe('api', () => {
 
     await adminApi.preview('poster', { ratingsLimit: 3, ratingsOrder: 'imdb,rt', badgeStyle: 'h', labelStyle: 'i', badgeDirection: 'v' })
 
-    const [url] = fetchMock.mock.calls[0]!!
+    const [path, opts] = fetchMock.mock.calls[0]!!
+    expect(opts.method).toBe('POST')
+    const url = `${path}?${new URLSearchParams(JSON.parse(opts.body)).toString()}`
     expect(url).toContain('badge_direction=v')
   })
 
@@ -312,7 +329,9 @@ describe('api', () => {
 
     await adminApi.preview('episode', { ratingsLimit: 3, ratingsOrder: 'imdb,rt', blur: true })
 
-    const [url] = fetchMock.mock.calls[0]!!
+    const [path, opts] = fetchMock.mock.calls[0]!!
+    expect(opts.method).toBe('POST')
+    const url = `${path}?${new URLSearchParams(JSON.parse(opts.body)).toString()}`
     expect(url).toContain('blur=true')
   })
 
@@ -322,7 +341,9 @@ describe('api', () => {
 
     await adminApi.preview('episode', { ratingsLimit: 3, ratingsOrder: 'imdb,rt', blur: false })
 
-    const [url] = fetchMock.mock.calls[0]!!
+    const [path, opts] = fetchMock.mock.calls[0]!!
+    expect(opts.method).toBe('POST')
+    const url = `${path}?${new URLSearchParams(JSON.parse(opts.body)).toString()}`
     expect(url).not.toContain('blur')
   })
 
@@ -332,7 +353,9 @@ describe('api', () => {
 
     await adminApi.preview('backdrop', { ratingsLimit: 3, ratingsOrder: 'imdb,rt', edgeInsetX: 8, edgeInsetY: 3 })
 
-    const [url] = fetchMock.mock.calls[0]!!
+    const [path, opts] = fetchMock.mock.calls[0]!!
+    expect(opts.method).toBe('POST')
+    const url = `${path}?${new URLSearchParams(JSON.parse(opts.body)).toString()}`
     expect(url).toContain('edge_inset_x=8')
     expect(url).toContain('edge_inset_y=3')
   })
