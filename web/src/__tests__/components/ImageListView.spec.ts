@@ -838,6 +838,43 @@ describe('ImageListView', () => {
     expect(collapseBtn).toBeDefined()
   })
 
+  it('an expanded group shares a darker background instead of a black line', async () => {
+    const mocks = makeMocks()
+    mocks.listFn.mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve({
+        items: [
+          { cache_key: 'imdb/tt0111161', release_date: '1994-09-23', created_at: 1710000000, updated_at: 1710100000, last_accessed: 1710200000 },
+          { cache_key: 'tmdb/550',        release_date: '1994-09-23', created_at: 1710000000, updated_at: 1710100999, last_accessed: 1710200000 },
+          { cache_key: 'imdb/tt0068646', release_date: '1972-03-14', created_at: 1710000000, updated_at: 1710100000, last_accessed: 1710200000 },
+        ],
+        total: 3, page: 1, page_size: 50,
+      }),
+    })
+    const wrapper = mountView(mocks)
+    await flushPromises()
+
+    const grouped = () => wrapper.findAll('[data-testid="group-row"]')
+    expect(grouped().filter((r) => r.attributes('data-expanded') === 'true')).toHaveLength(0)
+
+    await wrapper.findAll('button').find((b) => b.attributes('aria-label') === 'Expand variants')!.trigger('click')
+    await flushPromises()
+
+    // The group's main row and its variant share the tint; the other title doesn't.
+    const expanded = grouped().filter((r) => r.attributes('data-expanded') === 'true')
+    expect(expanded).toHaveLength(2)
+    for (const row of expanded) expect(row.classes()).toContain('bg-muted-foreground/20')
+    // A gap in the page colour above and below the group keeps two expanded
+    // neighbours apart.
+    expect(expanded[0]!.classes()).toContain('border-t-8')
+    expect(expanded[1]!.classes()).toContain('border-b-8')
+    const other = grouped().filter((r) => r.attributes('data-expanded') !== 'true')
+    expect(other).toHaveLength(1)
+    expect(other[0]!.classes()).not.toContain('bg-muted-foreground/20')
+    expect(other[0]!.classes()).not.toContain('border-t-8')
+    expect(wrapper.html()).not.toContain('border-foreground')
+  })
+
   // --- 2026-08-11 followup bug fixes (post-review) -------------------------
 
   it('renders "—" instead of "20676d ago" when last_accessed is 0 (never served)', async () => {
@@ -937,42 +974,6 @@ describe('ImageListView', () => {
 
     // No <svg> eye icon anywhere in the table — variant rows have empty first cells.
     expect(wrapper.findAll('svg.lucide-eye').length).toBe(0)
-  })
-
-  it('last variant row in an expanded group gets a thick black bottom border', async () => {
-    const mocks = makeMocks()
-    mocks.listFn.mockResolvedValue({
-      ok: true,
-      json: () => Promise.resolve({
-        items: [
-          { cache_key: 'imdb/tt0111161', release_date: '1994-09-23', created_at: 1710000000, updated_at: 1710100000, last_accessed: 0 },
-          { cache_key: 'tmdb/550',        release_date: '1994-09-23', created_at: 1710000000, updated_at: 1710100000, last_accessed: 0 },
-          { cache_key: 'tvdb/12345',      release_date: '1994-09-23', created_at: 1710000000, updated_at: 1710100000, last_accessed: 0 },
-        ],
-        total: 3, page: 1, page_size: 50,
-      }),
-    })
-
-    const wrapper = mountView(mocks)
-    await flushPromises()
-
-    const expandBtn = wrapper.findAll('button').find((b) => b.attributes('aria-label') === 'Expand variants')!
-    await expandBtn.trigger('click')
-    await flushPromises()
-
-    // Row layout: [0] preferred, [1] first variant, [2] last variant.
-    const rows = wrapper.findAll('tbody tr')
-    const lastVariantRow = rows[2]!
-    const firstVariantRow = rows[1]!
-
-    // The last variant row gets a thick black bottom border to visually
-    // separate the expanded group from the next one.
-    expect(lastVariantRow.classes()).toContain('border-b-2')
-    expect(lastVariantRow.classes()).toContain('border-foreground')
-
-    // The first variant row (and the preferred row) keep the normal thin border.
-    expect(firstVariantRow.classes()).not.toContain('border-b-2')
-    expect(rows[0]!.classes()).not.toContain('border-b-2')
   })
 
   it('a solo row (no variants) renders no expand button and no chevron in the first cell', async () => {

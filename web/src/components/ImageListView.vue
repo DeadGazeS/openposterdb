@@ -448,6 +448,13 @@ const groups = computed<Group[]>(() => {
 
 // Track which groups are expanded. Default collapsed.
 const expandedGroups = ref<Set<string>>(new Set())
+// Background of an expanded group's rows (hover a step darker). The group's
+// first and last rows get a thick border in the page colour: a gap that keeps
+// two expanded groups next to each other apart.
+const groupTint = 'bg-muted-foreground/20 hover:bg-muted-foreground/30'
+const groupTop = 'border-t-8 border-t-background'
+const groupBottom = 'border-b-8 border-b-background'
+
 function toggleGroup(key: string) {
   const next = new Set(expandedGroups.value)
   if (next.has(key)) next.delete(key)
@@ -847,7 +854,14 @@ const skeletonClass = computed(() => {
             <TableCell colspan="11" class="text-center text-muted-foreground">No {{ kindLabelPlural }} cached yet.</TableCell>
           </TableRow>
           <template v-for="group in groups" :key="group.key">
-            <TableRow class="cursor-pointer" @click="openPreview(group.preferred.cache_key)">
+            <!-- An expanded group (the title's main row and its other ids) shares a
+                 darker background, so the rows that belong together stand out. -->
+            <TableRow
+              data-testid="group-row"
+              :data-expanded="expandedGroups.has(group.key) ? 'true' : undefined"
+              :class="['cursor-pointer', expandedGroups.has(group.key) ? [groupTint, groupTop] : '']"
+              @click="openPreview(group.preferred.cache_key)"
+            >
               <TableCell>
                 <button
                   v-if="group.others.length"
@@ -903,10 +917,9 @@ const skeletonClass = computed(() => {
               v-for="(item, idx) in group.others"
               v-show="expandedGroups.has(group.key)"
               :key="item.cache_key"
-              :class="[
-                'cursor-pointer',
-                idx === group.others.length - 1 ? 'border-b-2 border-foreground' : '',
-              ]"
+              data-testid="group-row"
+              :data-expanded="expandedGroups.has(group.key) ? 'true' : undefined"
+              :class="['cursor-pointer', groupTint, idx === group.others.length - 1 ? groupBottom : '']"
               @click="openPreview(item.cache_key)"
             >
               <TableCell></TableCell>
