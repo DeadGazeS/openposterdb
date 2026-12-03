@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { Eye, EyeOff, Info } from 'lucide-vue-next'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { ARTWORK_SOURCES, parseArtworkOrder } from '@/lib/constants'
@@ -8,8 +8,9 @@ import { ARTWORK_SOURCES, parseArtworkOrder } from '@/lib/constants'
  * The artwork source list: reorder with the arrows, switch a source off with
  * the eye. The model is the `artwork_order` value ("t,f,v"): enabled sources in
  * order, disabled ones left out. A source that is off keeps its row, so it can
- * be switched on again. At least one usable source of TMDB, Fanart.tv and
- * TheTVDB stays on: Kitsu and MAL only have anime art.
+ * be switched on again. Any combination can be saved (Kitsu and MAL alone
+ * too: titles they have nothing for get an error image), but the last source
+ * that is on stays on: an empty list would mean the default order.
  *
  * A source without a configured account (Fanart.tv, TheTVDB) is locked: it
  * can't be switched or moved and the walk skips it. It keeps its place in the
@@ -51,15 +52,11 @@ function emitRows(next: string[], on: Set<string>) {
   model.value = next.filter(k => on.has(k)).join(',')
 }
 
-// Usable general sources (TMDB, Fanart.tv, TheTVDB) that are on: one of them
-// must stay, or titles that aren't anime would get no artwork.
-const generalOn = computed(() => [...enabled.value].filter(k => !isAnime(k) && !noAccount(k)))
-
 function toggle(key: string) {
   if (noAccount(key)) return
   const on = new Set(enabled.value)
   if (on.has(key)) {
-    if (isLastGeneral(key)) return // one of TMDB / Fanart.tv / TheTVDB stays on
+    if (isLastOn(key)) return // an empty list would mean the default order
     on.delete(key)
   } else {
     on.add(key)
@@ -67,20 +64,36 @@ function toggle(key: string) {
   emitRows(rows.value, on)
 }
 
-function isAnime(key: string): boolean {
-  return key === 'k' || key === 'm'
+function isLastOn(key: string): boolean {
+  return enabled.value.size === 1 && enabled.value.has(key)
 }
 
-function isLastGeneral(key: string): boolean {
-  return generalOn.value.length === 1 && generalOn.value[0] === key
+// The row a move swaps with: the next one in that direction that isn't
+// locked, so locked rows stay where they are (-1: nothing to swap with).
+function swapTarget(index: number, dir: -1 | 1): number {
+  for (let j = index + dir; j >= 0 && j < rows.value.length; j += dir) {
+    if (!noAccount(rows.value[j]!)) return j
+  }
+  return -1
 }
 
-function move(from: number, to: number) {
-  if (to < 0 || to >= rows.value.length) return
-  if (noAccount(rows.value[from]!)) return
+const listEl = ref<HTMLElement | null>(null)
+
+function move(index: number, dir: -1 | 1) {
+  const key = rows.value[index]!
+  const to = swapTarget(index, dir)
+  if (to < 0 || noAccount(key)) return
   const next = [...rows.value]
-  next.splice(to, 0, ...next.splice(from, 1))
+  next[index] = next[to]!
+  next[to] = key
   emitRows(next, enabled.value)
+  // The moved row is re-inserted in the DOM, which drops focus: put it back
+  // on the same arrow, or on the other one once this end is reached.
+  void nextTick(() => {
+    const btn = (d: string) => listEl.value?.querySelector<HTMLButtonElement>(`[data-testid="artwork-${d}-${key}"]`)
+    const same = btn(dir < 0 ? 'up' : 'down')
+    ;(same && !same.disabled ? same : btn(dir < 0 ? 'down' : 'up'))?.focus()
+  })
 }
 
 function info(key: string) {
@@ -89,6 +102,13 @@ function info(key: string) {
 
 function noAccount(key: string) {
   return (key === 'f' && !props.fanartAvailable) || (key === 'v' && !props.tvdbAvailable)
+}
+
+// Why the eye is disabled; empty when it can be used.
+function lockReason(key: string): string {
+  if (noAccount(key)) return `${info(key).label} has no key: skipped`
+  if (isLastOn(key)) return 'At least one source has to stay on'
+  return ''
 }
 
 // The position among the sources the walk really asks (on and usable).
@@ -116,7 +136,7 @@ function position(key: string): number {
           </TooltipContent>
         </Tooltip>
       </div>
-      <div :class="compact ? 'space-y-0.5' : 'space-y-1'" class="max-w-sm">
+      <div ref="listEl" :class="compact ? 'space-y-0.5' : 'space-y-1'" class="max-w-sm">
         <div
           v-for="(key, index) in rows"
           :key="key"
@@ -130,39 +150,48 @@ function position(key: string): number {
             <span v-if="info(key).note" class="text-xs text-muted-foreground">{{ info(key).note }}</span>
             <span v-if="noAccount(key)" class="text-xs text-muted-foreground" :data-testid="`artwork-no-key-${key}`">no key: skipped</span>
           </span>
-          <button
-            type="button"
-            :data-testid="`artwork-eye-${key}`"
-            :title="noAccount(key) ? 'No key configured' : isLastGeneral(key) ? 'TMDB, Fanart.tv or TheTVDB must stay on' : enabled.has(key) ? 'Switch off' : 'Switch on'"
-            :aria-label="`Use ${info(key).label}`"
-            :aria-pressed="enabled.has(key)"
-            :disabled="noAccount(key) || isLastGeneral(key)"
-            class="inline-flex items-center justify-center rounded border text-muted-foreground hover:text-foreground hover:bg-muted disabled:opacity-30 disabled:pointer-events-none transition-colors"
-            :class="compact ? 'w-6 h-6 text-xs' : 'w-8 h-8'"
-            @click="toggle(key)"
+          <!-- A locked eye stays focusable (aria-disabled, not disabled), so
+               keyboard and screen reader users reach it and hear the reason. -->
+          <span
+            class="inline-flex"
+            :data-testid="`artwork-eye-wrap-${key}`"
+            :title="lockReason(key) || (enabled.has(key) ? 'Switch off' : 'Switch on')"
           >
-            <Eye v-if="enabled.has(key)" class="size-4" aria-hidden="true" />
-            <EyeOff v-else class="size-4" aria-hidden="true" />
-          </button>
+            <button
+              type="button"
+              :data-testid="`artwork-eye-${key}`"
+              :aria-label="`Use ${info(key).label}`"
+              :aria-pressed="enabled.has(key)"
+              :aria-disabled="lockReason(key) ? 'true' : undefined"
+              :aria-describedby="lockReason(key) ? `artwork-reason-${key}` : undefined"
+              class="inline-flex items-center justify-center rounded border text-muted-foreground hover:text-foreground hover:bg-muted aria-disabled:opacity-30 aria-disabled:cursor-not-allowed aria-disabled:hover:bg-transparent aria-disabled:hover:text-muted-foreground transition-colors"
+              :class="compact ? 'w-6 h-6 text-xs' : 'w-8 h-8'"
+              @click="toggle(key)"
+            >
+              <Eye v-if="enabled.has(key)" class="size-4" aria-hidden="true" />
+              <EyeOff v-else class="size-4" aria-hidden="true" />
+            </button>
+            <span v-if="lockReason(key)" :id="`artwork-reason-${key}`" class="sr-only" :data-testid="`artwork-reason-${key}`">{{ lockReason(key) }}</span>
+          </span>
           <button
             type="button"
             :data-testid="`artwork-up-${key}`"
             class="inline-flex items-center justify-center rounded border text-muted-foreground hover:text-foreground hover:bg-muted disabled:opacity-30 disabled:pointer-events-none"
             :class="compact ? 'w-6 h-6 text-xs' : 'w-8 h-8'"
-            :disabled="index === 0 || noAccount(key)"
+            :disabled="swapTarget(index, -1) < 0 || noAccount(key)"
             title="Move up"
             :aria-label="`Move ${info(key).label} up`"
-            @click="move(index, index - 1)"
+            @click="move(index, -1)"
           ><span aria-hidden="true">&uarr;</span></button>
           <button
             type="button"
             :data-testid="`artwork-down-${key}`"
             class="inline-flex items-center justify-center rounded border text-muted-foreground hover:text-foreground hover:bg-muted disabled:opacity-30 disabled:pointer-events-none"
             :class="compact ? 'w-6 h-6 text-xs' : 'w-8 h-8'"
-            :disabled="index === rows.length - 1 || noAccount(key)"
+            :disabled="swapTarget(index, 1) < 0 || noAccount(key)"
             title="Move down"
             :aria-label="`Move ${info(key).label} down`"
-            @click="move(index, index + 1)"
+            @click="move(index, 1)"
           ><span aria-hidden="true">&darr;</span></button>
         </div>
       </div>

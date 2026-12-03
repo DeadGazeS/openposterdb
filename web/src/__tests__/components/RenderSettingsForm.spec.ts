@@ -397,13 +397,16 @@ describe('RenderSettingsForm', () => {
 
   it('keeps at least one source on', () => {
     const wrapper = mountForm({ artwork_order: 't' })
-    expect((wrapper.find('[data-testid="artwork-eye-t"]').element as HTMLButtonElement).disabled).toBe(true)
+    expect(wrapper.find('[data-testid="artwork-eye-t"]').attributes('aria-disabled')).toBe('true')
   })
 
   it('locks a source without a key: no switching, no moving, no position, stored order kept', async () => {
     const { wrapper, saveSettings, save } = mountAndSave({ fanart_available: false, tvdb_available: true })
     const btn = (id: string) => wrapper.find(`[data-testid="${id}"]`).element as HTMLButtonElement
-    expect(btn('artwork-eye-f').disabled).toBe(true)
+    expect(wrapper.find('[data-testid="artwork-eye-f"]').attributes('aria-disabled')).toBe('true')
+    // Focusable but inert: a click changes nothing.
+    await wrapper.find('[data-testid="artwork-eye-f"]').trigger('click')
+    expect(wrapper.find('[data-testid="artwork-eye-f"]').attributes('aria-pressed')).toBe('true')
     expect(btn('artwork-up-f').disabled).toBe(true)
     expect(btn('artwork-down-f').disabled).toBe(true)
     // Skipped by the walk: TheTVDB is the 2nd source asked, Fanart.tv has no number.
@@ -416,22 +419,28 @@ describe('RenderSettingsForm', () => {
     expect(saveSettings).toHaveBeenCalledWith(expect.objectContaining({ artwork_order: 't,f,v' }))
   })
 
-  it('keeps one of TMDB / Fanart.tv / TheTVDB on: Kitsu and MAL alone are not enough', async () => {
+  it('allows Kitsu and MAL alone: any combination can be saved', async () => {
     const { wrapper, saveSettings, save } = mountAndSave({ artwork_order: 'k,m,t' })
     const btn = (id: string) => wrapper.find(`[data-testid="${id}"]`).element as HTMLButtonElement
-    expect(btn('artwork-eye-t').disabled).toBe(true)
-    // Kitsu and MAL can still be switched off.
-    expect(btn('artwork-eye-k').disabled).toBe(false)
-    await wrapper.find('[data-testid="artwork-eye-k"]').trigger('click')
+    expect(wrapper.find('[data-testid="artwork-eye-t"]').attributes('aria-disabled')).toBeUndefined()
+    await wrapper.find('[data-testid="artwork-eye-t"]').trigger('click')
     await flushPromises()
     await save()
-    expect(saveSettings).toHaveBeenCalledWith(expect.objectContaining({ artwork_order: 'm,t' }))
+    expect(saveSettings).toHaveBeenCalledWith(expect.objectContaining({ artwork_order: 'k,m' }))
   })
 
-  it('counts only usable sources for "at least one stays on"', () => {
-    // Fanart.tv is on but has no key: TMDB is the last source that can find art.
+  it('keeps the last source on: an empty list would mean the default order', async () => {
+    const wrapper = mountForm({ artwork_order: 'k' })
+    const eye = wrapper.find('[data-testid="artwork-eye-k"]')
+    expect(eye.attributes('aria-disabled')).toBe('true')
+    await eye.trigger('click')
+    expect(eye.attributes('aria-pressed')).toBe('true')
+    expect(wrapper.find('[data-testid="artwork-eye-wrap-k"]').attributes('title')).toBe('At least one source has to stay on')
+  })
+
+  it('lets TMDB go off even when the only other source on has no key', () => {
     const wrapper = mountForm({ artwork_order: 't,f', fanart_available: false })
-    expect((wrapper.find('[data-testid="artwork-eye-t"]').element as HTMLButtonElement).disabled).toBe(true)
+    expect(wrapper.find('[data-testid="artwork-eye-t"]').attributes('aria-disabled')).toBeUndefined()
   })
 
   it('offers an accessible info button for the artwork source explanation', () => {
@@ -519,6 +528,9 @@ describe('RenderSettingsForm', () => {
     expect(down.find('[data-testid="text-check-down"]').text()).toContain('not reachable')
     const slow = mountForm({ text_check: { enabled: true, reachable: true, animetext: false, slow: true } })
     expect(slow.find('[data-testid="text-check-slow"]').text()).toContain('ran out of time')
+    expect(up.find('[data-testid="text-check-outdated"]').exists()).toBe(false)
+    const outdated = mountForm({ text_check: { enabled: true, reachable: true, animetext: false, outdated: true } })
+    expect(outdated.find('[data-testid="text-check-outdated"]').text()).toContain('make up-ocr')
     expect(mountForm().find('[data-testid="textless-info"]').exists()).toBe(true)
   })
 

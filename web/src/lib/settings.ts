@@ -107,9 +107,8 @@ export interface RenderSettings {
   title_logo_size?: number
   /** Also put the title logo on Kitsu/MAL posters the text check found clean. */
   title_logo_kitsu_mal?: boolean
-  /** The optional text check service (admin settings only). */
   /** The optional OCR text check service (server: services.TextCheckStatus). */
-  text_check?: { enabled: boolean; reachable: boolean; animetext: boolean; slow?: boolean }
+  text_check?: { enabled: boolean; reachable: boolean; animetext: boolean; slow?: boolean; outdated?: boolean }
   /** Whether a TheTVDB account is configured (Fanart.tv: fanart_available). */
   tvdb_available?: boolean
   colors?: Record<string, SourceColors>

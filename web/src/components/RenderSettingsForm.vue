@@ -899,6 +899,9 @@ function toggleExclude(key: string, checked: boolean) {
         <p v-else class="text-muted-foreground" data-testid="text-check-up">
           Text check service: running, AnimeText {{ currentSettings.text_check.animetext ? 'on' : 'off' }}.
         </p>
+        <p v-if="currentSettings.text_check.enabled && currentSettings.text_check.reachable && currentSettings.text_check.outdated" class="text-amber-600 dark:text-amber-500" data-testid="text-check-outdated">
+          The text check service runs a different check version than this app, so some of its results are not used. Rebuild it (<code>make up-ocr</code>).
+        </p>
         <p v-if="currentSettings.text_check.enabled && currentSettings.text_check.slow" class="text-amber-600 dark:text-amber-500" data-testid="text-check-slow">
           The text check ran out of time in the last hour (OCR_MAX_SECONDS); those Kitsu/MAL posters stay unchecked. Give the OCR container more CPU.
         </p>

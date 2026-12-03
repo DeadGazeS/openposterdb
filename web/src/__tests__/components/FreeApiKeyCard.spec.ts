@@ -343,7 +343,7 @@ describe('FreeApiKeyCard', () => {
     const wrapper = mountCard(true, makeDefaults({ fanart_available: false, tvdb_available: true }))
     await wrapper.find('[data-testid="free-custom-artwork-order"]').trigger('click')
     await flushPromises()
-    expect((wrapper.find('[data-testid="artwork-eye-f"]').element as HTMLButtonElement).disabled).toBe(true)
+    expect(wrapper.find('[data-testid="artwork-eye-f"]').attributes('aria-disabled')).toBe('true')
     expect(wrapper.find('[data-testid="artwork-no-key-f"]').exists()).toBe(true)
   })
 

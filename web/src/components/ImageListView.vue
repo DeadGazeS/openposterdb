@@ -226,18 +226,24 @@ async function fetchImage() {
     }
     let res: Response | null = null
     let matched = types[0]!
+    const tried: string[] = []
     for (const t of types) {
       res = await props.fetchFn(t, idValue)
       matched = t
+      tried.push(t)
       if (res.ok || res.status !== 404) break
     }
     if (!res || !res.ok) {
       const text = res ? await res.text() : ''
       let message = text || `Error ${res?.status}`
       try { message = JSON.parse(text).error || message } catch { /* plain text body */ }
-      fetchError.value = auto && types.length > 1
-        ? `Not found as ${types.map(idTypeLabel).join(', ')}: ${message}`
-        : message
+      // Only a run of 404s is "not found"; another failure stopped the walk
+      // at that type, and the types after it were not tried.
+      fetchError.value = !auto || types.length < 2
+        ? message
+        : res?.status === 404
+          ? `Not found as ${tried.map(idTypeLabel).join(', ')}: ${message}`
+          : `${idTypeLabel(matched)} failed: ${message}${tried.length < types.length ? ` (${types.slice(tried.length).map(idTypeLabel).join(', ')} not tried)` : ''}`
       return
     }
     fetchMatchNote.value = auto ? `Found as ${idTypeLabel(matched)}` : ''
@@ -496,7 +502,7 @@ function shortIdFromCacheKey(cacheKey: string): string {
 interface CacheKeyBreakdown {
   idType: string
   idValue: string
-  variant: { raw: string; kind: string; source: string; lang: string }
+  variant: { raw: string; kind: string; source: string; lang: string; textless: boolean }
   ratings: { raw: string; providers: Array<{ char: string; name: string }> }
   settings: Array<{ key: string; value: string; label: string; explanation: string }>
   raw: string
@@ -549,29 +555,29 @@ const SETTINGS_LABELS: Record<string, { label: string; explanation: string }> = 
   blur: { label: 'Blur background', explanation: 'episode backdrop blur flag' },
   eh:   { label: 'Edge inset X',    explanation: 'backdrop horizontal edge inset (px)' },
   ev:   { label: 'Edge inset Y',    explanation: 'backdrop vertical edge inset (px)' },
-  nk:   { label: 'Kitsu artwork off', explanation: '"Use Kitsu artwork for kitsu: IDs" unticked' },
-  nm:   { label: 'MAL artwork off',   explanation: '"Use MAL artwork for mal: IDs" unticked' },
-  ak:   { label: 'Prefer Kitsu',      explanation: 'anime artwork: Kitsu for both kitsu: and mal: IDs' },
-  am:   { label: 'Prefer MAL',        explanation: 'anime artwork: MAL for both kitsu: and mal: IDs' },
+  ao:   { label: 'Artwork sources', explanation: 'artwork source order: k Kitsu, m MAL, t TMDB, f Fanart.tv, v TheTVDB (sources left out are off)' },
+  olf:  { label: 'Original language first', explanation: 'posters and logos: the title\'s original language before English' },
+  tl:   { label: 'Title logo',      explanation: 'logo on textless posters: position (a auto, t top, c center, b bottom), width in % of the poster, k = also on Kitsu/MAL posters' },
 }
 
 // Setting keys ordered longest-first so the prefix match is unambiguous
 // (e.g. `ly` beats `l`, `bw` beats `b`, `stb` falls through to `s`).
 const SETTING_KEYS_LONGEST_FIRST: readonly string[] = [
   'col', 'ly', 'ls', 'bw', 'bh', 'bz', 'ba',
-  'blur', 'ts', 'sh', 'zm', 'eh', 'ev', 'nk', 'nm', 'ak', 'am',
+  'blur', 'olf', 'ts', 'sh', 'zm', 'eh', 'ev', 'ao', 'tl',
   's', 'l', 'd',
 ]
 
-function parseVariant(token: string): { kind: string; source: string; lang: string } {
+function parseVariant(token: string): { kind: string; source: string; lang: string; textless: boolean } {
   // token format examples (cacheVariant + TmdbPosterVariant):
   //   ''         → poster TMDB en default (TmdbPosterVariant returns '')
   //   '_f_en'    → poster fanart + lang
-  //   '_f_tl'    → poster fanart + textless
+  //   '_f_tl_de' → poster fanart + textless, language kept
   //   '_l_f_en'  → logo fanart + lang
   //   '_b_f'     → backdrop fanart (no lang)
-  //   '_t_tl'    → poster TMDB + textless
-  if (!token) return { kind: 'poster', source: 'tmdb', lang: 'en' }
+  //   '_t_tl'    → poster TMDB + textless (English)
+  //   '_t_de_tl' → poster TMDB + language + textless
+  if (!token) return { kind: 'poster', source: 'tmdb', lang: 'en', textless: false }
   const rest = token.startsWith('_') ? token.slice(1) : token
   const parts = rest.split('_')
   const first = parts[0] ?? ''
@@ -583,15 +589,21 @@ function parseVariant(token: string): { kind: string; source: string; lang: stri
       kind: VARIANT_KIND_LABELS[first] ?? first,
       source: VARIANT_SOURCE_LABELS[source] ?? source,
       lang,
+      textless: false,
     }
   }
   // Poster (or other): _<source>[_lang] — first char is the source.
+  // `tl` marks textless, before (`_f_tl_de`) or after (`_t_de_tl`) the
+  // language; TMDB leaves English out (`_t_tl`).
   const source = first
-  const lang = parts[1] ?? ''
+  const rest2 = parts.slice(1)
+  const textless = rest2.includes('tl')
+  const lang = rest2.find((p) => p !== 'tl') ?? (source === 't' ? 'en' : '')
   return {
     kind: 'poster',
     source: VARIANT_SOURCE_LABELS[source] ?? source,
     lang,
+    textless,
   }
 }
 
@@ -686,13 +698,13 @@ function itemFor(cacheKey: string): ImageMeta | undefined {
   if (fetched) return fetched
   // A fetch previews under "imdb/tt1" while the list holds the full cache key
   // ("imdb/tt1_t_en@…"): match the key itself or a variant of it, the most
-  // recently updated first.
+  // recently served first (a cache hit doesn't change updated_at).
   const items = data.value?.items ?? []
   const exact = items.find(i => i.cache_key === cacheKey)
   if (exact) return exact
   return items
     .filter(i => i.cache_key.startsWith(cacheKey) && '_@'.includes(i.cache_key.charAt(cacheKey.length)))
-    .sort((a, b) => b.updated_at - a.updated_at)[0]
+    .sort((a, b) => b.last_accessed - a.last_accessed || b.updated_at - a.updated_at)[0]
 }
 function artworkSourceOf(cacheKey: string): string {
   return artworkSourceLabel(itemFor(cacheKey)?.artwork_source)
@@ -1069,6 +1081,9 @@ const skeletonClass = computed(() => {
             <dt class="text-muted-foreground">Last requested by</dt><dd data-testid="breakdown-last-key">{{ moreInfoLastKey }}</dd>
             <dt class="text-muted-foreground">Preferred source</dt><dd>{{ breakdown.variant.source }}</dd>
             <dt class="text-muted-foreground">Language</dt><dd>{{ breakdown.variant.lang || '—' }}</dd>
+            <template v-if="breakdown.variant.textless">
+              <dt class="text-muted-foreground">Textless</dt><dd>yes</dd>
+            </template>
           </dl>
           <div>
             <p class="text-muted-foreground mb-1">Ratings included</p>

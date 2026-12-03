@@ -38,6 +38,12 @@ function makeMocks() {
   }
 }
 
+// The <dd> next to the breakdown's <dt>{label}</dt>.
+function breakdownValue(wrapper: ReturnType<typeof mount>, label: string): string | undefined {
+  const dt = wrapper.findAll('dt').find((d) => d.text() === label)
+  return dt?.element.nextElementSibling?.textContent?.trim()
+}
+
 function mountView(mocks: ReturnType<typeof makeMocks>, kind: 'poster' | 'logo' | 'backdrop' = 'poster') {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -384,7 +390,8 @@ describe('ImageListView', () => {
       mocks.fetchFn.mockResolvedValue({ ok: false, status: 502, text: () => Promise.resolve('{"error":"TVDB unreachable"}') })
       const wrapper = await openFetch(mocks, '81189')
       expect(mocks.fetchFn).toHaveBeenCalledTimes(1)
-      expect(wrapper.text()).toContain('TVDB unreachable')
+      expect(wrapper.text()).toContain('TVDB failed: TVDB unreachable (Kitsu, MAL not tried)')
+      expect(wrapper.text()).not.toContain('Not found as')
     })
 
     it('names every type it tried when none has the id', async () => {
@@ -1172,6 +1179,59 @@ describe('ImageListView', () => {
     // Setting values for the longer entries:
     expect(text).toContain('45615199')
     expect(text).toContain('c9853ee4')
+  })
+
+  it('the breakdown labels the artwork order, original language first and title logo tokens, and reads a textless variant with a language', async () => {
+    const mocks = makeMocks()
+    const cacheKey = 'imdb/tt9813792_f_tl_de@im.slr.lo.ly45615199.shr.ba80.aokmtfv.olf.tlb55k.zm'
+    mocks.listFn.mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve({
+        items: [
+          { cache_key: cacheKey, release_date: '2026-01-01', created_at: 1710000000, updated_at: 1710100000, last_accessed: 0 },
+        ],
+        total: 1, page: 1, page_size: 50,
+      }),
+    })
+
+    const wrapper = mountView(mocks)
+    await flushPromises()
+    await wrapper.findAll('button[aria-label="Show cache_key breakdown"]')[0]!.trigger('click')
+    await flushPromises()
+
+    const text = wrapper.text()
+    expect(text).toContain('Artwork sources')
+    expect(text).toContain('kmtfv')
+    expect(text).toContain('Original language first')
+    expect(text).toContain('Title logo')
+    expect(text).toContain('b55k')
+    // `_f_tl_de`: textless, language de (not language "tl").
+    expect(text).toContain('Textless')
+    expect(breakdownValue(wrapper, 'Language')).toBe('de')
+    // The retired Kitsu / MAL toggles have no label any more.
+    expect(text).not.toContain('Prefer Kitsu')
+  })
+
+  it.each([
+    ['imdb/tt1_t_de_tl@im', 'de', 'yes'],
+    ['imdb/tt1_t_tl@im', 'en', 'yes'],
+    ['imdb/tt1_t_fr@im', 'fr', undefined],
+    ['imdb/tt1@im', 'en', undefined],
+  ])('the breakdown reads the TMDB poster variant of %s', async (cacheKey, lang, textless) => {
+    const mocks = makeMocks()
+    mocks.listFn.mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve({
+        items: [{ cache_key: cacheKey, release_date: '2026-01-01', created_at: 1710000000, updated_at: 1710100000, last_accessed: 0 }],
+        total: 1, page: 1, page_size: 50,
+      }),
+    })
+    const wrapper = mountView(mocks)
+    await flushPromises()
+    await wrapper.findAll('button[aria-label="Show cache_key breakdown"]')[0]!.trigger('click')
+    await flushPromises()
+    expect(breakdownValue(wrapper, 'Language')).toBe(lang)
+    expect(breakdownValue(wrapper, 'Textless')).toBe(textless)
   })
 
   it('clicking the Info button does NOT trigger preview (click.stop)', async () => {
