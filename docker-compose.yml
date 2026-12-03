@@ -29,12 +29,13 @@ services:
       timeout: 3s
       retries: 20
 
-  # Optional text check service (see docs/api.md, "Text check"). Built from
-  # ./ocr; all reading models are in the image, so it runs offline (~1.4 GB uncompressed).
+  # Optional text check service (see docs/api.md, "Text check"). Pulled like the
+  # app image (nothing is built here); all reading models are in the image, so it
+  # runs offline (~1.4 GB uncompressed).
   openposterdb-ocr:
     profiles: ["ocr"]
-    build: ./ocr
-    image: openposterdb-ocr:local
+    # Same tags as the app image: pin one (e.g. :1.3.0) to match your app version.
+    image: ghcr.io/deadgazes/openposterdb-ocr:latest
     container_name: openposterdb-ocr
     restart: unless-stopped
     # Settings come from the env file, but only these (the app's secrets stay

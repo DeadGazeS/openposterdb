@@ -4,3 +4,9 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+
+  # Local development only (`make up-ocr`): build the text check image from
+  # ./ocr instead of pulling the published one.
+  openposterdb-ocr:
+    build: ./ocr
+    image: openposterdb-ocr:local

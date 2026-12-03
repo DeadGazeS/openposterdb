@@ -33,7 +33,7 @@ Pull artwork from TMDB (or optionally Fanart.tv and TheTVDB) and combine it with
 - **Episode blur** — optional blur for spoiler protection.
 - **Artwork source list** — order TMDB, Fanart.tv, TheTVDB, Kitsu and MAL with the arrows, switch sources off with the eye; the first source with an image wins. Sources without a key are off; every source can be switched off ([details](docs/api.md#artwork-sources)).
 - **Prefer textless posters and title logo** — every source is asked for a poster without text first; on a textless poster the title's logo can be drawn (auto-placed clear of the badges, 40–90 % wide), with a soft shadow only where it would blend into the poster. SVG logos from TMDB are supported ([details](docs/api.md#title-logo-on-textless-posters)).
-- **Optional text check** for Kitsu / MAL posters and TheTVDB's textless posters (`OCR_ENABLED=true`, compose profile `ocr`, `make up-ocr`): a small second container reads the poster, so *Prefer textless posters* and the title logo can tell which anime posters really have no text. Optional AnimeText detector for stylized titles (`OCR_ANIMETEXT_ENABLED=true` + `HF_TOKEN`). See [Text check](docs/api.md#text-check-kitsu--mal-posters). Credits: [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) PP-OCRv5 and [RapidOCR](https://github.com/RapidAI/RapidOCR) (Apache-2.0); optional [AnimeText](https://huggingface.co/deepghs/AnimeText_yolo) detector (GPL-3.0, non-commercial training data).
+- **Optional text check** for Kitsu / MAL posters and TheTVDB's textless posters (`OCR_ENABLED=true`, compose profile `ocr`; the image is pulled from ghcr.io, nothing is built; `make up-ocr` builds it locally for development): a small second container reads the poster, so *Prefer textless posters* and the title logo can tell which anime posters really have no text. Optional AnimeText detector for stylized titles (`OCR_ANIMETEXT_ENABLED=true` + `HF_TOKEN`). See [Text check](docs/api.md#text-check-kitsu--mal-posters). Credits: [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) PP-OCRv5 and [RapidOCR](https://github.com/RapidAI/RapidOCR) (Apache-2.0); optional [AnimeText](https://huggingface.co/deepghs/AnimeText_yolo) detector (GPL-3.0, non-commercial training data).
 - **Anime IDs** — `kitsu:` and `mal:` IDs, with ratings from the matching IMDb / TMDB title; with Kitsu / MAL in the source list, their posters and backdrops are used for anime ([details](docs/api.md#anime-ids-kitsu--mal)).
 
 ### Ratings
@@ -51,7 +51,7 @@ Pull artwork from TMDB (or optionally Fanart.tv and TheTVDB) and combine it with
 
 ### Operations
 - **Multi-layer caching** — in-memory (TTL/weight-bounded), filesystem, and SQLite with staleness-aware refresh. An optional disk cap (`CACHE_MAX_SIZE`) deletes the least recently served images.
-- **Offline ID mapping** — IMDb ↔ TMDB ↔ TVDB and anime (MAL / Kitsu / AniList) cross-references come from public mapping lists, refreshed daily and kept on disk, so most lookups need no API call.
+- **Offline ID mapping** — IMDb ↔ TMDB ↔ TVDB and anime (MAL / Kitsu / AniList) cross-references come from public mapping lists, refreshed daily and kept on disk, so most lookups need no API call. An IMDb ID TMDB doesn't know is looked up on TheTVDB (with a key) and in the anime list (Kitsu / MAL) before it fails.
 - **Health checks** — `/api/health` (process up) and `/api/ready` (database reachable) for Docker and orchestrators; a shutdown waits for running renders to finish.
 - **Full admin UI** — a Vue 3 dashboard covering stats, global and per-key image settings, API key management, and cache purging (all / per-kind / per-title).
 - **Secure auth** — Argon2 password hashing, JWT access tokens, rotating refresh tokens, and API-key auth.
@@ -68,6 +68,8 @@ docker compose up -d
 ```
 
 Then open **http://localhost:3000** and create your admin account.
+
+The optional text check container is pulled from `ghcr.io/deadgazes/openposterdb-ocr` like the app image (nothing is built on your machine): set `OCR_ENABLED=true` in `.env` and start it with `docker compose --profile ocr up -d`.
 
 > **Plain HTTP from another machine?** Login cookies are HTTPS-only by default. If you open the admin UI over
 > `http://` on anything other than `localhost` (e.g. `http://192.168.1.10:3000`), set `COOKIE_SECURE=false` in

@@ -37,10 +37,10 @@ If you access the UI over plain HTTP (no reverse proxy with TLS), add `COOKIE_SE
 
 ## Text check service (OCR)
 
-The optional OCR container for Kitsu / MAL posters lives in `ocr/` (Python, RapidOCR with PaddleOCR PP-OCRv5 mobile models; see [Text check](api.md#text-check-kitsu--mal-posters)). Its image bakes in every model and the fonts the reader needs, so it runs offline as a non-root user.
+The optional OCR container for Kitsu / MAL posters lives in `ocr/` (Python, RapidOCR with PaddleOCR PP-OCRv5 mobile models; see [Text check](api.md#text-check-kitsu--mal-posters)). Its image bakes in every model and the fonts the reader needs, so it runs offline as a non-root user. Users never build it: `docker-compose.yml` pulls `ghcr.io/deadgazes/openposterdb-ocr`, which the GitHub workflows build (branch builds in `docker-build.yml`, releases in `release.yml`); only `docker-compose.local.yml` (`make up-ocr`) builds from `ocr/`.
 
 ```bash
-make up-ocr                       # app + OCR container (set OCR_ENABLED=true in the env file)
+make up-ocr                       # app + OCR container, built locally (set OCR_ENABLED=true in the env file)
 docker build -t openposterdb-ocr:local ocr
 ```
 
