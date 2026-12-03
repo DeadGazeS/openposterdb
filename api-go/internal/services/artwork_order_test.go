@@ -177,3 +177,53 @@ func TestArtworkOrderCacheSuffix_OnlySourcesTheKindCanUse(t *testing.T) {
 		t.Errorf("logo with another general order: %q", got)
 	}
 }
+
+// "none" (every source switched off) is a value of its own: valid alone,
+// kept as it is, never the default order, and its own cache key.
+func TestArtworkOrderNone(t *testing.T) {
+	if err := ValidateArtworkOrder("none"); err != nil {
+		t.Errorf("none: %v", err)
+	}
+	for _, bad := range []string{"none,t", "t,none"} {
+		if err := ValidateArtworkOrder(bad); err == nil {
+			t.Errorf("%q: expected an error", bad)
+		}
+	}
+	if got := NormalizeArtworkOrder(" None "); got != ArtworkOrderNone {
+		t.Errorf("normalize: %q", got)
+	}
+	s := RenderSettings{ArtworkOrder: "none"}
+	if got := s.ArtworkSources(); len(got) != 0 {
+		t.Errorf("sources: %v, want none", got)
+	}
+	if s.ArtworkEnabled(ArtworkTMDB) {
+		t.Error("TMDB must be off")
+	}
+	for _, kind := range []string{"poster", "logo", "backdrop", "episode"} {
+		if got := ArtworkOrderCacheSuffix(&s, kind); got != ".aonone" {
+			t.Errorf("%s cache suffix %q", kind, got)
+		}
+	}
+	if got := (&APIKeySettings{ArtworkOrder: "none"}).EffectiveArtworkOrder(); got != "none" {
+		t.Errorf("per-key effective order %q", got)
+	}
+}
+
+// Saving drops sources the server has no key for; nothing left is "none".
+func TestWithoutUnavailableArtwork(t *testing.T) {
+	for _, tc := range []struct {
+		order        string
+		fanart, tvdb bool
+		want         string
+	}{
+		{"t,f,v", true, true, "t,f,v"},
+		{"t,f,v", false, true, "t,v"},
+		{"f,v,k", false, false, "k"},
+		{"f,v", false, false, "none"},
+		{"none", true, true, "none"},
+	} {
+		if got := WithoutUnavailableArtwork(tc.order, tc.fanart, tc.tvdb); got != tc.want {
+			t.Errorf("%q fanart=%v tvdb=%v: got %q, want %q", tc.order, tc.fanart, tc.tvdb, got, tc.want)
+		}
+	}
+}

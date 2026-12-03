@@ -2,6 +2,8 @@ package image
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"image"
 	"image/color"
@@ -9,6 +11,7 @@ import (
 	"image/png"
 	"math"
 	"strings"
+	"time"
 
 	"openposterdb/internal/services"
 
@@ -33,7 +36,7 @@ const maxTallAspect = 3
 // to at most svgLogoMaxSide pixels on the long side.
 func decodeImage(b []byte) (image.Image, error) {
 	if isSVG(b) {
-		return rasterizeSVG(b, svgLogoMaxSide)
+		return cachedSVGRaster(b)
 	}
 	cfg, _, err := image.DecodeConfig(bytes.NewReader(b))
 	if err != nil {
@@ -55,6 +58,25 @@ func decodeImage(b []byte) (image.Image, error) {
 // svgLogoMaxSide is the long side an SVG is rasterized to: well above the
 // largest logo a render draws, so the later downscale stays sharp.
 const svgLogoMaxSide = 2000
+
+// svgRasters keeps rasterized SVG logos by content hash: a refresh burst
+// renders the same logo on many posters, and drawing it at svgLogoMaxSide
+// each time is the slow part. Callers only read the image.
+var svgRasters = services.NewMemCache(64<<20, 64, 0, 30*time.Minute)
+
+func cachedSVGRaster(b []byte) (image.Image, error) {
+	sum := sha256.Sum256(b)
+	key := hex.EncodeToString(sum[:])
+	if v, ok := svgRasters.Get(key); ok {
+		return v.(*image.RGBA), nil
+	}
+	img, err := rasterizeSVG(b, svgLogoMaxSide)
+	if err != nil {
+		return nil, err
+	}
+	svgRasters.Set(key, img, int64(len(img.Pix)))
+	return img, nil
+}
 
 // isSVG reports whether b is an SVG document: "<svg" first, or within the
 // first 4 KB after an XML declaration, comment or doctype.

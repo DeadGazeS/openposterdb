@@ -14,6 +14,9 @@ type AppError struct {
 	Err     error
 	// RetryAfter, when > 0, is sent as the Retry-After header (seconds).
 	RetryAfter int
+	// Public: the message is written for the client and carries no internal
+	// detail, so a 5xx shows it too (NewNotConfigured).
+	Public bool
 }
 
 // NewBusy is a 503 for a request the server declined to start because it is
@@ -53,6 +56,12 @@ func NewImageError(err error) *AppError {
 	return &AppError{Status: http.StatusInternalServerError, Message: "image error", Err: err}
 }
 
+// NewNotConfigured is a 503 for a feature the server can't offer until the
+// admin configures it (e.g. no TMDB key).
+func NewNotConfigured(msg string) *AppError {
+	return &AppError{Status: http.StatusServiceUnavailable, Message: msg, Public: true}
+}
+
 func NewOther(msg string) *AppError {
 	return &AppError{Status: http.StatusInternalServerError, Message: msg}
 }
@@ -81,8 +90,8 @@ func NewUpstreamStatus(msg string, status int) *AppError {
 // their request. Centralised here so httpx.WriteAppError produces identical
 // sanitisation.
 func (e *AppError) ClientMessage() string {
-	if e.RetryAfter > 0 {
-		return e.Message // capacity errors (NewBusy) carry no internal detail
+	if e.RetryAfter > 0 || e.Public {
+		return e.Message // NewBusy, NewNotConfigured: no internal detail
 	}
 	if e.Status >= 500 {
 		return "Internal server error"

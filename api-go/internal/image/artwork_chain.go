@@ -1,12 +1,14 @@
 package image
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	apperr "openposterdb/internal/errors"
 	"openposterdb/internal/services"
@@ -51,6 +53,11 @@ func (p ServeParams) fetchBaseArtwork(resolved *services.ResolvedID, imageSize s
 // step is returned. (nil, false, nil) never happens: no artwork is a 404.
 func (p ServeParams) fetchBaseArtworkEx(resolved *services.ResolvedID, imageSize services.ImageSize) (artworkResult, error) {
 	if p.Kind == "episode" {
+		// Episode stills only come from TMDB, whatever the order; only
+		// "every source off" stops them.
+		if len(p.Settings.ArtworkSources()) == 0 {
+			return artworkResult{}, errNoArtworkSource()
+		}
 		b, err := fetchTmdbArtworkCtx(p.Context, p.TMDB, p.CacheDir, p.ExternalCacheOnly, p.ImageStaleSecs, resolved, p.Kind, p.Settings, imageSize)
 		if err != nil {
 			return artworkResult{}, err
@@ -64,6 +71,10 @@ func (p ServeParams) fetchBaseArtworkEx(resolved *services.ResolvedID, imageSize
 
 	target := p.artworkTarget(resolved)
 	sources := p.Settings.ArtworkSources()
+	if len(sources) == 0 {
+		// Every source switched off (artwork_order "none"): nothing is asked.
+		return artworkResult{}, errNoArtworkSource()
+	}
 	passes := []bool{false}
 	if p.Kind == "poster" && p.Settings.Textless {
 		passes = []bool{true, false} // textless first, then with text
@@ -228,7 +239,8 @@ func (p ServeParams) artworkFromSource(src string, resolved, target *services.Re
 		if target.TMDbID == 0 {
 			return nil, "", nil
 		}
-		return selectedTmdbArtworkCtx(p.Context, p.TMDB, p.CacheDir, p.ExternalCacheOnly, p.ImageStaleSecs, target, p.Kind, p.Settings, imageSize, textlessOnly), "", nil
+		b, err = selectedTmdbArtworkCtx(p.Context, p.TMDB, p.CacheDir, p.ExternalCacheOnly, p.ImageStaleSecs, target, p.Kind, p.Settings, imageSize, textlessOnly)
+		return b, "", err
 	case services.ArtworkFanart:
 		if p.Fanart == nil {
 			return nil, "", nil
@@ -240,6 +252,13 @@ func (p ServeParams) artworkFromSource(src string, resolved, target *services.Re
 		return b, "", err
 	}
 	return nil, "", nil
+}
+
+// errNoArtworkSource is the answer when every artwork source is off: a 422
+// (the request's settings can't give artwork), shown on the error image and
+// not remembered as "no artwork for this title".
+func errNoArtworkSource() error {
+	return &apperr.AppError{Status: http.StatusUnprocessableEntity, Message: "no artwork source is on"}
 }
 
 // noteUpstreamFailure keeps err as the walk's last failure when it is an
@@ -284,12 +303,19 @@ func (p ServeParams) tvdbArtwork(requested, resolved *services.ResolvedID, textl
 	if resolved.MediaType == services.MediaTypeMovie {
 		tvdbID = resolved.TVDBID
 		if tvdbID == nil && resolved.IMDbID != nil {
-			if id, err := p.TVDB.RemoteIDCtx(p.Context, *resolved.IMDbID, services.MediaTypeMovie); err == nil && id != 0 {
+			id, err := p.TVDB.RemoteIDCtx(p.Context, *resolved.IMDbID, services.MediaTypeMovie)
+			if err != nil {
+				return nil, err // an outage: the walk skips TheTVDB from here on
+			}
+			if id != 0 {
 				tvdbID = &id
 			}
 		}
 	} else {
-		tvdbID = services.SeriesTVDBIDCtx(p.Context, resolved, p.TVDB)
+		var err error
+		if tvdbID, err = services.SeriesTVDBIDCtx(p.Context, resolved, p.TVDB); err != nil {
+			return nil, err
+		}
 	}
 	if tvdbID == nil {
 		return nil, nil
@@ -334,10 +360,7 @@ func (p ServeParams) tvdbArtwork(requested, resolved *services.ResolvedID, textl
 		return nil, err
 	}
 	if checker != nil && !known {
-		if titles, complete := p.textCheckTitles(requested); complete {
-			checker.Enqueue(services.TextJob{URL: url, Bytes: b, Langs: p.textCheckLangs(requested), Titles: titles,
-				TitleKey: requested.TitleKey, Profile: profile, Source: services.ArtworkTVDB})
-		}
+		p.queueTextCheck(checker, requested, services.TextJob{URL: url, Bytes: b, TitleKey: requested.TitleKey, Profile: profile, Source: services.ArtworkTVDB})
 	}
 	slog.Debug("artwork from TVDB", "kind", p.Kind, "id", p.IDType+"/"+p.IDValue, "tvdb_id", *tvdbID)
 	return b, nil
@@ -400,11 +423,38 @@ func (p ServeParams) animeArtwork(src string, resolved *services.ResolvedID, tex
 		// The verdict is stored for good: without the title's names (AniList
 		// or Kitsu failing) a poster showing only its native title could pass
 		// as "clean", so the check waits for a render when they answer again.
-		if titles, complete := p.textCheckTitles(resolved); complete {
-			checker.Enqueue(services.TextJob{URL: url, Bytes: b, Langs: p.textCheckLangs(resolved), Titles: titles, TitleKey: resolved.TitleKey})
-		}
+		p.queueTextCheck(checker, resolved, services.TextJob{URL: url, Bytes: b, TitleKey: resolved.TitleKey})
 	}
 	return b, verdict, err
+}
+
+// textCheckTitlesTimeout caps the title lookups a render makes for the text
+// check (TMDB translations, AniList, Kitsu): they delay the response.
+const textCheckTitlesTimeout = 5 * time.Second
+
+// queueTextCheck collects the poster's titles and queues the check. Nothing is
+// looked up for a poster the checker wouldn't take; when a lookup fails the
+// poster waits for the retry (see TextChecker.Defer), so renders in between
+// don't wait on the same failure.
+func (p ServeParams) queueTextCheck(checker *services.TextChecker, resolved *services.ResolvedID, job services.TextJob) {
+	if !checker.WouldQueue(job.URL, job.Profile) {
+		return
+	}
+	ctx := p.Context
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(ctx, textCheckTitlesTimeout)
+	defer cancel()
+	q := p
+	q.Context = ctx
+	titles, complete := q.textCheckTitles(resolved)
+	if !complete {
+		checker.Defer(job.URL, job.Profile)
+		return
+	}
+	job.Titles, job.Langs = titles, p.textCheckLangs(resolved)
+	checker.Enqueue(job)
 }
 
 // textCheckProfile is the text check profile for a title's posters: "anime"

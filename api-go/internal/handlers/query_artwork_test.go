@@ -46,3 +46,25 @@ func TestParseImageQuery_ArtworkParams(t *testing.T) {
 		t.Error("artwork parameters must count as overrides")
 	}
 }
+
+// A query order is held to the sources the server has a key for: an order that
+// renders like the stored one keeps the stored one (and its cache key); one
+// naming only keyless sources is "none".
+func TestQueryArtworkOrder_WithoutUnavailable(t *testing.T) {
+	for _, c := range []struct {
+		stored, query string
+		fanart, tvdb  bool
+		want          string
+	}{
+		{"t,f,v", "t,f,v", false, true, "t,f,v"}, // same render as stored: stored key
+		{"t,f,v", "t,v", false, true, "t,f,v"},   // same render as stored
+		{"t,f,v", "f", false, true, "none"},      // only a keyless source
+		{"t,f,v", "v,f,t", false, true, "v,t"},   // a real change, keyless dropped
+		{"t,f,v", "f,t", true, true, "f,t"},      // keys present: untouched
+		{"t,f,v", "t,f,v", true, true, "t,f,v"},
+	} {
+		if got := queryArtworkOrder(c.stored, c.query, c.fanart, c.tvdb); got != c.want {
+			t.Errorf("stored %q query %q fanart=%v tvdb=%v: got %q, want %q", c.stored, c.query, c.fanart, c.tvdb, got, c.want)
+		}
+	}
+}

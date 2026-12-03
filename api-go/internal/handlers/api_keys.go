@@ -150,8 +150,9 @@ type perKeySettingsResponse struct {
 	FanartAvailable bool `json:"fanart_available"`
 	TVDBAvailable   bool `json:"tvdb_available"`
 	// TextCheck: the optional OCR service's status, shown next to "Prefer
-	// textless posters" (as in the global settings).
-	TextCheck services.TextCheckStatus `json:"text_check"`
+	// textless posters" (as in the global settings). Admins only: an API key's
+	// own settings leave it out.
+	TextCheck *services.TextCheckStatus `json:"text_check,omitempty"`
 }
 
 func HandleGetKeySettings(db *sql.DB, fanartAvailable, tvdbAvailable bool) http.HandlerFunc {
@@ -167,8 +168,9 @@ func HandleGetKeySettings(db *sql.DB, fanartAvailable, tvdbAvailable bool) http.
 		}
 
 		settings := services.GetEffectiveRenderSettingsCtx(r.Context(), db, id, nil)
+		status := services.ActiveTextChecker().Status(r.Context())
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(perKeySettingsResponse{settings, fanartAvailable, tvdbAvailable, services.ActiveTextChecker().Status(r.Context())})
+		json.NewEncoder(w).Encode(perKeySettingsResponse{settings, fanartAvailable, tvdbAvailable, &status})
 	}
 }
 
@@ -209,6 +211,11 @@ func validateKeySettingsEnums(body *keySettingsUpdate) error {
 		if err := services.ValidateSettingEnum(tag, v.Field(i).String()); err != nil {
 			return err
 		}
+	}
+	// An order sent empty is refused, as on the global save ("none" switches
+	// every source off); one left out keeps the stored order.
+	if body.present["artwork_order"] && strings.TrimSpace(body.Body.ArtworkOrder) == "" {
+		return services.ValidateArtworkOrder("")
 	}
 	return nil
 }
@@ -469,7 +476,9 @@ func validateAndNormalizeKeySettings(s *services.APIKeySettings) error {
 	return nil
 }
 
-func HandleUpdateKeySettings(db *sql.DB) http.HandlerFunc {
+// HandleUpdateKeySettings saves a key's settings (admin). A source the
+// server has no key for is dropped from the artwork order.
+func HandleUpdateKeySettings(db *sql.DB, fanartAvailable, tvdbAvailable bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPut {
 			httpx.WriteError(w, 405, "Method not allowed")
@@ -502,6 +511,7 @@ func HandleUpdateKeySettings(db *sql.DB) http.HandlerFunc {
 			httpx.WriteError(w, 400, err.Error())
 			return
 		}
+		merged.ArtworkOrder = services.WithoutUnavailableArtwork(merged.ArtworkOrder, fanartAvailable, tvdbAvailable)
 		if err := services.UpsertAPIKeySettingsCtx(r.Context(), db, &merged); err != nil {
 			// The DB error stays in the log.
 			slog.Error("HandleUpdateKeySettings: upsert failed", "api_key_id", id, "err", err)
@@ -589,11 +599,11 @@ func HandleSelfSettings(db *sql.DB, fanartAvailable, tvdbAvailable bool) http.Ha
 
 		settings := services.GetEffectiveRenderSettingsCtx(r.Context(), db, apiUser.KeyID, nil)
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(perKeySettingsResponse{settings, fanartAvailable, tvdbAvailable, services.ActiveTextChecker().Status(r.Context())})
+		json.NewEncoder(w).Encode(perKeySettingsResponse{settings, fanartAvailable, tvdbAvailable, nil})
 	}
 }
 
-func HandleUpdateSelfSettings(db *sql.DB) http.HandlerFunc {
+func HandleUpdateSelfSettings(db *sql.DB, fanartAvailable, tvdbAvailable bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPut {
 			httpx.WriteError(w, 405, "Method not allowed")
@@ -627,6 +637,7 @@ func HandleUpdateSelfSettings(db *sql.DB) http.HandlerFunc {
 			httpx.WriteError(w, 400, err.Error())
 			return
 		}
+		merged.ArtworkOrder = services.WithoutUnavailableArtwork(merged.ArtworkOrder, fanartAvailable, tvdbAvailable)
 		if err := services.UpsertAPIKeySettingsCtx(r.Context(), db, &merged); err != nil {
 			// The DB error stays in the log (this route is reachable with
 			// just an API key).

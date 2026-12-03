@@ -756,7 +756,7 @@ func ServeImage(p ServeParams) ([]byte, string, error) {
 	}
 
 	if p.TMDB == nil {
-		return nil, "", apperr.NewOther("TMDB API key not configured — image generation unavailable")
+		return nil, "", apperr.NewNotConfigured("TMDB API key not configured — image generation unavailable")
 	}
 	if p.Caches == nil {
 		p.Caches = &services.MemCacheSet{}
@@ -1365,21 +1365,21 @@ func cacheVariant(kind string, settings *services.RenderSettings, fanartPrimary 
 // episode still, the default poster for English posters with text, or the
 // best /images entry (selectImageRanked / SelectBackdrop). "" when there is
 // none or the /images list could not be fetched.
-func selectedTmdbArtworkPath(ctx context.Context, tmdb *services.TmdbClient, resolved *services.ResolvedID, kind string, settings *services.RenderSettings, textless bool) string {
+func selectedTmdbArtworkPath(ctx context.Context, tmdb *services.TmdbClient, resolved *services.ResolvedID, kind string, settings *services.RenderSettings, textless bool) (string, error) {
 	switch {
 	case kind == "episode":
 		if resolved.Episode != nil && resolved.Episode.StillPath != nil {
-			return *resolved.Episode.StillPath
+			return *resolved.Episode.StillPath, nil
 		}
-		return ""
+		return "", nil
 	case kind == "poster" && settings.Lang == "en" && !textless && settings.LangRound == "":
 		if resolved.PosterPath != nil {
-			return *resolved.PosterPath
+			return *resolved.PosterPath, nil
 		}
-		return ""
+		return "", nil
 	}
 	if resolved.TMDbID == 0 {
-		return ""
+		return "", nil
 	}
 	mediaType := "tv"
 	if resolved.MediaType == services.MediaTypeMovie {
@@ -1388,7 +1388,7 @@ func selectedTmdbArtworkPath(ctx context.Context, tmdb *services.TmdbClient, res
 	images, err := tmdb.GetImagesCtx(ctx, mediaType, resolved.TMDbID, settings.Lang, resolved.OriginalLanguage)
 	if err != nil {
 		slog.Info("TMDB image list failed, trying the next artwork source", "kind", kind, "tmdb_id", resolved.TMDbID, "error", err)
-		return ""
+		return "", err
 	}
 	originalFirst := settings.OriginalLangFirst
 	var selected *services.TmdbImage
@@ -1403,9 +1403,9 @@ func selectedTmdbArtworkPath(ctx context.Context, tmdb *services.TmdbClient, res
 			selected = services.SelectTmdbImageInLang(images.Logos, settings.LangRound, false)
 		}
 		if selected == nil {
-			return ""
+			return "", nil
 		}
-		return selected.FilePath
+		return selected.FilePath, nil
 	}
 	switch kind {
 	case "poster":
@@ -1416,9 +1416,9 @@ func selectedTmdbArtworkPath(ctx context.Context, tmdb *services.TmdbClient, res
 		selected = services.SelectBackdrop(images.Backdrops, settings.Lang)
 	}
 	if selected == nil {
-		return ""
+		return "", nil
 	}
-	return selected.FilePath
+	return selected.FilePath, nil
 }
 
 // defaultTmdbArtworkPath is the last TMDB fallback: the title's own
@@ -1438,18 +1438,19 @@ func defaultTmdbArtworkPath(resolved *services.ResolvedID, kind string) string {
 }
 
 // selectedTmdbArtworkCtx downloads the selected TMDB artwork; nil when there
-// is none or the download failed (the caller moves on to the next source).
-func selectedTmdbArtworkCtx(ctx context.Context, tmdb *services.TmdbClient, cacheDir string, externalCacheOnly bool, imageStaleSecs uint64, resolved *services.ResolvedID, kind string, settings *services.RenderSettings, imageSize services.ImageSize, textless bool) []byte {
-	filePath := selectedTmdbArtworkPath(ctx, tmdb, resolved, kind, settings, textless)
+// is none or the lookup or download failed (the caller moves on to the next
+// source; the error says why it failed, so an outage isn't taken for "none").
+func selectedTmdbArtworkCtx(ctx context.Context, tmdb *services.TmdbClient, cacheDir string, externalCacheOnly bool, imageStaleSecs uint64, resolved *services.ResolvedID, kind string, settings *services.RenderSettings, imageSize services.ImageSize, textless bool) ([]byte, error) {
+	filePath, err := selectedTmdbArtworkPath(ctx, tmdb, resolved, kind, settings, textless)
 	if filePath == "" {
-		return nil
+		return nil, err
 	}
 	b, err := tmdb.FetchBaseImageCtx(ctx, cacheDir, filePath, imageSize.TmdbSize(), imageStaleSecs, externalCacheOnly)
 	if err != nil {
 		slog.Info("TMDB artwork download failed, trying the next artwork source", "kind", kind, "path", filePath, "error", err)
-		return nil
+		return nil, err
 	}
-	return b
+	return b, nil
 }
 
 // defaultTmdbArtworkCtx downloads defaultTmdbArtworkPath; (nil, nil) when the
@@ -1466,10 +1467,15 @@ func defaultTmdbArtworkCtx(ctx context.Context, tmdb *services.TmdbClient, cache
 // artwork, then the default): used where Fanart doesn't apply.
 func fetchTmdbArtworkCtx(ctx context.Context, tmdb *services.TmdbClient, cacheDir string, externalCacheOnly bool, imageStaleSecs uint64, resolved *services.ResolvedID, kind string, settings *services.RenderSettings, imageSize services.ImageSize) ([]byte, error) {
 	textless := settings.Textless && kind == "poster"
-	if b := selectedTmdbArtworkCtx(ctx, tmdb, cacheDir, externalCacheOnly, imageStaleSecs, resolved, kind, settings, imageSize, textless); b != nil {
+	b, selErr := selectedTmdbArtworkCtx(ctx, tmdb, cacheDir, externalCacheOnly, imageStaleSecs, resolved, kind, settings, imageSize, textless)
+	if b != nil {
 		return b, nil
 	}
-	return defaultTmdbArtworkCtx(ctx, tmdb, cacheDir, externalCacheOnly, imageStaleSecs, resolved, kind, imageSize)
+	b, err := defaultTmdbArtworkCtx(ctx, tmdb, cacheDir, externalCacheOnly, imageStaleSecs, resolved, kind, imageSize)
+	if b == nil && err == nil && apperr.UpstreamFailureStatus(selErr) != 0 {
+		return nil, asAppError(selErr) // an outage, not "no artwork"
+	}
+	return b, err
 }
 
 // fetchFanartArtworkCtx downloads the base artwork from fanart.tv. Movies are
@@ -1491,7 +1497,11 @@ func fetchFanartArtworkCtx(ctx context.Context, fanart *services.FanartClient, t
 		}
 		images, err = fanart.GetMovieImagesCtx(ctx, resolved.TMDbID)
 	default:
-		tvdb := services.SeriesTVDBIDCtx(ctx, resolved, tvdbClient)
+		var tvdb *uint64
+		tvdb, err = services.SeriesTVDBIDCtx(ctx, resolved, tvdbClient)
+		if err != nil {
+			return nil, err // TheTVDB down: fanart.tv can't be asked about this series
+		}
 		if tvdb == nil {
 			slog.Debug("fanart skipped: series has no TVDB id", "tmdb_id", resolved.TMDbID)
 			return nil, nil

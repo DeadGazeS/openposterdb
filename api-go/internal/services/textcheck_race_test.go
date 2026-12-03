@@ -161,3 +161,25 @@ func TestTextChecker_ProfilesKeepTheirOwnVerdicts(t *testing.T) {
 		t.Error("a verdict of the other profile is no re-check: mal:1's renders stay")
 	}
 }
+
+// Two verdicts on one title (a Kitsu poster, then a TheTVDB one): the second
+// doesn't hide the first from a Kitsu render that was in flight.
+func TestTextChecker_RecheckAfterRender_KeepsEveryDecisionOfTheTitle(t *testing.T) {
+	db := newTextCheckTestDB(t)
+	cacheDir := t.TempDir()
+	c := NewTextChecker(verdictServer(t, TextVerdictText).URL, db, cacheDir, http.DefaultClient)
+	defer c.Close()
+
+	started := time.Now()
+	c.Enqueue(TextJob{URL: "u", Bytes: []byte("img"), TitleKey: "mal:1"})
+	waitFor(t, "the Kitsu verdict", func() bool { _, ok := c.Verdict(context.Background(), "u"); return ok })
+	// The source decides which renders change; the profile doesn't matter here.
+	c.Enqueue(TextJob{URL: "u2", Bytes: []byte("img"), TitleKey: "mal:1", Source: ArtworkTVDB})
+	waitFor(t, "the TheTVDB verdict", func() bool { _, ok := c.Verdict(context.Background(), "u2"); return ok })
+	path := writeRender(t, db, cacheDir, "tmdb/movie-1.k", "mal:1", "k") // the Kitsu render, written late
+
+	c.RecheckAfterRender("mal:1", started)
+	if !isStaleMarked(t, path) {
+		t.Error("the Kitsu render must be marked stale after a later TheTVDB verdict on the same title")
+	}
+}

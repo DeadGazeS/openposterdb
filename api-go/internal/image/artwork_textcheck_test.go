@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -233,5 +234,45 @@ func TestFetchBaseArtwork_TVDBTextCheckProfileAndPass(t *testing.T) {
 	time.Sleep(50 * time.Millisecond)
 	if len(*profiles) != 1 {
 		t.Fatalf("a poster outside the textless pass was checked: %v", *profiles)
+	}
+}
+
+// remoteIDDownStub: TheTVDB's remote-id search fails (503), and counts.
+type remoteIDDownStub struct {
+	tvdbStub
+	remoteCalls int
+}
+
+func (s *remoteIDDownStub) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.URL.Host == "tvdb.test" && strings.HasPrefix(req.URL.Path, "/search/remoteid/") {
+		s.remoteCalls++
+		return &http.Response{StatusCode: 503, Header: http.Header{}, Body: nopCloser{bytes.NewReader([]byte("{}"))}}, nil
+	}
+	return s.tvdbStub.RoundTrip(req)
+}
+
+// A failed TVDB id lookup is a TheTVDB outage: the source says so, and the
+// walk doesn't ask again in every round.
+func TestTVDBArtwork_RemoteIDFailureIsAnOutage(t *testing.T) {
+	stub := &remoteIDDownStub{tvdbStub: tvdbStub{errStub{orderStub: orderStub{tmdbImages: `{"posters":[]}`}}}}
+	p := errParams(t, &stub.errStub, "v")
+	p.TVDB = services.NewTVDBClient("k", &http.Client{Transport: stub})
+	p.TVDB.BaseURL = "https://tvdb.test"
+	r := moviePoster()
+	imdb := "tt0068646"
+	r.IMDbID = &imdb
+	if _, _, err := p.artworkFromSource(services.ArtworkTVDB, r, r, services.ImageSizeMedium, false); err == nil {
+		t.Fatal("want the remote-id failure as an error")
+	}
+	stub.remoteCalls = 0
+	p.TVDB = services.NewTVDBClient("k", &http.Client{Transport: stub})
+	p.TVDB.BaseURL = "https://tvdb.test"
+	p.Settings.Textless = true
+	p.Kind = "logo"
+	if _, err := p.fetchBaseArtworkEx(r, services.ImageSizeMedium); err == nil || services.IsIDNotFound(err) {
+		t.Fatalf("got %v, want the TheTVDB outage", err)
+	}
+	if stub.remoteCalls != 1 {
+		t.Errorf("remote-id asked %d times in one walk, want 1", stub.remoteCalls)
 	}
 }

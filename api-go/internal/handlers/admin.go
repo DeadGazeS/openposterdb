@@ -182,7 +182,9 @@ func HandleGetSettings(db *sql.DB, freeKeyEnabled, freeKeyLocked, fanartAvailabl
 	}
 }
 
-func HandleUpdateSettings(db *sql.DB, freeKeyLocked bool) http.HandlerFunc {
+// HandleUpdateSettings saves the global settings. fanartAvailable and
+// tvdbAvailable: a source without a key is dropped from the artwork order.
+func HandleUpdateSettings(db *sql.DB, freeKeyLocked, fanartAvailable, tvdbAvailable bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPut {
 			httpx.WriteError(w, 405, "Method not allowed")
@@ -218,6 +220,7 @@ func HandleUpdateSettings(db *sql.DB, freeKeyLocked bool) http.HandlerFunc {
 			httpx.WriteError(w, 400, err.Error())
 			return
 		}
+		s.ArtworkOrder = services.WithoutUnavailableArtwork(s.ArtworkOrder, fanartAvailable, tvdbAvailable)
 
 		batch := services.RenderSettingsToMap(&s)
 		if !freeKeyLocked {

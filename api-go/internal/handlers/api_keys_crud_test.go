@@ -280,7 +280,7 @@ func TestKeySettings_UnknownKey_404(t *testing.T) {
 		body   string
 	}{
 		{http.MethodGet, HandleGetKeySettings(db, false, false), ""},
-		{http.MethodPut, HandleUpdateKeySettings(db), `{"lang":"de"}`},
+		{http.MethodPut, HandleUpdateKeySettings(db, true, true), `{"lang":"de"}`},
 		{http.MethodDelete, HandleResetKeySettings(db), ""},
 	} {
 		req := httptest.NewRequest(c.method, "/api/keys/9999/settings", bytes.NewBufferString(c.body))
@@ -322,7 +322,7 @@ func TestUpdateSettings_ByID_200(t *testing.T) {
 	req.Header.Set("Content-Type", "application/json")
 	req.SetPathValue("id", strconv.FormatInt(id, 10))
 	rec := httptest.NewRecorder()
-	HandleUpdateKeySettings(db)(rec, req)
+	HandleUpdateKeySettings(db, true, true)(rec, req)
 	if rec.Code != 200 {
 		t.Errorf("status: got %d, want 200 (body: %s)", rec.Code, rec.Body.String())
 	}
@@ -477,7 +477,7 @@ func TestUpdateSettings_InvalidJSON_400(t *testing.T) {
 	req.Header.Set("Content-Type", "application/json")
 	req.SetPathValue("id", strconv.FormatInt(id, 10))
 	rec := httptest.NewRecorder()
-	HandleUpdateKeySettings(db)(rec, req)
+	HandleUpdateKeySettings(db, true, true)(rec, req)
 	if rec.Code != 400 {
 		t.Errorf("status: got %d, want 400", rec.Code)
 	}

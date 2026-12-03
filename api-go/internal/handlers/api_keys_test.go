@@ -107,7 +107,7 @@ func putKeySettings(t *testing.T, db *sql.DB, id int64, payload string) *httptes
 	req.Header.Set("Content-Type", "application/json")
 	req.SetPathValue("id", strconv.FormatInt(id, 10))
 	rec := httptest.NewRecorder()
-	HandleUpdateKeySettings(db)(rec, req)
+	HandleUpdateKeySettings(db, true, true)(rec, req)
 	return rec
 }
 
@@ -707,5 +707,26 @@ func TestKeySettingsUpdateMerge_AnimeArtworkPreserveOnOmit(t *testing.T) {
 	_ = validateAndNormalizeKeySettings(s)
 	if s.AnimeArtwork != "id" {
 		t.Errorf("stored unknown anime_artwork normalised to %q, want id", s.AnimeArtwork)
+	}
+}
+
+// The text check's status (is the OCR service up, AnimeText on) is for admins:
+// the per-key settings an admin reads carry it, an API key's own don't.
+func TestSelfSettings_NoTextCheckStatus(t *testing.T) {
+	db := newHandlersTestDB(t)
+	req := WithAPIKeyUser(httptest.NewRequest(http.MethodGet, "/api/key/me/settings", nil), 1)
+	rec := httptest.NewRecorder()
+	HandleSelfSettings(db, true, true)(rec, req)
+	if rec.Code != 200 || strings.Contains(rec.Body.String(), `"text_check"`) {
+		t.Errorf("self settings: %d %s, want 200 without text_check", rec.Code, rec.Body.String())
+	}
+
+	ensureKeyRow(t, db, 1)
+	admin := httptest.NewRequest(http.MethodGet, "/api/keys/1/settings", nil)
+	admin.SetPathValue("id", "1")
+	rec = httptest.NewRecorder()
+	HandleGetKeySettings(db, true, true)(rec, admin)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"text_check"`) {
+		t.Errorf("admin per-key settings lost text_check: %s", rec.Body.String())
 	}
 }

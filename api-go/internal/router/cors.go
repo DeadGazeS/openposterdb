@@ -29,6 +29,8 @@ func CORS(origin string) func(http.Handler) http.Handler {
 				w.Header().Set("Access-Control-Allow-Origin", origin)
 				w.Header().Set("Access-Control-Allow-Credentials", "true")
 				w.Header().Set("Vary", "Origin")
+				// Error images carry their reason and status in headers.
+				w.Header().Set("Access-Control-Expose-Headers", "X-Error-Reason, X-Error-Status")
 			}
 			if r.Method == http.MethodOptions && r.Header.Get("Origin") == origin &&
 				r.Header.Get("Access-Control-Request-Method") != "" {

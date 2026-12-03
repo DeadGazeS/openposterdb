@@ -678,7 +678,7 @@ func SettingsResponseMap(s *RenderSettings) map[string]any {
 		"use_kitsu":                s.UseKitsu,
 		"use_mal":                  s.UseMAL,
 		"anime_artwork":            string(ParseAnimeArtwork(string(s.AnimeArtwork))),
-		"artwork_order":            strings.Join(s.ArtworkSources(), ","),
+		"artwork_order":            s.ArtworkOrderValue(),
 		"original_lang_first":      s.OriginalLangFirst,
 		"title_logo":               s.TitleLogo,
 		"title_logo_position":      ParseTitleLogoPosition(s.TitleLogoPosition),

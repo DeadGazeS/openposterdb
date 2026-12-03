@@ -590,6 +590,12 @@ var Migrations = []Migration{
 		SQL:           "DROP INDEX IF EXISTS idx_image_meta_type_created", // superseded (no tiebreaker column)
 		ExpectedError: "no such index",
 	},
+	// Stale marking after a text-check verdict looks a title's posters up by
+	// title_key; without this it read every poster row.
+	{
+		SQL:           "CREATE INDEX IF NOT EXISTS idx_image_meta_title_type ON image_meta(title_key, image_type)",
+		ExpectedError: "already exists",
+	},
 	{
 		// artwork_text_check keyed by URL alone: a poster checked under both
 		// profiles overwrote the other's verdict. Rebuilt with the profile in

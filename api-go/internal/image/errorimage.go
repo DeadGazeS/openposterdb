@@ -194,7 +194,7 @@ func ErrorImageMessage(err error) string {
 		switch {
 		case strings.HasPrefix(ae.Message, "TMDB API key not configured"):
 			return "TMDB API key not configured"
-		case ae.Status == http.StatusNotFound || ae.RetryAfter > 0:
+		case ae.Status == http.StatusNotFound || ae.Status == http.StatusUnprocessableEntity || ae.RetryAfter > 0:
 			return capitalize(ae.Message)
 		}
 	}

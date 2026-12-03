@@ -107,21 +107,32 @@ func TestFetchBaseArtwork_UpstreamFailureIsNotNotFound(t *testing.T) {
 		{"fanart 401 (bad key)", &errStub{fanartStatus: 401}, 0},
 		{"fanart 404 (no images)", &errStub{fanartStatus: 404}, 0},
 	}
-	for _, c := range cases {
-		p := errParams(t, c.stub, "f") // Fanart.tv only; TMDB is off
-		_, err := p.fetchBaseArtworkEx(moviePoster(), services.ImageSizeMedium)
-		if err == nil {
-			t.Fatalf("%s: expected an error", c.name)
-		}
-		var ae *apperr.AppError
-		if !errors.As(err, &ae) {
-			t.Fatalf("%s: %T is not an AppError, the response would be a bare 500", c.name, err)
-		}
-		if got := apperr.UpstreamFailureStatus(err); got != c.status {
-			t.Errorf("%s: upstream status %d, want %d (error: %v)", c.name, got, c.status, err)
-		}
-		if c.status == 0 && ae.Status != 404 {
-			t.Errorf("%s: status %d, want 404", c.name, ae.Status)
+	tvdbID := uint64(81189)
+	series := func() *services.ResolvedID {
+		poster := "/default.jpg"
+		return &services.ResolvedID{TMDbID: 1396, TVDBID: &tvdbID, MediaType: services.MediaTypeTV, PosterPath: &poster}
+	}
+	for _, title := range []struct {
+		name string
+		r    func() *services.ResolvedID
+	}{{"movie", moviePoster}, {"series", series}} {
+		for _, c := range cases {
+			c.name = title.name + ": " + c.name
+			p := errParams(t, c.stub, "f") // Fanart.tv only; TMDB is off
+			_, err := p.fetchBaseArtworkEx(title.r(), services.ImageSizeMedium)
+			if err == nil {
+				t.Fatalf("%s: expected an error", c.name)
+			}
+			var ae *apperr.AppError
+			if !errors.As(err, &ae) {
+				t.Fatalf("%s: %T is not an AppError, the response would be a bare 500", c.name, err)
+			}
+			if got := apperr.UpstreamFailureStatus(err); got != c.status {
+				t.Errorf("%s: upstream status %d, want %d (error: %v)", c.name, got, c.status, err)
+			}
+			if c.status == 0 && ae.Status != 404 {
+				t.Errorf("%s: status %d, want 404", c.name, ae.Status)
+			}
 		}
 	}
 	// A later source with artwork wins over an earlier failure.

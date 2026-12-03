@@ -139,8 +139,18 @@ func HandleImage(deps func() ImageDeps, isFreeAPIKeyEnabled FreeKeyCheck) http.H
 		query := parseImageQuery(r)
 
 		// Validate API key and resolve settings
-		if apiKey == freeAPIKey && !checkFreeKey(w, isFreeAPIKeyEnabled, "image") {
-			return
+		if apiKey == freeAPIKey {
+			ok, err := isFreeAPIKeyEnabled()
+			if err != nil {
+				// Our own failure: an error image like every other one here.
+				slog.Error("image: free api key flag read failed", "error", err)
+				writeServeError(w, kind, query, errors.NewOther("free api key flag read failed"))
+				return
+			}
+			if !ok {
+				httpx.WriteError(w, 403, "free api key is disabled")
+				return
+			}
 		}
 
 		// A bad ?imageSize= is a 400 once the key is known good, before the
@@ -169,7 +179,7 @@ func HandleImage(deps func() ImageDeps, isFreeAPIKeyEnabled FreeKeyCheck) http.H
 			s, err := services.GlobalRenderSettingsCachedErrCtx(r.Context(), d.DB)
 			if err != nil {
 				slog.Error("image: global settings read failed", "error", err)
-				writeServeError(w, kind, query.ImageSize, errors.NewOther("settings read failed"))
+				writeServeError(w, kind, query, errors.NewOther("settings read failed"))
 				return
 			}
 			settings = &s
@@ -178,7 +188,7 @@ func HandleImage(deps func() ImageDeps, isFreeAPIKeyEnabled FreeKeyCheck) http.H
 			k, err := services.FindAPIKeyByHashCachedCtx(r.Context(), d.DB, keyHash)
 			if err != nil {
 				slog.Error("image: api key lookup failed", "error", err)
-				writeServeError(w, kind, query.ImageSize, err)
+				writeServeError(w, kind, query, err)
 				return
 			}
 			if k == nil {
@@ -193,7 +203,7 @@ func HandleImage(deps func() ImageDeps, isFreeAPIKeyEnabled FreeKeyCheck) http.H
 			s, err := services.EffectiveRenderSettingsCachedErrCtx(r.Context(), d.DB, k.ID)
 			if err != nil {
 				slog.Error("image: key settings read failed", "api_key_id", k.ID, "error", err)
-				writeServeError(w, kind, query.ImageSize, errors.NewOther("settings read failed"))
+				writeServeError(w, kind, query, errors.NewOther("settings read failed"))
 				return
 			}
 			settings = &s
@@ -202,7 +212,7 @@ func HandleImage(deps func() ImageDeps, isFreeAPIKeyEnabled FreeKeyCheck) http.H
 		// After the key and request checks, so an unknown key is a 401 and a
 		// bad request a 400 whether or not provider keys are configured.
 		if d.TMDB == nil {
-			writeServeError(w, kind, query.ImageSize, errors.NewOther("TMDB API key not configured — image generation unavailable"))
+			writeServeError(w, kind, query, errors.NewNotConfigured("TMDB API key not configured — image generation unavailable"))
 			return
 		}
 
@@ -214,7 +224,11 @@ func HandleImage(deps func() ImageDeps, isFreeAPIKeyEnabled FreeKeyCheck) http.H
 		}
 
 		// Apply query parameter overrides
+		storedOrder := settings.ArtworkOrder
 		settings = applyQueryOverrides(settings, query, kind)
+		if settings.ArtworkOrder != storedOrder {
+			settings.ArtworkOrder = queryArtworkOrder(storedOrder, settings.ArtworkOrder, d.Fanart != nil, d.TVDB != nil)
+		}
 
 		// CDN redirect: when enabled, register the effective settings under a
 		// hash and 302 to /c/{hash}/... so a CDN edge can deduplicate across
@@ -230,7 +244,7 @@ func HandleImage(deps func() ImageDeps, isFreeAPIKeyEnabled FreeKeyCheck) http.H
 				params.Served = &served
 				params.APIKeyID = keyID
 				if _, _, err := image.ServeImage(params); err != nil {
-					writeServeError(w, kind, query.ImageSize, err)
+					writeServeError(w, kind, query, err)
 					return
 				}
 				size := ""
@@ -260,7 +274,7 @@ func HandleImage(deps func() ImageDeps, isFreeAPIKeyEnabled FreeKeyCheck) http.H
 		params.APIKeyID = keyID
 		bytes, contentType, err := image.ServeImage(params)
 		if err != nil {
-			writeServeError(w, kind, query.ImageSize, err)
+			writeServeError(w, kind, query, err)
 			return
 		}
 		writeImage(w, r, bytes, contentType, directImageCacheControl)
@@ -405,11 +419,21 @@ func (d ImageDeps) serveParams(ctx context.Context, idType, idValue, kind string
 // down or slow, own error) is an image that states the reason, status 200 and
 // "no-store" (see image.ErrorImage). 5xx details (upstream response bodies,
 // panics) stay in the log; the image only carries a generic reason.
-func writeServeError(w http.ResponseWriter, kind string, imageSize *string, err error) {
+//
+// With ?errorImage=0 (query.NoErrorImage) every failure is JSON with its real
+// status instead (502/504 for a provider, see httpx.WriteAppError).
+func writeServeError(w http.ResponseWriter, kind string, query *ImageQuery, err error) {
 	var appErr *errors.AppError
 	isApp := stderrors.As(err, &appErr)
-	if !isApp || appErr.Status >= 500 {
+	// Not configured (503 without Retry-After) is the admin's setup, not a
+	// failure: no warning on every request.
+	if !isApp || (appErr.Status >= 500 && !(appErr.Status == http.StatusServiceUnavailable && appErr.RetryAfter == 0)) {
 		slog.Warn("image request failed", "error", err)
+	}
+	if query != nil && query.NoErrorImage {
+		w.Header().Set("Cache-Control", "no-store")
+		httpx.WriteAppError(w, err)
+		return
 	}
 	// The caller's own mistakes stay JSON: a bad request, a missing or
 	// refused key, too many requests.
@@ -421,8 +445,8 @@ func writeServeError(w http.ResponseWriter, kind string, imageSize *string, err 
 		}
 	}
 	size := services.ImageSizeMedium
-	if imageSize != nil {
-		size = services.ParseImageSize(*imageSize)
+	if query != nil && query.ImageSize != nil {
+		size = services.ParseImageSize(*query.ImageSize)
 	}
 	reason := image.ErrorImageMessage(err)
 	body, contentType := image.ErrorImage(kind, reason, size)
@@ -435,6 +459,53 @@ func writeServeError(w http.ResponseWriter, kind string, imageSize *string, err 
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", contentType)
-	w.Header().Set("X-Error-Reason", reason) // the text on the image, for curl and tests
+	// The text on the image, for curl and tests; ASCII so no client misreads it.
+	w.Header().Set("X-Error-Reason", asciiHeader(reason))
+	// The status the failure would have had without the image: a client that
+	// tries several id types moves on after a 404 only.
+	// Provider failures are 500 AppErrors wrapping the cause (timeout,
+	// unreachable, provider 5xx): the cause decides, as in httpx.WriteAppError.
+	status := http.StatusInternalServerError
+	if isApp {
+		status = appErr.Status
+	}
+	if status == http.StatusInternalServerError {
+		if s := errors.UpstreamFailureStatus(err); s != 0 {
+			status = s
+		}
+	}
+	w.Header().Set("X-Error-Status", strconv.Itoa(status))
 	w.Write(body)
+}
+
+// asciiHeader keeps a header value to printable ASCII: dashes and quotes
+// become their ASCII forms, anything else outside the range is dropped.
+func asciiHeader(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		switch {
+		case r >= 0x20 && r <= 0x7e:
+			b.WriteRune(r)
+		case r == '\u2013' || r == '\u2014':
+			b.WriteByte('-')
+		case r == '\u2018' || r == '\u2019':
+			b.WriteByte('\'')
+		case r == '\u201c' || r == '\u201d':
+			b.WriteByte('"')
+		}
+	}
+	return b.String()
+}
+
+// queryArtworkOrder is the artwork order a request's ?artwork_order= (or old
+// ?image_source=) leaves, held to the sources the server has a key for, as a
+// settings save would. When that renders like the stored order the stored
+// order is kept, so the request shares its cache key instead of adding a
+// variant of the same image.
+func queryArtworkOrder(stored, requested string, fanartAvailable, tvdbAvailable bool) string {
+	usable := services.WithoutUnavailableArtwork(requested, fanartAvailable, tvdbAvailable)
+	if usable == services.WithoutUnavailableArtwork(stored, fanartAvailable, tvdbAvailable) {
+		return stored
+	}
+	return usable
 }

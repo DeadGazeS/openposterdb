@@ -18,6 +18,14 @@ const (
 // Fanart.tv, then TheTVDB. Kitsu and MAL are off.
 const DefaultArtworkOrder = "t,f,v"
 
+// ArtworkOrderNone is the stored value with every source switched off: image
+// requests get an error image saying so. ("" means the default order.)
+const ArtworkOrderNone = "none"
+
+func isArtworkOrderNone(s string) bool {
+	return strings.EqualFold(strings.TrimSpace(s), ArtworkOrderNone)
+}
+
 var artworkSourceLetters = map[string]bool{
 	ArtworkKitsu: true, ArtworkMAL: true, ArtworkTMDB: true, ArtworkFanart: true, ArtworkTVDB: true,
 }
@@ -39,16 +47,43 @@ func ParseArtworkOrder(s string) []string {
 }
 
 // NormalizeArtworkOrder rewrites an artwork_order value in its stored form
-// ("t,f,v"); "" when it names no source.
+// ("t,f,v", or "none"); "" when it names no source.
 func NormalizeArtworkOrder(s string) string {
+	if isArtworkOrderNone(s) {
+		return ArtworkOrderNone
+	}
 	return strings.Join(ParseArtworkOrder(s), ",")
 }
 
+// WithoutUnavailableArtwork drops Fanart.tv and TheTVDB from an order when the
+// server has no key for them, as a save does: they stay off after a key is
+// added. Nothing left is ArtworkOrderNone.
+func WithoutUnavailableArtwork(order string, fanartAvailable, tvdbAvailable bool) string {
+	if isArtworkOrderNone(order) {
+		return ArtworkOrderNone
+	}
+	var kept []string
+	for _, o := range ParseArtworkOrder(order) {
+		if (o == ArtworkFanart && !fanartAvailable) || (o == ArtworkTVDB && !tvdbAvailable) {
+			continue
+		}
+		kept = append(kept, o)
+	}
+	if len(kept) == 0 {
+		return ArtworkOrderNone
+	}
+	return strings.Join(kept, ",")
+}
+
 // ValidateArtworkOrder rejects unknown sources and a list naming no source
-// (stored empty, it would mean the default order). Any combination is
+// (stored empty, it would mean the default order; every source off is
+// ArtworkOrderNone, which is valid on its own). Any combination is
 // allowed, Kitsu/MAL only included: a title the listed sources have nothing
 // for gets an error image saying so.
 func ValidateArtworkOrder(s string) error {
+	if isArtworkOrderNone(s) {
+		return nil // every source off: allowed, requests get an error image
+	}
 	for _, tok := range strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return r == ',' || r == ' ' || r == ';' }) {
 		if !artworkSourceLetters[tok] {
 			return fmt.Errorf("invalid artwork_order %q: sources are k (Kitsu), m (MAL), t (TMDB), f (Fanart.tv), v (TheTVDB)", tok)
@@ -129,10 +164,22 @@ func ArtworkOrderWithImageSource(s *RenderSettings, imageSource string) string {
 // ArtworkSources returns the enabled artwork sources in order (the default
 // order when the setting holds none).
 func (s *RenderSettings) ArtworkSources() []string {
+	if isArtworkOrderNone(s.ArtworkOrder) {
+		return nil
+	}
 	if o := ParseArtworkOrder(s.ArtworkOrder); len(o) > 0 {
 		return o
 	}
 	return ParseArtworkOrder(DefaultArtworkOrder)
+}
+
+// ArtworkOrderValue is the order in its stored form: the sources in order,
+// or ArtworkOrderNone when every source is off.
+func (s *RenderSettings) ArtworkOrderValue() string {
+	if isArtworkOrderNone(s.ArtworkOrder) {
+		return ArtworkOrderNone
+	}
+	return strings.Join(s.ArtworkSources(), ",")
 }
 
 // ArtworkEnabled reports whether a source is switched on.
@@ -165,8 +212,12 @@ func (s *RenderSettings) FanartPrimary() bool {
 // valid; any other order gets a token.
 //
 // Only sources that can serve the kind count: episodes always come from TMDB,
-// Kitsu/MAL have no logos, so reordering them leaves those keys alone.
+// Kitsu/MAL have no logos, so reordering them leaves those keys alone. Every
+// source off ("none") is a token for every kind, episodes included.
 func ArtworkOrderCacheSuffix(s *RenderSettings, kind string) string {
+	if isArtworkOrderNone(s.ArtworkOrder) {
+		return ".aonone"
+	}
 	if kind == "episode" {
 		return ""
 	}

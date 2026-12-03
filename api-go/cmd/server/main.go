@@ -180,6 +180,14 @@ func main() {
 			os.Exit(1)
 		}
 	}
+	// Once per install: kitsu:/mal: renders made before the artwork source
+	// list follow the list from now on. Before the server listens, so no
+	// request reads an old render into the memory cache first.
+	if ran, err := services.PurgeKitsuMALRendersOnce(context.Background(), db, cfg.CacheDir); err != nil {
+		slog.Warn("one-time purge of kitsu/mal renders failed, retried on the next start", "error", err)
+	} else if ran {
+		slog.Info("removed cached kitsu/mal renders once: they follow the artwork source list now")
+	}
 	// Background startup housekeeping: finish deletes of cache dirs staged
 	// by a clear that the previous run didn't complete, and drop temp files
 	// left by a crash mid-write.
@@ -189,13 +197,6 @@ func main() {
 		}
 		if n := services.SweepTempFiles(cfg.CacheDir); n > 0 {
 			slog.Info("removed leftover cache temp files", "count", n)
-		}
-		// Once per install: kitsu:/mal: renders made before the artwork
-		// source list follow the list from now on.
-		if ran, err := services.PurgeKitsuMALRendersOnce(context.Background(), db, cfg.CacheDir); err != nil {
-			slog.Warn("one-time purge of kitsu/mal renders failed, retried on the next start", "error", err)
-		} else if ran {
-			slog.Info("removed cached kitsu/mal renders once: they follow the artwork source list now")
 		}
 	}()
 	if !cfg.ExternalCacheOnly {

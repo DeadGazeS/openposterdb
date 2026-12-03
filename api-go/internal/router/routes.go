@@ -210,7 +210,7 @@ func (r *Router) registerKeyRoutes() {
 		case http.MethodGet:
 			handlers.HandleGetKeySettings(s.DB, s.fanartAvailable(), s.tvdbAvailable())(w, req)
 		case http.MethodPut:
-			handlers.HandleUpdateKeySettings(s.DB)(w, req)
+			handlers.HandleUpdateKeySettings(s.DB, s.fanartAvailable(), s.tvdbAvailable())(w, req)
 		case http.MethodDelete:
 			handlers.HandleResetKeySettings(s.DB)(w, req)
 		default:
@@ -227,7 +227,7 @@ func (r *Router) registerKeyRoutes() {
 		case http.MethodGet:
 			handlers.HandleSelfSettings(s.DB, s.fanartAvailable(), s.tvdbAvailable())(w, req)
 		case http.MethodPut:
-			handlers.HandleUpdateSelfSettings(s.DB)(w, req)
+			handlers.HandleUpdateSelfSettings(s.DB, s.fanartAvailable(), s.tvdbAvailable())(w, req)
 		case http.MethodDelete:
 			handlers.HandleResetSelfSettings(s.DB)(w, req)
 		default:
@@ -250,7 +250,7 @@ func (r *Router) registerAdminRoutes() {
 		case http.MethodGet:
 			handlers.HandleGetSettings(s.DB, s.isFreeAPIKeyEnabled(), s.Config.FreeKeyEnabled != nil, s.fanartAvailable(), s.tvdbAvailable())(w, req)
 		case http.MethodPut:
-			handlers.HandleUpdateSettings(s.DB, s.Config.FreeKeyEnabled != nil)(w, req)
+			handlers.HandleUpdateSettings(s.DB, s.Config.FreeKeyEnabled != nil, s.fanartAvailable(), s.tvdbAvailable())(w, req)
 		default:
 			httpx.WriteError(w, 405, "Method not allowed")
 		}

@@ -116,3 +116,47 @@ func TestTextCheckTitles_TMDBTranslation(t *testing.T) {
 		t.Error("translations failing: the title list must count as incomplete")
 	}
 }
+
+// countingTranslationsRT answers /translations with status and counts the calls.
+type countingTranslationsRT struct {
+	status int
+	calls  *int
+}
+
+func (s countingTranslationsRT) RoundTrip(req *http.Request) (*http.Response, error) {
+	if strings.HasSuffix(req.URL.Path, "/translations") {
+		*s.calls++
+		return &http.Response{StatusCode: s.status, Header: http.Header{"Content-Type": {"application/json"}}, Body: nopCloser{bytes.NewReader([]byte(`{}`))}}, nil
+	}
+	return jsonResponse(`{}`), nil
+}
+
+// The title lookups run on the render path: a failed one holds the poster back
+// for the retry wait (the next render doesn't wait on the same failure), and a
+// poster the checker wouldn't queue anyway costs no lookup at all.
+func TestQueueTextCheck_TitleLookupFailureIsNotRepeated(t *testing.T) {
+	saved := services.TMDBAPIRetry
+	services.TMDBAPIRetry.MaxRetries = 0
+	t.Cleanup(func() { services.TMDBAPIRetry = saved })
+	calls := 0
+	p := errParams(t, &errStub{}, "t")
+	p.TMDB = services.NewTmdbClient("k", &http.Client{Transport: countingTranslationsRT{status: 500, calls: &calls}})
+	r := moviePoster()
+	r.OriginalLanguage = "fr"
+	checker := services.NewTextChecker("http://127.0.0.1:9", nil, t.TempDir(), &http.Client{Timeout: time.Second})
+	t.Cleanup(checker.Close)
+	job := services.TextJob{URL: "https://img.example/p.jpg", Bytes: []byte("x"), Profile: services.TextProfileGeneral}
+
+	p.queueTextCheck(checker, r, job)
+	if calls == 0 {
+		t.Fatal("expected a translation lookup on the first render")
+	}
+	first := calls
+	p.queueTextCheck(checker, r, job)
+	if calls != first {
+		t.Errorf("failed title lookup repeated on the next render: %d calls, want %d", calls, first)
+	}
+	if checker.WouldQueue(job.URL, job.Profile) {
+		t.Error("poster with incomplete titles must wait for the retry")
+	}
+}

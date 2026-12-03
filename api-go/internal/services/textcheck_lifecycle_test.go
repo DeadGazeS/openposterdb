@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -121,5 +122,63 @@ func TestTextChecker_TimeCapMarksSlow(t *testing.T) {
 	c.mu.Unlock()
 	if wait > textCheckRetryWait {
 		t.Errorf("a timed-out check retries after %v, want the short retry", wait)
+	}
+}
+
+// Defer holds a poster back like a failed check; WouldQueue tells a render
+// whether collecting the poster's titles is worth it.
+func TestTextChecker_DeferAndWouldQueue(t *testing.T) {
+	c := NewTextChecker("http://127.0.0.1:9", nil, t.TempDir(), &http.Client{Timeout: time.Second})
+	t.Cleanup(c.Close)
+	if !c.WouldQueue("u", TextProfileAnime) {
+		t.Fatal("unknown poster: should queue")
+	}
+	c.Defer("u", TextProfileAnime)
+	if c.WouldQueue("u", TextProfileAnime) {
+		t.Error("deferred poster: should wait")
+	}
+	if !c.WouldQueue("u", TextProfileGeneral) {
+		t.Error("the other profile is a separate check")
+	}
+	c.mu.Lock()
+	c.known[textCheckKey("k", TextProfileAnime)] = TextVerdictClean
+	c.mu.Unlock()
+	if c.WouldQueue("k", TextProfileAnime) {
+		t.Error("known verdict: nothing to queue")
+	}
+}
+
+// known and retry stay bounded: the DB holds every verdict, the maps only
+// spare it the lookups.
+func TestTextChecker_MapsBounded(t *testing.T) {
+	c := NewTextChecker("http://127.0.0.1:9", nil, t.TempDir(), &http.Client{Timeout: time.Second})
+	t.Cleanup(c.Close)
+	for i := 0; i < textCheckMapMax+100; i++ {
+		u := "u" + strconv.Itoa(i)
+		c.mu.Lock()
+		c.rememberVerdict(textCheckKey(u, TextProfileAnime), TextVerdictClean)
+		c.backOff(textCheckKey(u, TextProfileAnime), &textCheckStatusError{status: 422})
+		c.mu.Unlock()
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.known) > textCheckMapMax || len(c.retry) > textCheckMapMax {
+		t.Errorf("known %d, retry %d entries, want at most %d", len(c.known), len(c.retry), textCheckMapMax)
+	}
+}
+
+// A settings request the browser gives up on must not leave "unreachable"
+// cached for the next loads: the health check doesn't follow its cancel.
+func TestTextChecker_StatusIgnoresCancelledRequest(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"ok":true,"version":"` + TextCheckVersion + `","versions":{"anime":"` + TextCheckVersion + `","general":"` + TextCheckVersionGeneral + `"}}`))
+	}))
+	defer srv.Close()
+	c := NewTextChecker(srv.URL, nil, "", srv.Client())
+	defer c.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if st := c.Status(ctx); !st.Reachable {
+		t.Errorf("cancelled request: status %+v, want reachable", st)
 	}
 }

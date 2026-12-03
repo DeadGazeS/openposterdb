@@ -9,6 +9,11 @@ import (
 )
 
 type ImageQuery struct {
+	// NoErrorImage: ?errorImage=0 (or false). A failure answers its real
+	// status as JSON instead of the error image (clients that probe with
+	// HEAD). Not a render setting: never part of a cache key.
+	NoErrorImage bool `json:"-"`
+
 	Fallback       *string `json:"fallback"`
 	Lang           *string `json:"lang"`
 	ImageSize      *string `json:"imageSize"`
@@ -298,6 +303,9 @@ func parseImageQuery(r *http.Request) *ImageQuery {
 
 	if v := q.Get("fallback"); v != "" {
 		query.Fallback = &v
+	}
+	if v := q.Get("errorImage"); v == "0" || v == "false" {
+		query.NoErrorImage = true
 	}
 	if v := q.Get("lang"); v != "" {
 		query.Lang = &v

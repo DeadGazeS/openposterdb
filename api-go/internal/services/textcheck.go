@@ -21,7 +21,9 @@ import (
 
 // Text check verdicts of the OCR service (ocr/): "text" (a title or large text
 // is on the poster), "textless" (no large text, but not clean enough for the
-// title logo) and "clean" (nothing found; only these may get the title logo).
+// title logo) and "clean" (nothing found). Of Kitsu/MAL posters only "clean"
+// ones may get the title logo; a TheTVDB poster picked as textless gets it
+// unless the check says "text" (its missing language tag is trusted).
 const (
 	TextVerdictText     = "text"
 	TextVerdictTextless = "textless"
@@ -130,10 +132,11 @@ type TextChecker struct {
 	known   map[string]string    // textCheckKey → verdict (this version)
 	pending map[string]bool      // queued or being checked (textCheckKey)
 	retry   map[string]time.Time // textCheckKey → no new attempt before
-	// decided: title key → when a verdict that changes renders was stored.
+	// decided: title key → the verdicts that changed renders, with when each
+	// was stored (all of them: a TheTVDB verdict must not hide a Kitsu one).
 	// A render that read "unknown" and wrote its file after that moment is
 	// marked stale by RecheckAfterRender (MarkKitsuMALStale ran too early for it).
-	decided map[string]decision
+	decided map[string][]decision
 	wg      sync.WaitGroup
 	closed  bool
 
@@ -178,7 +181,7 @@ func NewTextChecker(url string, db *sql.DB, cacheDir string, client *http.Client
 		url: url, client: client, db: db, cacheDir: cacheDir,
 		queue: make(chan TextJob, textCheckQueueSize),
 		known: map[string]string{}, pending: map[string]bool{}, retry: map[string]time.Time{},
-		decided: map[string]decision{},
+		decided: map[string][]decision{},
 	}
 	c.ctx, c.cancel = context.WithCancel(context.Background())
 	c.wg.Add(1)
@@ -230,9 +233,47 @@ func (c *TextChecker) VerdictFor(ctx context.Context, imageURL, profile string) 
 		return "", false
 	}
 	c.mu.Lock()
-	c.known[key] = verdict
+	c.rememberVerdict(key, verdict)
 	c.mu.Unlock()
 	return verdict, true
+}
+
+// textCheckMapMax bounds known and retry. The DB holds every verdict; the maps
+// only spare it lookups, so dropping entries costs a query, not a check.
+const textCheckMapMax = 4096
+
+// rememberVerdict keeps a verdict in memory; a full map starts over. c.mu must be held.
+func (c *TextChecker) rememberVerdict(key, verdict string) {
+	if _, ok := c.known[key]; !ok && len(c.known) >= textCheckMapMax {
+		c.known = map[string]string{}
+	}
+	c.known[key] = verdict
+}
+
+// WouldQueue reports whether Enqueue would take the poster now: no verdict
+// yet, not queued, not waiting after a failure. A render asks it before
+// collecting the poster's titles, which costs provider lookups.
+func (c *TextChecker) WouldQueue(url, profile string) bool {
+	if c == nil {
+		return false
+	}
+	key := textCheckKey(url, profile)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	_, done := c.known[key]
+	return !done && !c.closed && !c.pending[key] && !time.Now().Before(c.retry[key])
+}
+
+// Defer holds a poster back for textCheckRetryWait, as a failed check does:
+// its titles couldn't be collected (a provider failing), and the next render
+// shouldn't wait on the same failure.
+func (c *TextChecker) Defer(url, profile string) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	c.backOff(textCheckKey(url, profile), nil)
+	c.mu.Unlock()
 }
 
 // Enqueue queues a poster for the check unless it is queued already, failed
@@ -298,11 +339,19 @@ func (c *TextChecker) backOff(url string, err error) {
 	case errors.As(err, &se) && se.capped, c.ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded):
 		c.slowUntil = now.Add(textCheckSlowFor)
 	}
-	if len(c.retry) >= 4096 {
+	if _, ok := c.retry[url]; !ok && len(c.retry) >= textCheckMapMax {
 		for u, until := range c.retry {
 			if !now.Before(until) {
 				delete(c.retry, u)
 			}
+		}
+		// Still full (a day's worth of rejected posters): drop some at random;
+		// such a poster is only checked once more.
+		for u := range c.retry {
+			if len(c.retry) < textCheckMapMax {
+				break
+			}
+			delete(c.retry, u)
 		}
 	}
 	c.retry[url] = now.Add(wait)
@@ -409,15 +458,23 @@ func (c *TextChecker) store(job TextJob, res *textCheckResult) {
 	}
 	changes = changes && job.TitleKey != ""
 	c.mu.Lock()
-	c.known[job.key()] = res.Verdict
+	c.rememberVerdict(job.key(), res.Verdict)
 	if changes {
 		now := time.Now()
-		for k, d := range c.decided {
-			if now.Sub(d.at) > decidedKeep {
+		for k, ds := range c.decided {
+			kept := ds[:0]
+			for _, d := range ds {
+				if now.Sub(d.at) <= decidedKeep {
+					kept = append(kept, d)
+				}
+			}
+			if len(kept) == 0 {
 				delete(c.decided, k)
+			} else {
+				c.decided[k] = kept
 			}
 		}
-		c.decided[job.TitleKey] = decision{at: now, onlyTitleLogo: onlyTitleLogo, sources: sources}
+		c.decided[job.TitleKey] = append(c.decided[job.TitleKey], decision{at: now, onlyTitleLogo: onlyTitleLogo, sources: sources})
 	}
 	c.mu.Unlock()
 	slog.Debug("text check", "url", job.URL, "profile", job.Profile, "verdict", res.Verdict, "box_pct", res.MaxBoxPct, "title_match", res.TitleMatch, "ms", res.MS)
@@ -448,13 +505,15 @@ func (c *TextChecker) RecheckAfterRender(titleKey string, started time.Time) {
 		return
 	}
 	c.mu.Lock()
-	d, ok := c.decided[titleKey]
+	ds := append([]decision(nil), c.decided[titleKey]...)
 	c.mu.Unlock()
-	if !ok || d.at.Before(started) {
-		return
-	}
-	if _, err := markPostersStale(context.Background(), c.db, c.cacheDir, titleKey, d.sources, d.onlyTitleLogo); err != nil {
-		slog.Warn("marking renders stale failed", "title", titleKey, "sources", d.sources, "error", err)
+	for _, d := range ds {
+		if d.at.Before(started) {
+			continue
+		}
+		if _, err := markPostersStale(context.Background(), c.db, c.cacheDir, titleKey, d.sources, d.onlyTitleLogo); err != nil {
+			slog.Warn("marking renders stale failed", "title", titleKey, "sources", d.sources, "error", err)
+		}
 	}
 }
 
@@ -471,7 +530,10 @@ func (c *TextChecker) Status(ctx context.Context) TextCheckStatus {
 		return st
 	}
 	c.mu.Unlock()
-	st.Reachable, st.AnimeText, st.Outdated = c.health(ctx)
+	// The answer is cached for everyone: a request cancelled mid-check (the
+	// browser left the page) must not store "unreachable". health has its own
+	// timeout.
+	st.Reachable, st.AnimeText, st.Outdated = c.health(context.WithoutCancel(ctx))
 	c.mu.Lock()
 	c.healthAt, c.healthOK, c.healthAnimeText, c.healthOutdated = time.Now(), st.Reachable, st.AnimeText, st.Outdated
 	c.mu.Unlock()

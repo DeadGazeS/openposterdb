@@ -3,10 +3,13 @@ package image
 import (
 	"bytes"
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
+	apperr "openposterdb/internal/errors"
 	"openposterdb/internal/services"
 )
 
@@ -19,6 +22,10 @@ type orderStub struct {
 	// fanartCalls counts the API requests.
 	fanartStatus int
 	fanartCalls  int
+	// tmdbImagesStatus, when set, is TMDB's /images answer (an outage);
+	// tmdbImagesCalls counts those requests.
+	tmdbImagesStatus int
+	tmdbImagesCalls  int
 }
 
 func (s *orderStub) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -36,6 +43,10 @@ func (s *orderStub) RoundTrip(req *http.Request) (*http.Response, error) {
 	case strings.Contains(host, "assets.fanart.tv"):
 		return &http.Response{StatusCode: 200, Header: http.Header{}, Body: nopCloser{bytes.NewReader([]byte("fanart:" + path))}}, nil
 	case strings.Contains(path, "/images"):
+		s.tmdbImagesCalls++
+		if s.tmdbImagesStatus != 0 {
+			return &http.Response{StatusCode: s.tmdbImagesStatus, Header: http.Header{}, Body: nopCloser{bytes.NewReader([]byte("{}"))}}, nil
+		}
 		return jsonResponse(s.tmdbImages), nil
 	}
 	return jsonResponse(`{}`), nil
@@ -267,5 +278,71 @@ func TestFetchBaseArtwork_TextlessEnglishFallbackFollowsOrder(t *testing.T) {
 		if err != nil || string(r.Bytes) != want || r.Textless {
 			t.Errorf("%s: got %q textless=%v err=%v, want %q", order, r.Bytes, r.Textless, err, want)
 		}
+	}
+}
+
+func fastTMDBRetry(t *testing.T) {
+	t.Helper()
+	saved := services.TMDBAPIRetry
+	services.TMDBAPIRetry.BaseDelay, services.TMDBAPIRetry.MaxDelay = time.Millisecond, time.Millisecond
+	t.Cleanup(func() { services.TMDBAPIRetry = saved })
+}
+
+// A TMDB image list that fails is an outage like any other source's: asked
+// once per walk, and the walk's failure when nothing has art.
+func TestFetchBaseArtwork_FailedTMDBAskedOncePerWalk(t *testing.T) {
+	fastTMDBRetry(t)
+	stub := &orderStub{tmdbImagesStatus: 503}
+	p := orderParams(t, stub, "t")
+	p.Settings.Textless = true
+	if _, _, err := p.artworkFromSource(services.ArtworkTMDB, jaMovie(), jaMovie(), services.ImageSizeMedium, true); err == nil {
+		t.Fatal("want the TMDB outage as an error")
+	}
+	perAsk := stub.tmdbImagesCalls
+	stub.tmdbImagesCalls = 0
+
+	p = orderParams(t, stub, "t")
+	p.Settings.Textless = true
+	p.Kind = "logo" // no poster_path fallback: nothing has art
+	_, err := p.fetchBaseArtworkEx(jaMovie(), services.ImageSizeMedium)
+	if err == nil || services.IsIDNotFound(err) {
+		t.Fatalf("got %v, want the TMDB outage, not 'no artwork'", err)
+	}
+	if stub.tmdbImagesCalls != perAsk {
+		t.Errorf("TMDB /images asked %d times in one walk, want %d (one ask)", stub.tmdbImagesCalls, perAsk)
+	}
+}
+
+// A title logo lookup whose TMDB image list failed is a failure, not "no
+// logo": the poster is kept stale and gets its logo later.
+func TestFetchTitleLogo_TMDBDownIsAFailure(t *testing.T) {
+	fastTMDBRetry(t)
+	p := orderParams(t, &orderStub{tmdbImagesStatus: 503}, "t")
+	if logo, failed := p.fetchTitleLogo(moviePoster(), services.ImageSizeMedium); logo != nil || !failed {
+		t.Errorf("TMDB down: logo=%v failed=%v, want failed", logo != nil, failed)
+	}
+}
+
+// Every source off: no provider is asked, and the error says why (a 422,
+// shown on the error image, not remembered as "no artwork for this title").
+func TestFetchBaseArtwork_NoSourceOn(t *testing.T) {
+	stub := &orderStub{tmdbImages: `{"posters":[{"file_path":"/de.jpg","iso_639_1":"de","aspect_ratio":0.667}]}`}
+	p := orderParams(t, stub, "none")
+	_, err := p.fetchBaseArtworkEx(kitsuMovie(), services.ImageSizeMedium)
+	var ae *apperr.AppError
+	if !errors.As(err, &ae) || ae.Status != http.StatusUnprocessableEntity {
+		t.Fatalf("got %v, want a 422", err)
+	}
+	if got := ErrorImageMessage(err); got != "No artwork source is on" {
+		t.Errorf("error image text %q", got)
+	}
+	if stub.tmdbImagesCalls != 0 {
+		t.Errorf("TMDB asked %d times", stub.tmdbImagesCalls)
+	}
+	// Episodes too: they only ever come from TMDB, but "none" means none.
+	p.Kind = "episode"
+	_, err = p.fetchBaseArtworkEx(moviePoster(), services.ImageSizeMedium)
+	if !errors.As(err, &ae) || ae.Status != http.StatusUnprocessableEntity {
+		t.Fatalf("episode: got %v, want a 422", err)
 	}
 }

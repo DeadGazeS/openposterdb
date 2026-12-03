@@ -45,3 +45,11 @@ func TestClientMessagePreservesMessageOn400(t *testing.T) {
 		t.Errorf("expected passthrough, got %q", msg)
 	}
 }
+
+// "Not configured" tells the caller what's missing; it carries no internal detail.
+func TestNotConfiguredIs503WithItsMessage(t *testing.T) {
+	err := NewNotConfigured("TMDB API key not configured")
+	if err.Status != 503 || err.ClientMessage() != "TMDB API key not configured" {
+		t.Fatalf("got %d %q", err.Status, err.ClientMessage())
+	}
+}

@@ -119,3 +119,17 @@ func TestIsCORSOriginAllowed(t *testing.T) {
 		}
 	}
 }
+
+// TestCORS_ExposesErrorHeaders guards the free-key card on another origin
+// reading why an image request failed.
+func TestCORS_ExposesErrorHeaders(t *testing.T) {
+	const origin = "http://localhost:5173"
+	h := CORS(origin)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {}))
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("GET", "/", nil)
+	req.Header.Set("Origin", origin)
+	h.ServeHTTP(rec, req)
+	if got := rec.Header().Get("Access-Control-Expose-Headers"); got != "X-Error-Reason, X-Error-Status" {
+		t.Fatalf("Expose-Headers: got %q", got)
+	}
+}
