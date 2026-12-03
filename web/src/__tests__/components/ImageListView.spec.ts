@@ -402,6 +402,24 @@ describe('ImageListView', () => {
       expect(wrapper.text()).toContain('Not found as TVDB, Kitsu, MAL')
     })
 
+    it('the hint follows the kind: a logo tries a plain number as TVDB only', async () => {
+      const mocks = makeMocks()
+      mocks.listFn.mockResolvedValue({ ok: true, json: () => Promise.resolve(sampleResponse) })
+      for (const [kind, has, hasNot] of [
+        ['poster', 'tried as TVDB, then Kitsu, then MAL', null],
+        ['logo', 'a plain number is TVDB', 'Kitsu'],
+      ] as const) {
+        const wrapper = mountView(mocks, kind)
+        await flushPromises()
+        await wrapper.findAll('button').find((b) => b.text().includes('Fetch'))!.trigger('click')
+        await flushPromises()
+        const hint = wrapper.find('[data-testid="fetch-auto-hint"]').text()
+        expect(hint).toContain(has)
+        if (hasNot) expect(hint).not.toContain(hasNot)
+        wrapper.unmount()
+      }
+    })
+
     it('rejects an id that no type takes without a request', async () => {
       const mocks = makeMocks()
       const wrapper = await openFetch(mocks, 'not an id!')

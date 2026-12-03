@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
+  normalizeArtworkOrder,
+  parseArtworkOrder as parseArtworkOrderNone,
   ALL_RATING_SOURCES,
   DEFAULT_RATINGS_ORDER,
   parseRatingsOrder,
@@ -134,5 +136,14 @@ describe('enum code → label maps', () => {
     expect(Object.keys(POSITION_LABELS)).toHaveLength(8)
     expect(POSITION_LABELS.bc).toBe('Bottom Center')
     expect(POSITION_LABELS.tr).toBe('Top Right')
+  })
+})
+
+describe('artwork order "none"', () => {
+  it('is every source off, never the default order', () => {
+    expect(parseArtworkOrderNone('none')).toEqual([])
+    expect(normalizeArtworkOrder('none')).toBe('none')
+    expect(normalizeArtworkOrder('')).toBe('t,f,v')
+    expect(normalizeArtworkOrder('f;t')).toBe('f,t')
   })
 })

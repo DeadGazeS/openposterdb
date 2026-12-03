@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { autoIdCandidates, idTypeChoices, idTypeLabel, AUTO_ID_TYPE } from '@/lib/idPlaceholders'
+import { autoIdCandidates, autoIdHint, idTypeChoices, idTypeLabel, AUTO_ID_TYPE } from '@/lib/idPlaceholders'
 
 describe('autoIdCandidates', () => {
   it('reads unambiguous forms from the id itself', () => {
@@ -8,7 +8,7 @@ describe('autoIdCandidates', () => {
     expect(autoIdCandidates('episode-tt0903747-S1E1', 'episode')).toEqual(['imdb'])
     expect(autoIdCandidates('movie-278', 'poster')).toEqual(['tmdb'])
     expect(autoIdCandidates('series-1399', 'backdrop')).toEqual(['tmdb'])
-    expect(autoIdCandidates('episode-1399-S1E1', 'episode')).toEqual(['tmdb'])
+    expect(autoIdCandidates('episode-1399-S1E1', 'episode')).toEqual(['tmdb', 'tvdb'])
   })
 
   it('tries a plain number as TVDB, Kitsu, MAL in that order', () => {
@@ -45,5 +45,17 @@ describe('id type choices', () => {
     expect(idTypeChoices('poster')).toEqual([AUTO_ID_TYPE, 'imdb', 'tmdb', 'tvdb', 'kitsu', 'mal'])
     expect(idTypeChoices('logo')).toEqual([AUTO_ID_TYPE, 'imdb', 'tmdb', 'tvdb'])
     expect(idTypeLabel(AUTO_ID_TYPE)).toBe('Auto')
+  })
+})
+
+describe('autoIdHint', () => {
+  it('follows the candidate order of the kind', () => {
+    expect(autoIdHint('poster')).toContain('a plain number is tried as TVDB, then Kitsu, then MAL')
+    expect(autoIdHint('poster')).toContain('Kitsu slug')
+    expect(autoIdHint('logo')).toContain('a plain number is TVDB')
+    expect(autoIdHint('logo')).not.toContain('Kitsu')
+    expect(autoIdHint('episode')).toContain('episode-<number>-S1E1 is tried as TMDb, then TVDB')
+    expect(autoIdHint('episode')).toContain('a plain number is TVDB')
+    expect(autoIdHint('episode')).not.toContain('MAL')
   })
 })

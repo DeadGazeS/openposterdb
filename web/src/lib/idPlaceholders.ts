@@ -86,7 +86,8 @@ export function idTypeChoices(kind: string): readonly string[] {
 
 // autoIdCandidates lists the id types Auto tries for an id, in order. The form
 // of an id names its type where it is unambiguous (the same rule the server
-// applies to image URLs): tt… is IMDb, movie-… / series-… / episode-… is TMDb.
+// applies to image URLs): tt… is IMDb, movie-… / series-… is TMDb, and
+// episode-<number>-S1E1 is TMDb, then TVDB.
 // A plain number is ambiguous (TVDB, Kitsu, MAL), so those are tried in that
 // order and the dialog shows which one matched. A slug can only be a Kitsu slug.
 //
@@ -97,8 +98,26 @@ export function autoIdCandidates(idValue: string, kind: string): string[] {
   const anime = !ID_TYPES_WITHOUT_KITSU_MAL.has(kind)
   if (/^(tt\d+|episode-tt\d+-[Ss]\d+[Ee]\d+)$/.test(v)) return ['imdb']
   if (/^(movie|series)-\d+$/.test(v)) return ['tmdb']
-  if (/^episode-\d+-[Ss]\d+[Ee]\d+$/.test(v)) return ['tmdb']
+  // A numeric show id is TMDb's or TVDB's: TMDb first, as the server reads it.
+  if (/^episode-\d+-[Ss]\d+[Ee]\d+$/.test(v)) return ['tmdb', 'tvdb']
   if (/^\d+$/.test(v)) return anime ? ['tvdb', 'kitsu', 'mal'] : ['tvdb']
   if (anime && /^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$/.test(v)) return ['kitsu']
   return []
+}
+
+// autoIdHint is the fetch dialog's line under Auto: the id forms the kind takes
+// and the order Auto tries them in, read from autoIdCandidates so the two never
+// disagree.
+export function autoIdHint(kind: string): string {
+  const phrase = (types: string[]) =>
+    types.length === 1 ? idTypeLabel(types[0]!) : `tried as ${types.map(idTypeLabel).join(', then ')}`
+  const parts = kind === 'episode'
+    ? [
+        'tt… / episode-tt…-S1E1 is IMDb',
+        `episode-<number>-S1E1 is ${phrase(autoIdCandidates('episode-1-S1E1', kind))}`,
+      ]
+    : ['tt… is IMDb', 'movie-… / series-… is TMDb']
+  parts.push(`a plain number is ${phrase(autoIdCandidates('1', kind))}`)
+  if (autoIdCandidates('fairy-tail', kind).length > 0) parts.push('any other word is a Kitsu slug')
+  return `Auto reads the type from the id: ${parts.join('; ')}.`
 }

@@ -54,6 +54,7 @@ const defaultSettings = {
   lang: 'en',
   textless: false,
   fanart_available: true,
+  tvdb_available: true,
   ratings_limit: 3,
   ratings_order: 'mal,imdb,lb,rt,rta,mc,tmdb,trakt',
   ratings_exclude: '',

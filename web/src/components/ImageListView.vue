@@ -5,7 +5,7 @@ import { useQuery } from '@tanstack/vue-query'
 import { ChevronRight, ChevronUp, ChevronDown, Eye, Info, Loader2, Download, Trash2 } from 'lucide-vue-next'
 import { titleIdFromCacheValue } from '@/lib/utils'
 import { artworkSourceLabel } from '@/lib/constants'
-import { idTypeExample, idTypeLabel, idTypeChoices, autoIdCandidates, AUTO_ID_TYPE } from '@/lib/idPlaceholders'
+import { idTypeExample, idTypeLabel, idTypeChoices, autoIdCandidates, autoIdHint, AUTO_ID_TYPE } from '@/lib/idPlaceholders'
 import RefreshButton from '@/components/RefreshButton.vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -216,8 +216,8 @@ async function fetchImage() {
   fetchError.value = ''
 
   try {
-    // Auto works the id type out from the id; a plain number is tried as TVDB,
-    // Kitsu and MAL in turn (a 404 moves on, anything else stops).
+    // Auto works the id type out from the id and tries its candidates in turn
+    // (autoIdCandidates: a 404 moves on, anything else stops).
     const auto = fetchIdType.value === AUTO_ID_TYPE
     const types = auto ? autoIdCandidates(idValue, props.kind) : [fetchIdType.value]
     if (types.length === 0) {
@@ -982,7 +982,7 @@ const skeletonClass = computed(() => {
             <Input v-model="fetchIdValue" :placeholder="fetchIdValuePlaceholder" />
           </div>
           <p v-if="fetchIdType === AUTO_ID_TYPE" class="text-xs text-muted-foreground" data-testid="fetch-auto-hint">
-            Auto reads the type from the id: tt… is IMDb, movie-… / series-… is TMDb. A plain number is tried as TVDB, then Kitsu, then MAL.
+            {{ autoIdHint(props.kind) }}
           </p>
           <p v-if="fetchError" class="text-sm text-destructive">{{ fetchError }}</p>
           <div class="flex justify-end">

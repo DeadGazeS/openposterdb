@@ -25,7 +25,8 @@ describe('ArtworkSourcesList', () => {
     await w.find('[data-testid="artwork-down-t"]').trigger('click')
     await flushPromises()
     expect(rowKeys(w)).toEqual(['k', 'm', 'v', 'f', 't'])
-    expect(w.props('modelValue')).toBe('v,f,t')
+    // The edit leaves the source without a key out: it is off.
+    expect(w.props('modelValue')).toBe('v,t')
     w.unmount()
   })
 
@@ -37,29 +38,48 @@ describe('ArtworkSourcesList', () => {
     w.unmount()
   })
 
-  it('explains why the eye of a source without a key is disabled', () => {
-    const w = mountList('t,v', { fanartAvailable: false })
-    const wrap = w.find('[data-testid="artwork-eye-wrap-f"]')
-    const eye = w.find('[data-testid="artwork-eye-f"]')
-    // Focusable, but marked disabled and described by the reason.
-    expect((eye.element as HTMLButtonElement).disabled).toBe(false)
-    expect(eye.attributes('aria-disabled')).toBe('true')
-    expect(eye.attributes('aria-describedby')).toBe('artwork-reason-f')
-    expect(wrap.attributes('title')).toBe('Fanart.tv has no key: skipped')
-    expect(w.find('#artwork-reason-f').text()).toBe('Fanart.tv has no key: skipped')
+  it('hides the eye of a source without a key; it counts as off', () => {
+    const w = mountList('t,f,v', { fanartAvailable: false })
+    expect(w.find('[data-testid="artwork-eye-f"]').exists()).toBe(false)
+    expect(w.find('[data-testid="artwork-no-key-f"]').text()).toBe('no key: off')
+    expect(w.find('[data-testid="artwork-source-f"]').text()).not.toMatch(/^\d/)
+    expect(w.find('[data-testid="artwork-source-v"]').text()).toMatch(/^2TheTVDB/)
+    expect(w.find('[data-testid="artwork-none-warning"]').exists()).toBe(false)
     w.unmount()
   })
 
-  it('explains why the last source on cannot be switched off', () => {
+  it('lets every source go off: the order is "none" and a warning says so', async () => {
     const w = mountList('t')
-    const wrap = w.find('[data-testid="artwork-eye-wrap-t"]')
-    expect(wrap.attributes('title')).toBe('At least one source has to stay on')
-    expect(w.find('#artwork-reason-t').text()).toBe('At least one source has to stay on')
-    // An eye that works has no reason and stays out of the tab order wrapper.
-    const other = w.find('[data-testid="artwork-eye-wrap-k"]')
-    expect(other.attributes('title')).toBe('Switch on')
-    expect(w.find('[data-testid="artwork-eye-k"]').attributes('aria-disabled')).toBeUndefined()
-    expect(w.find('#artwork-reason-k').exists()).toBe(false)
+    expect(w.find('[data-testid="artwork-eye-wrap-t"]').attributes('title')).toBe('Switch off')
+    await w.find('[data-testid="artwork-eye-t"]').trigger('click')
+    await flushPromises()
+    expect(w.props('modelValue')).toBe('none')
+    expect(w.find('[data-testid="artwork-none-warning"]').text()).toContain('No artwork source is on')
+    // Switching one on again ends it.
+    await w.find('[data-testid="artwork-eye-k"]').trigger('click')
+    await flushPromises()
+    expect(w.props('modelValue')).toBe('k')
+    expect(w.find('[data-testid="artwork-none-warning"]').exists()).toBe(false)
+    w.unmount()
+  })
+
+  it('keeps the warning live region in the DOM so the warning is announced', async () => {
+    const w = mountList('t')
+    const region = w.find('[data-testid="artwork-none-status"]')
+    expect(region.exists()).toBe(true)
+    expect(region.attributes('role')).toBe('status')
+    expect(region.text()).toBe('')
+    await w.find('[data-testid="artwork-eye-t"]').trigger('click')
+    await flushPromises()
+    // The same element, now carrying the text.
+    expect(w.find('[data-testid="artwork-none-status"]').element).toBe(region.element)
+    expect(region.find('[data-testid="artwork-none-warning"]').text()).toContain('No artwork source is on')
+    w.unmount()
+  })
+
+  it('warns when only sources without a key are on', () => {
+    const w = mountList('f', { fanartAvailable: false })
+    expect(w.find('[data-testid="artwork-none-warning"]').exists()).toBe(true)
     w.unmount()
   })
 

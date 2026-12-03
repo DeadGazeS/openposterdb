@@ -21,7 +21,7 @@ import ArtworkSourcesList from '@/components/ArtworkSourcesList.vue'
 import { Input } from '@/components/ui/input'
 import KindSettingsPanel from '@/components/KindSettingsPanel.vue'
 import type { PreviewKind, PreviewParams, RenderSettings, SaveSettingsPayload, SourceColors } from '@/lib/settings'
-import { LANGUAGES, ALL_RATING_SOURCES, parseArtworkOrder, RATING_COLOR_ROWS, SOURCE_BADGE_SAMPLES, parseRatingsOrder, parseRatingsExclude } from '@/lib/constants'
+import { LANGUAGES, ALL_RATING_SOURCES, parseArtworkOrder, normalizeArtworkOrder, RATING_COLOR_ROWS, SOURCE_BADGE_SAMPLES, parseRatingsOrder, parseRatingsExclude } from '@/lib/constants'
 import type { ImageLayout } from '@/lib/layout'
 import { parseLayout, layoutToJSON, layoutTotal } from '@/lib/layout'
 import { apiUrl, colorsQuery } from '@/lib/api'
@@ -231,7 +231,7 @@ let syncing = false
 
 function editsSnapshot() {
   return {
-    artwork_order: parseArtworkOrder(editArtworkOrder.value).join(','),
+    artwork_order: normalizeArtworkOrder(editArtworkOrder.value),
     original_lang_first: editOriginalLangFirst.value,
     title_logo: editTitleLogo.value,
     title_logo_position: editTitleLogoPosition.value,
@@ -289,7 +289,7 @@ function editsSnapshot() {
 
 function settingsSnapshot(s: RenderSettings) {
   return {
-    artwork_order: parseArtworkOrder(artworkOrderOf(s)).join(','),
+    artwork_order: normalizeArtworkOrder(artworkOrderOf(s)),
     original_lang_first: s.original_lang_first ?? false,
     title_logo: s.title_logo ?? false,
     title_logo_position: s.title_logo_position ?? 'auto',
@@ -401,7 +401,7 @@ async function save() {
   try {
     const err = await props.saveSettings({
       image_source: editSource.value,
-      artwork_order: parseArtworkOrder(editArtworkOrder.value).join(','),
+      artwork_order: normalizeArtworkOrder(editArtworkOrder.value),
       original_lang_first: editOriginalLangFirst.value,
       title_logo: editTitleLogo.value,
       title_logo_position: editTitleLogoPosition.value,

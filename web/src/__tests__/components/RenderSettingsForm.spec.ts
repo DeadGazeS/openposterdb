@@ -20,6 +20,7 @@ const defaultSettings: RenderSettings = {
   lang: 'en',
   textless: false,
   fanart_available: true,
+  tvdb_available: true,
   ratings_limit: 3,
   ratings_order: 'mal,imdb,lb,rt,rta,mc,tmdb,trakt',
   ratings_exclude: '',
@@ -395,24 +396,15 @@ describe('RenderSettingsForm', () => {
     expect(saveSettings).toHaveBeenCalledWith(expect.objectContaining({ artwork_order: 'f,t,v', image_source: 'f' }))
   })
 
-  it('keeps at least one source on', () => {
-    const wrapper = mountForm({ artwork_order: 't' })
-    expect(wrapper.find('[data-testid="artwork-eye-t"]').attributes('aria-disabled')).toBe('true')
-  })
-
-  it('locks a source without a key: no switching, no moving, no position, stored order kept', async () => {
+  it('hides the eye of a source without a key; the server drops it on save', async () => {
     const { wrapper, saveSettings, save } = mountAndSave({ fanart_available: false, tvdb_available: true })
     const btn = (id: string) => wrapper.find(`[data-testid="${id}"]`).element as HTMLButtonElement
-    expect(wrapper.find('[data-testid="artwork-eye-f"]').attributes('aria-disabled')).toBe('true')
-    // Focusable but inert: a click changes nothing.
-    await wrapper.find('[data-testid="artwork-eye-f"]').trigger('click')
-    expect(wrapper.find('[data-testid="artwork-eye-f"]').attributes('aria-pressed')).toBe('true')
+    expect(wrapper.find('[data-testid="artwork-eye-f"]').exists()).toBe(false)
     expect(btn('artwork-up-f').disabled).toBe(true)
     expect(btn('artwork-down-f').disabled).toBe(true)
-    // Skipped by the walk: TheTVDB is the 2nd source asked, Fanart.tv has no number.
+    // Off for the walk: TheTVDB is the 2nd source asked, Fanart.tv has no number.
     expect(wrapper.find('[data-testid="artwork-source-v"]').text()).toMatch(/^2TheTVDB/)
     expect(wrapper.find('[data-testid="artwork-source-f"]').text()).not.toMatch(/^\d/)
-    // It keeps its place in the saved order (no new image cache key).
     await wrapper.find('[data-testid="textless-checkbox"]').setValue(true)
     await flushPromises()
     await save()
@@ -429,13 +421,54 @@ describe('RenderSettingsForm', () => {
     expect(saveSettings).toHaveBeenCalledWith(expect.objectContaining({ artwork_order: 'k,m' }))
   })
 
-  it('keeps the last source on: an empty list would mean the default order', async () => {
-    const wrapper = mountForm({ artwork_order: 'k' })
-    const eye = wrapper.find('[data-testid="artwork-eye-k"]')
-    expect(eye.attributes('aria-disabled')).toBe('true')
-    await eye.trigger('click')
-    expect(eye.attributes('aria-pressed')).toBe('true')
-    expect(wrapper.find('[data-testid="artwork-eye-wrap-k"]').attributes('title')).toBe('At least one source has to stay on')
+  it('saves "none" when every source is off', async () => {
+    const { wrapper, saveSettings, save } = mountAndSave({ artwork_order: 'k' })
+    await wrapper.find('[data-testid="artwork-eye-k"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="artwork-none-warning"]').exists()).toBe(true)
+    await save()
+    expect(saveSettings).toHaveBeenCalledWith(expect.objectContaining({ artwork_order: 'none' }))
+  })
+
+  // The rows of the artwork source list, top to bottom, with their eye state.
+  function artworkRows(wrapper: ReturnType<typeof mount>) {
+    return wrapper.findAll('[data-testid^="artwork-source-"]')
+      .map((r) => r.attributes('data-testid')!.slice('artwork-source-'.length))
+      .filter((k) => /^[a-z]$/.test(k))
+      .map((k) => `${k}:${wrapper.find(`[data-testid="artwork-eye-${k}"]`).attributes('aria-pressed') ?? '-'}`)
+  }
+
+  it('Discard puts a reordered and toggled source list back as loaded', async () => {
+    const { wrapper } = mountAndSave({ artwork_order: 't,f,v', fanart_available: true, tvdb_available: true })
+    await flushPromises()
+    const loaded = artworkRows(wrapper)
+    expect(loaded).toHaveLength(5)
+    await wrapper.find('[data-testid="artwork-up-f"]').trigger('click')
+    await wrapper.find('[data-testid="artwork-eye-k"]').trigger('click')
+    await wrapper.find('[data-testid="artwork-eye-v"]').trigger('click')
+    await flushPromises()
+    expect(artworkRows(wrapper)).not.toEqual(loaded)
+    await wrapper.find('[data-testid="discard-settings-button"]').trigger('click')
+    await flushPromises()
+    expect(artworkRows(wrapper)).toEqual(loaded)
+    expect(wrapper.find('[data-testid="discard-settings-button"]').exists()).toBe(false)
+  })
+
+  it('Discard after switching a source on goes back to a loaded "none"', async () => {
+    const { wrapper } = mountAndSave({ artwork_order: 'none', fanart_available: true, tvdb_available: true })
+    await flushPromises()
+    const loaded = artworkRows(wrapper)
+    expect(loaded).toHaveLength(5)
+    expect(loaded.every((r) => r.endsWith(':false'))).toBe(true)
+    expect(wrapper.find('[data-testid="artwork-none-warning"]').exists()).toBe(true)
+    await wrapper.find('[data-testid="artwork-eye-t"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="artwork-none-warning"]').exists()).toBe(false)
+    await wrapper.find('[data-testid="discard-settings-button"]').trigger('click')
+    await flushPromises()
+    expect(artworkRows(wrapper)).toEqual(loaded)
+    expect(wrapper.find('[data-testid="artwork-none-warning"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="discard-settings-button"]').exists()).toBe(false)
   })
 
   it('lets TMDB go off even when the only other source on has no key', () => {

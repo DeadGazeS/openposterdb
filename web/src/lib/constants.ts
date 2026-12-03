@@ -166,8 +166,15 @@ export const ARTWORK_SOURCES = [
 
 export const DEFAULT_ARTWORK_ORDER = 't,f,v'
 
-/** The enabled sources of an `artwork_order` value, in order (unknown and repeated letters dropped). */
+/** The `artwork_order` value with every source switched off (images get an error image). */
+export const ARTWORK_ORDER_NONE = 'none'
+
+/**
+ * The enabled sources of an `artwork_order` value, in order (unknown and
+ * repeated letters dropped). Empty for "none"; an empty value is the default.
+ */
 export function parseArtworkOrder(value: string | undefined): string[] {
+  if ((value ?? '').trim().toLowerCase() === ARTWORK_ORDER_NONE) return []
   const seen = new Set<string>()
   const out: string[] = []
   for (const tok of (value ?? '').toLowerCase().split(/[\s,;]+/)) {
@@ -177,6 +184,12 @@ export function parseArtworkOrder(value: string | undefined): string[] {
     }
   }
   return out.length ? out : DEFAULT_ARTWORK_ORDER.split(',')
+}
+
+/** An `artwork_order` value in its stored form: "t,f,v", or "none" when every source is off. */
+export function normalizeArtworkOrder(value: string | undefined): string {
+  const keys = parseArtworkOrder(value)
+  return keys.length ? keys.join(',') : ARTWORK_ORDER_NONE
 }
 
 /** Display name of an artwork source letter ("f" → "Fanart.tv"); "—" when unknown (older renders). */
