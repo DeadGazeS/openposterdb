@@ -48,7 +48,7 @@ The decision logic (`ocr/check.py`) is tested without models; the service tests 
 
 ```bash
 # from the repo root, Git Bash
-MSYS_NO_PATHCONV=1 docker run --rm -u root -v "$(pwd -W)/ocr/tests:/app/tests:ro" \
+MSYS_NO_PATHCONV=1 docker run --rm --entrypoint "" -u root -v "$(pwd -W)/ocr/tests:/app/tests:ro" \
   openposterdb-ocr:local sh -c "pip install -q pytest >/dev/null &&
     export HTTPS_PROXY=http://127.0.0.1:9 HTTP_PROXY=http://127.0.0.1:9 NO_PROXY=127.0.0.1,localhost &&
     runuser -u ocr -- python -m pytest -q -p no:cacheprovider tests"

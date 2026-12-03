@@ -13,8 +13,12 @@ COPY check.py engine.py server.py warm.py ./
 RUN python warm.py
 
 RUN useradd -r -u 10001 ocr && mkdir /models && chown ocr /models
-USER ocr
+# Starts as root only to fix the ownership of /models (bind mounts are created
+# root-owned), then runs the service as the ocr user.
+COPY entrypoint.sh /entrypoint.sh
+RUN chmod +x /entrypoint.sh
 VOLUME /models
 EXPOSE 8000
 HEALTHCHECK --interval=10s --timeout=3s --retries=12 CMD curl -sf http://localhost:8000/health || exit 1
+ENTRYPOINT ["/entrypoint.sh"]
 CMD ["python", "server.py"]
