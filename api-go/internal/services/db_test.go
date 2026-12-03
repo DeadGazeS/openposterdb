@@ -379,14 +379,44 @@ func TestParseGlobalRenderSettings_UseKitsuMALRoundTrip(t *testing.T) {
 	}
 }
 
-// TestParseGlobalRenderSettings_UseKitsuMALDefaultsToTrue guards the other
-// direction: omitting the keys (never saved yet) must still default to true,
-// matching DefaultRenderSettings.
-func TestParseGlobalRenderSettings_UseKitsuMALDefaultsToTrue(t *testing.T) {
-	globals := map[string]string{"image_source": "t"}
-	s := ParseGlobalRenderSettings(globals)
-	if !s.UseKitsu || !s.UseMAL {
-		t.Errorf("UseKitsu/UseMAL should default to true when absent from globals, got %v/%v", s.UseKitsu, s.UseMAL)
+// TestParseGlobalRenderSettings_ArtworkOrderDefault: a fresh install (nothing
+// stored) has Kitsu and MAL off, TMDB then Fanart.tv then TheTVDB.
+func TestParseGlobalRenderSettings_ArtworkOrderDefault(t *testing.T) {
+	s := ParseGlobalRenderSettings(map[string]string{"lang": "en"})
+	if s.ArtworkOrder != "t,f,v" {
+		t.Errorf("ArtworkOrder = %q, want t,f,v", s.ArtworkOrder)
+	}
+	if s.ArtworkEnabled(ArtworkKitsu) || s.ArtworkEnabled(ArtworkMAL) {
+		t.Error("Kitsu and MAL must be off by default")
+	}
+}
+
+// TestParseGlobalRenderSettings_LegacyArtworkOrder: settings saved before the
+// source list keep their behaviour.
+func TestParseGlobalRenderSettings_LegacyArtworkOrder(t *testing.T) {
+	cases := []struct {
+		name    string
+		globals map[string]string
+		want    string
+	}{
+		{"image_source t", map[string]string{"image_source": "t"}, "t,f,v"},
+		{"image_source f", map[string]string{"image_source": "f"}, "f,t,v"},
+		// The old default anime_artwork=id never used Kitsu/MAL for IMDb/TMDB/TVDB ids.
+		{"kitsu and mal on, match the id", map[string]string{"image_source": "t", "use_kitsu": "true", "use_mal": "true"}, "t,f,v"},
+		{"prefer kitsu", map[string]string{"image_source": "t", "use_kitsu": "true", "use_mal": "true", "anime_artwork": "kitsu"}, "k,m,t,f,v"},
+		{"prefer mal", map[string]string{"image_source": "t", "use_kitsu": "true", "use_mal": "true", "anime_artwork": "mal"}, "m,k,t,f,v"},
+		{"only mal, fanart first", map[string]string{"image_source": "f", "use_kitsu": "false", "use_mal": "true", "anime_artwork": "mal"}, "m,f,t,v"},
+		{"new key wins", map[string]string{"image_source": "f", "use_kitsu": "true", "artwork_order": "v,t"}, "v,t"},
+		// Unsaved checkboxes had the old default (on): "prefer Kitsu" alone
+		// still meant Kitsu, then MAL.
+		{"prefer kitsu, checkboxes never saved", map[string]string{"anime_artwork": "kitsu"}, "k,m,t,f,v"},
+		{"prefer mal, image_source only", map[string]string{"image_source": "t", "anime_artwork": "mal"}, "m,k,t,f,v"},
+		{"nothing stored", map[string]string{}, "t,f,v"},
+	}
+	for _, c := range cases {
+		if got := ParseGlobalRenderSettings(c.globals).ArtworkOrder; got != c.want {
+			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
+		}
 	}
 }
 
@@ -409,31 +439,45 @@ func TestAnimeArtwork_GlobalRoundTrip(t *testing.T) {
 	}
 }
 
-// TestAnimeArtwork_CacheSuffix: defaults leave the image cache key unchanged
-// (no mass re-render); each non-default Kitsu/MAL choice adds its token.
-func TestAnimeArtwork_CacheSuffix(t *testing.T) {
+// TestArtworkOrder_CacheSuffix: the default order and the one image_source=f
+// stood for leave the image cache key unchanged (no mass re-render); any other
+// order, the original-language option and the title logo add their token.
+func TestArtworkOrder_CacheSuffix(t *testing.T) {
 	base := DefaultRenderSettings()
 	def := SettingsCacheSuffix(&base, "poster", nil)
-	for _, tok := range []string{".nk", ".nm", ".ak", ".am"} {
-		if strings.Contains(def, tok) {
-			t.Errorf("default suffix %q contains %s", def, tok)
-		}
+	if strings.Contains(def, ".ao") || strings.Contains(def, ".olf") || strings.Contains(def, ".tl") {
+		t.Errorf("default suffix %q has an artwork token", def)
+	}
+	fanartFirst := DefaultRenderSettings()
+	fanartFirst.ArtworkOrder = "f,t,v"
+	if got := SettingsCacheSuffix(&fanartFirst, "poster", nil); got != def {
+		t.Errorf("f,t,v: got %q, want the default %q", got, def)
 	}
 	cases := []struct {
 		mod func(*RenderSettings)
 		tok string
 	}{
-		{func(s *RenderSettings) { s.UseKitsu = false }, ".nk"},
-		{func(s *RenderSettings) { s.UseMAL = false }, ".nm"},
-		{func(s *RenderSettings) { s.AnimeArtwork = AnimeArtworkKitsu }, ".ak"},
-		{func(s *RenderSettings) { s.AnimeArtwork = AnimeArtworkMAL }, ".am"},
+		{func(s *RenderSettings) { s.ArtworkOrder = "k,m,t,f,v" }, ".aokmtfv"},
+		{func(s *RenderSettings) { s.ArtworkOrder = "t" }, ".aot"},
+		{func(s *RenderSettings) { s.OriginalLangFirst = true }, ".olf"},
+		{func(s *RenderSettings) { s.Textless, s.TitleLogo = true, true }, ".tla70"},
 	}
 	for _, c := range cases {
 		s := DefaultRenderSettings()
 		c.mod(&s)
-		if got := SettingsCacheSuffix(&s, "poster", nil); got != def+c.tok {
-			t.Errorf("got %q, want %q", got, def+c.tok)
+		got := SettingsCacheSuffix(&s, "poster", nil)
+		if !strings.Contains(got, c.tok) {
+			t.Errorf("got %q, want it to contain %q", got, c.tok)
 		}
+	}
+	// A title logo without textless adds nothing; backdrops ignore the language order.
+	s := DefaultRenderSettings()
+	s.TitleLogo, s.OriginalLangFirst = true, true
+	if got := SettingsCacheSuffix(&s, "poster", nil); strings.Contains(got, ".tl") {
+		t.Errorf("title logo without textless: %q", got)
+	}
+	if got := SettingsCacheSuffix(&s, "backdrop", nil); strings.Contains(got, ".olf") {
+		t.Errorf("backdrop: %q", got)
 	}
 }
 

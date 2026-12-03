@@ -213,3 +213,19 @@ func TestFromEnv_ImageQualityClamped(t *testing.T) {
 		}
 	}
 }
+
+func TestOCRURL(t *testing.T) {
+	t.Setenv("OCR_URL", "")
+	t.Setenv("OCR_ENABLED", "")
+	if got := ocrURL(); got != "" {
+		t.Errorf("both unset: got %q, want off", got)
+	}
+	t.Setenv("OCR_ENABLED", "true")
+	if got := ocrURL(); got != "http://openposterdb-ocr:8000" {
+		t.Errorf("OCR_ENABLED: got %q", got)
+	}
+	t.Setenv("OCR_URL", " http://ocr.lan:9000 ")
+	if got := ocrURL(); got != "http://ocr.lan:9000" {
+		t.Errorf("OCR_URL overrides: got %q", got)
+	}
+}

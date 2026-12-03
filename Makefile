@@ -1,4 +1,4 @@
-.PHONY: build up up-fast down restart rebuild nuke logs clean shell env pull
+.PHONY: build up up-ocr up-fast down restart rebuild nuke logs clean shell env pull
 
 COMPOSE := docker compose
 FILES  := -f docker-compose.yml -f docker-compose.local.yml
@@ -23,6 +23,11 @@ rebuild: nuke build
 up: env
 	$(COMPOSE) $(FILES) build --build-arg APP_VERSION=$(APP_VERSION)
 	$(COMPOSE) $(FILES) up -d
+
+# Like `up`, plus the optional text check service (set OCR_ENABLED=true in the env file).
+up-ocr: env
+	$(COMPOSE) $(FILES) --profile ocr build --build-arg APP_VERSION=$(APP_VERSION)
+	$(COMPOSE) $(FILES) --profile ocr up -d
 
 up-fast:
 	$(COMPOSE) $(FILES) up -d

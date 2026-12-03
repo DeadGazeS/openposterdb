@@ -149,19 +149,19 @@ func (s *AppState) imageDeps() handlers.ImageDeps {
 	s.clientsMu.RLock()
 	defer s.clientsMu.RUnlock()
 	return handlers.ImageDeps{
-		DB:              s.DB,
-		Config:          s.imageServeConfig(),
-		TMDB:            s.TMDB,
-		OMDB:            s.OMDB,
-		MDBList:         s.MDBList,
-		Trakt:           s.Trakt,
-		Fanart:          s.Fanart,
-		Kitsu:           s.Kitsu,
-		AniList:         s.AniList,
-		Mappings:        s.Mappings,
-		TVDB:            s.TVDB,
-		CDNHashes:       s.CDNHashes,
-		LastUsed:        s.lastUsedRecorder(),
+		DB:        s.DB,
+		Config:    s.imageServeConfig(),
+		TMDB:      s.TMDB,
+		OMDB:      s.OMDB,
+		MDBList:   s.MDBList,
+		Trakt:     s.Trakt,
+		Fanart:    s.Fanart,
+		Kitsu:     s.Kitsu,
+		AniList:   s.AniList,
+		Mappings:  s.Mappings,
+		TVDB:      s.TVDB,
+		CDNHashes: s.CDNHashes,
+		LastUsed:  s.lastUsedRecorder(),
 	}
 }
 
@@ -215,4 +215,11 @@ func (s *AppState) fanartAvailable() bool {
 	s.clientsMu.RLock()
 	defer s.clientsMu.RUnlock()
 	return s.Fanart != nil
+}
+
+// tvdbAvailable reports whether a TheTVDB client is configured.
+func (s *AppState) tvdbAvailable() bool {
+	s.clientsMu.RLock()
+	defer s.clientsMu.RUnlock()
+	return s.TVDB != nil
 }

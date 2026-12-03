@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	neturl "net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -452,6 +453,15 @@ func tvdbLanguageChain(code string) []string {
 // untagged → any; backgrounds (and textless posters) prefer untagged art
 // first. "" when the record has none of that type.
 func SelectTVDBArtwork(r *TVDBRecord, kind, lang string, textless bool) string {
+	return SelectTVDBArtworkOpts(r, kind, lang, "", textless, false, false)
+}
+
+// SelectTVDBArtworkOpts is SelectTVDBArtwork with the artwork options:
+// originalLang (TMDB's original_language, 2 letters) joins the language chain
+// after the requested language, before English with originalFirst; with
+// textlessOnly only untagged art of the poster type qualifies ("" otherwise,
+// so the caller can ask the next source).
+func SelectTVDBArtworkOpts(r *TVDBRecord, kind, lang, originalLang string, textless, originalFirst, textlessOnly bool) string {
 	if r == nil {
 		return ""
 	}
@@ -502,10 +512,24 @@ func SelectTVDBArtwork(r *TVDBRecord, kind, lang string, textless bool) string {
 	}
 	untagged := func(l *string) bool { return l == nil || *l == "" }
 	var tiers []func(*string) bool
-	if kind == "backdrop" || textless {
+	if kind == "backdrop" || textless || textlessOnly {
 		tiers = append(tiers, untagged)
 	}
-	for _, code := range tvdbLanguageChain(TVDBLanguage(lang)) {
+	if textlessOnly && kind != "backdrop" {
+		return best(untagged)
+	}
+	chain := tvdbLanguageChain(TVDBLanguage(lang))
+	if originalLang != "" {
+		orig := TVDBLanguage(originalLang)
+		if !slices.Contains(chain, orig) {
+			at := len(chain)
+			if originalFirst && len(chain) > 1 && chain[len(chain)-1] == "eng" {
+				at = len(chain) - 1 // before the trailing English
+			}
+			chain = slices.Insert(chain, at, orig)
+		}
+	}
+	for _, code := range chain {
 		tiers = append(tiers, func(l *string) bool { return l != nil && *l == code })
 	}
 	tiers = append(tiers, untagged, func(*string) bool { return true })

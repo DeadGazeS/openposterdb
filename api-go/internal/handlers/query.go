@@ -9,6 +9,11 @@ import (
 )
 
 type ImageQuery struct {
+	// NoErrorImage: ?errorImage=0 (or false). A failure answers its real
+	// status as JSON instead of the error image (clients that probe with
+	// HEAD). Not a render setting: never part of a cache key.
+	NoErrorImage bool `json:"-"`
+
 	Fallback       *string `json:"fallback"`
 	Lang           *string `json:"lang"`
 	ImageSize      *string `json:"imageSize"`
@@ -33,6 +38,14 @@ type ImageQuery struct {
 	EdgeInsetX     *int32  `json:"edge_inset_x"`
 	EdgeInsetY     *int32  `json:"edge_inset_y"`
 
+	// Artwork sources and language order, title logo on textless posters.
+	ArtworkOrder      *string `json:"artwork_order"`
+	OriginalLangFirst *bool   `json:"original_lang_first"`
+	TitleLogo         *bool   `json:"title_logo"`
+	TitleLogoPosition *string `json:"title_logo_position"`
+	TitleLogoSize     *int32  `json:"title_logo_size"`
+	TitleLogoKitsuMAL *bool   `json:"title_logo_kitsu_mal"`
+
 	// Legacy (Rust-era) aliases, mapped onto the current settings:
 	// position / split / badge_direction → layout (LayoutFromLegacy),
 	// badge_background d|k|t|n → badge alpha, badge_size xs..xl → percent.
@@ -51,7 +64,9 @@ func (q *ImageQuery) HasOverrides() bool {
 		q.BadgeWidth != nil || q.BadgeHeight != nil ||
 		q.Layout != nil || q.ImageSource != nil || q.Textless != nil ||
 		q.Blur != nil || q.Fit != nil ||
-		q.EdgeInsetX != nil || q.EdgeInsetY != nil
+		q.EdgeInsetX != nil || q.EdgeInsetY != nil ||
+		q.ArtworkOrder != nil || q.OriginalLangFirst != nil ||
+		q.TitleLogo != nil || q.TitleLogoPosition != nil || q.TitleLogoSize != nil || q.TitleLogoKitsuMAL != nil
 }
 
 // kindRenderRefs points at the per-kind RenderSettings fields a query override
@@ -244,6 +259,32 @@ func applyQueryOverrides(settings *services.RenderSettings, query *ImageQuery, k
 
 	if query.ImageSource != nil {
 		s.ImageSource = services.ParseImageSource(*query.ImageSource)
+		// The old ?image_source= / ?poster_source= stands for an artwork
+		// order: Fanart.tv first or TMDB first, Kitsu/MAL as the settings
+		// have them.
+		s.ArtworkOrder = services.ArtworkOrderWithImageSource(&s, string(s.ImageSource))
+	}
+	// ?artwork_order=t,f,v wins over the old parameter. Only a valid list
+	// counts (parsed values only reach the cache key).
+	if query.ArtworkOrder != nil && services.ValidateArtworkOrder(*query.ArtworkOrder) == nil {
+		s.ArtworkOrder = services.NormalizeArtworkOrder(*query.ArtworkOrder)
+	}
+	if query.OriginalLangFirst != nil {
+		s.OriginalLangFirst = *query.OriginalLangFirst
+	}
+	if kind == "poster" {
+		if query.TitleLogo != nil {
+			s.TitleLogo = *query.TitleLogo
+		}
+		if query.TitleLogoKitsuMAL != nil {
+			s.TitleLogoKitsuMAL = *query.TitleLogoKitsuMAL
+		}
+		if query.TitleLogoPosition != nil {
+			s.TitleLogoPosition = services.ParseTitleLogoPosition(*query.TitleLogoPosition)
+		}
+		if query.TitleLogoSize != nil {
+			s.TitleLogoSize = services.ClampTitleLogoSize(*query.TitleLogoSize)
+		}
 	}
 
 	return &s
@@ -262,6 +303,9 @@ func parseImageQuery(r *http.Request) *ImageQuery {
 
 	if v := q.Get("fallback"); v != "" {
 		query.Fallback = &v
+	}
+	if v := q.Get("errorImage"); v == "0" || v == "false" {
+		query.NoErrorImage = true
 	}
 	if v := q.Get("lang"); v != "" {
 		query.Lang = &v
@@ -368,6 +412,30 @@ func parseImageQuery(r *http.Request) *ImageQuery {
 	}
 	if v := q.Get("fit"); v != "" {
 		query.Fit = &v
+	}
+	if v := q.Get("artwork_order"); v != "" {
+		query.ArtworkOrder = &v
+	}
+	if v := q.Get("original_lang_first"); v != "" {
+		b := v == "true" || v == "1"
+		query.OriginalLangFirst = &b
+	}
+	if v := q.Get("title_logo"); v != "" {
+		b := v == "true" || v == "1"
+		query.TitleLogo = &b
+	}
+	if v := q.Get("title_logo_kitsu_mal"); v != "" {
+		b := v == "true" || v == "1"
+		query.TitleLogoKitsuMAL = &b
+	}
+	if v := q.Get("title_logo_position"); v != "" {
+		query.TitleLogoPosition = &v
+	}
+	if v := q.Get("title_logo_size"); v != "" {
+		var n int32
+		if _, err := fmt.Sscanf(v, "%d", &n); err == nil {
+			query.TitleLogoSize = &n
+		}
 	}
 	if v := q.Get("edge_inset_x"); v != "" {
 		var n int32

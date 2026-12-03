@@ -252,17 +252,63 @@ describe('FreeApiKeyCard', () => {
     expect(img.attributes('src')).toBe(blobUrl)
   })
 
-  it('handleFetch shows "Not found" error on 404', async () => {
+  // The image route answers a failure with a 200 error image; the status the
+  // failure would have had is in X-Error-Status.
+  const errorImage = (status: number, reason: string) => ({
+    ok: true,
+    status: 200,
+    headers: new Headers({ 'X-Error-Status': String(status), 'X-Error-Reason': reason }),
+    blob: () => Promise.resolve(new Blob(['err'])),
+  })
+
+  it('handleFetch shows "Not found" error for a not-found error image', async () => {
     vi.stubGlobal(
       'fetch',
-      vi.fn().mockResolvedValue({ ok: false, status: 404 }),
+      vi.fn().mockResolvedValue(errorImage(404, 'Title not found')),
     )
 
     const wrapper = mountCard(true)
     await wrapper.find('form').trigger('submit')
     await flushPromises()
 
-    expect(wrapper.text()).toContain('Not found')
+    expect(wrapper.text()).toContain('Title not found')
+  })
+
+  it('handleFetch shows the server reason of a not-found, not a generic text', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(errorImage(404, 'No poster artwork available for this title')))
+    const wrapper = mountCard(true)
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.text()).toContain('No poster artwork available for this title')
+    expect(wrapper.text()).not.toContain('check the ID')
+  })
+
+  it('handleFetch shows the error field of a non-OK JSON response', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: false,
+      status: 400,
+      headers: new Headers({ 'Content-Type': 'application/json' }),
+      text: () => Promise.resolve('{"error":"invalid lang parameter"}'),
+    }))
+    const wrapper = mountCard(true)
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.text()).toContain('invalid lang parameter')
+    expect(wrapper.text()).not.toContain('Server error (400)')
+  })
+
+  it('handleFetch shows the reason of any other error image', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(errorImage(504, 'A provider did not answer in time, try again later')),
+    )
+
+    const wrapper = mountCard(true)
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('A provider did not answer in time')
+    expect(wrapper.find('img[alt="Fetched result"]').exists()).toBe(false)
   })
 
   it('handleFetch shows generic error on network failure', async () => {
@@ -307,23 +353,105 @@ describe('FreeApiKeyCard', () => {
 
     // Set poster-only controls and general image controls
     await setSelectById(wrapper, 'free-badge-direction', 'v')
-    await setSelectById(wrapper, 'free-image-source', 'f')
+    await wrapper.find('[data-testid="free-custom-artwork-order"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-testid="artwork-up-f"]').trigger('click')
     await setSelectById(wrapper, 'free-textless', 'true')
     expect(findCurlCode(wrapper).text()).toContain('badge_direction=v')
-    expect(findCurlCode(wrapper).text()).toContain('image_source=f')
+    expect(findCurlCode(wrapper).text()).toContain('artwork_order=f%2Ct%2Cv')
     expect(findCurlCode(wrapper).text()).toContain('textless=true')
 
     // Switch to logo — poster-only controls should reset, source persists
     await setSelectById(wrapper, 'free-image-type', 'logo')
     expect(findCurlCode(wrapper).text()).not.toContain('badge_direction=')
     expect(findCurlCode(wrapper).text()).not.toContain('textless=')
-    expect(findCurlCode(wrapper).text()).toContain('image_source=f')
+    expect(findCurlCode(wrapper).text()).toContain('artwork_order=f%2Ct%2Cv')
 
     // Switch back to poster — poster-only controls at defaults, source still set
     await setSelectById(wrapper, 'free-image-type', 'poster')
     expect(findCurlCode(wrapper).text()).not.toContain('badge_direction=')
     expect(findCurlCode(wrapper).text()).not.toContain('textless=')
-    expect(findCurlCode(wrapper).text()).toContain('image_source=f')
+    expect(findCurlCode(wrapper).text()).toContain('artwork_order=f%2Ct%2Cv')
+  })
+
+  it('sends no artwork_order until a custom order differs from the default', async () => {
+    const wrapper = mountCard(true)
+    expect(findCurlCode(wrapper).text()).not.toContain('artwork_order')
+    await wrapper.find('[data-testid="free-custom-artwork-order"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="artwork-sources"]').exists()).toBe(true)
+    expect(findCurlCode(wrapper).text()).not.toContain('artwork_order')
+    await wrapper.find('[data-testid="artwork-eye-k"]').trigger('click')
+    expect(findCurlCode(wrapper).text()).toContain('artwork_order=k%2Ct%2Cf%2Cv')
+  })
+
+  it('hides the eye of a source the server has no key for', async () => {
+    const wrapper = mountCard(true, makeDefaults({ fanart_available: false, tvdb_available: true }))
+    await wrapper.find('[data-testid="free-custom-artwork-order"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="artwork-eye-f"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="artwork-no-key-f"]').exists()).toBe(true)
+  })
+
+  it('Auto is the default id type; the curl shows the type the id names', async () => {
+    const wrapper = mountCard(true)
+    expect(findCurlCode(wrapper).text()).toContain('/imdb/poster-default/tt0013442.jpg')
+    await wrapper.find('input#free-id-value').setValue('movie-278')
+    expect(findCurlCode(wrapper).text()).toContain('/tmdb/poster-default/movie-278.jpg')
+  })
+
+  it('Auto tries a plain number as TVDB, then Kitsu, then MAL', async () => {
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:x')
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(errorImage(404, 'Title not found'))
+      .mockResolvedValueOnce({ ok: true, status: 200, headers: new Headers(), blob: () => Promise.resolve(new Blob(['img'])) })
+    vi.stubGlobal('fetch', fetchMock)
+    const wrapper = mountCard(true)
+    await wrapper.find('input#free-id-value').setValue('13658')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(fetchMock.mock.calls.map(c => String(c[0]).split('/').slice(-3, -2)[0])).toEqual(['tvdb', 'kitsu'])
+    expect(wrapper.find('img[alt="Fetched result"]').exists()).toBe(true)
+  })
+
+  it('Auto names the matched type and uses it in the curl until the id changes', async () => {
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:x')
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(errorImage(404, 'Title not found'))
+      .mockResolvedValueOnce({ ok: true, status: 200, headers: new Headers(), blob: () => Promise.resolve(new Blob(['img'])) })
+    vi.stubGlobal('fetch', fetchMock)
+    const wrapper = mountCard(true)
+    await wrapper.find('input#free-id-value').setValue('13658')
+    expect(findCurlCode(wrapper).text()).toContain('/tvdb/poster-default/13658.jpg')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(findCurlCode(wrapper).text()).toContain('/kitsu/poster-default/13658.jpg')
+    expect(wrapper.find('[data-testid="free-match-note"]').text()).toBe('Found as Kitsu')
+    await wrapper.find('input#free-id-value').setValue('13659')
+    expect(findCurlCode(wrapper).text()).toContain('/tvdb/poster-default/13659.jpg')
+    expect(wrapper.find('[data-testid="free-match-note"]').exists()).toBe(false)
+  })
+
+  it('Auto names every type it tried with the server reason when none has the id', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(errorImage(404, 'No poster artwork available for this title'))
+    vi.stubGlobal('fetch', fetchMock)
+    const wrapper = mountCard(true)
+    await wrapper.find('input#free-id-value').setValue('13658')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+    expect(wrapper.text()).toContain('Not found as TVDB, Kitsu, MAL: No poster artwork available for this title')
+  })
+
+  it('Auto stops at a failure that is not a not-found', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(errorImage(502, 'A provider could not be reached, try again later'))
+    vi.stubGlobal('fetch', fetchMock)
+    const wrapper = mountCard(true)
+    await wrapper.find('input#free-id-value').setValue('13658')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(wrapper.text()).toContain('A provider could not be reached')
   })
 
   it('resets per-type render overrides when switching image type', async () => {
@@ -596,7 +724,6 @@ describe('FreeApiKeyCard', () => {
       poster_label_style: 't',
       poster_text_size: 150,
       ratings_limit: 5,
-      image_source: 'f',
       lang: 'de',
     }))
     const text = wrapper.text()
@@ -604,7 +731,6 @@ describe('FreeApiKeyCard', () => {
     expect(text).toContain('Label style: default (Text)')
     expect(wrapper.find('input#free-text-size').attributes('placeholder')).toContain('150%')
     expect(text).toContain('Max badges: default (5)')
-    expect(text).toContain('Source: default (Fanart.tv)')
     expect(text).toContain('Language: any (de)')
   })
 

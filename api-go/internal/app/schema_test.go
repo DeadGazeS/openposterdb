@@ -471,3 +471,32 @@ func TestMigrations_NoIndexCreatedThenDropped(t *testing.T) {
 		}
 	}
 }
+
+// Stale marking looks a title's posters up by title_key (services.markPostersStale):
+// an index keeps that from scanning every poster row.
+func TestRunMigrations_TitleKeyIndexed(t *testing.T) {
+	db := newSchemaTestDB(t)
+	if err := RunSchema(db, SchemaSQL); err != nil {
+		t.Fatal(err)
+	}
+	if err := RunMigrations(db, Migrations); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := db.Query("EXPLAIN QUERY PLAN SELECT cache_key FROM image_meta WHERE title_key = ? AND image_type = 'p'", "imdb/tt1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var plan []string
+	for rows.Next() {
+		var id, parent, notused int
+		var detail string
+		if err := rows.Scan(&id, &parent, &notused, &detail); err != nil {
+			t.Fatal(err)
+		}
+		plan = append(plan, detail)
+	}
+	if got := strings.Join(plan, "; "); !strings.Contains(got, "title_key=?") {
+		t.Fatalf("query plan doesn't use a title_key index: %s", got)
+	}
+}

@@ -13,7 +13,7 @@ import (
 )
 
 // A failed key lookup (here: the database is gone) is our own failure, a 500
-// with a generic message, not a 401 "invalid api key".
+// answered with an error image, not a 401 "invalid api key".
 func TestHandleImage_KeyLookupDBError_500(t *testing.T) {
 	db := newHandlersTestDB(t)
 	raw, _, _ := services.GenerateAPIKey()
@@ -23,8 +23,15 @@ func TestHandleImage_KeyLookupDBError_500(t *testing.T) {
 	mux.Handle("/{apiKey}/{rest...}", HandleImage(func() ImageDeps { return deps }, func() (bool, error) { return false, nil }))
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/"+raw+"/imdb/poster-default/tt0111161.jpg", nil))
-	if rec.Code != 500 || !bytes.Contains(rec.Body.Bytes(), []byte("Internal server error")) {
-		t.Errorf("got %d %s, want 500 Internal server error", rec.Code, rec.Body.String())
+	assertErrorImage(t, rec, "key lookup failed")
+}
+
+// assertErrorImage checks the answer is an error image: 200, a JPEG, never cached.
+func assertErrorImage(t *testing.T, rec *httptest.ResponseRecorder, what string) {
+	t.Helper()
+	if rec.Code != 200 || rec.Header().Get("Content-Type") != "image/jpeg" || rec.Header().Get("Cache-Control") != "no-store" {
+		t.Errorf("%s: got %d %q %q, want 200 image/jpeg no-store", what, rec.Code,
+			rec.Header().Get("Content-Type"), rec.Header().Get("Cache-Control"))
 	}
 }
 

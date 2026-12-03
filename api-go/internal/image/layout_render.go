@@ -105,7 +105,7 @@ func distributeLayout(badgeImages []*image.RGBA, layout *services.ImageLayout) m
 // that edge and anchored per the start position. Blocks larger than the canvas
 // are scaled down (preserving aspect ratio) so badges are never clipped at the
 // image edge.
-func overlaySideBlock(canvas *image.RGBA, block *image.RGBA, side, start string, badgeScale float32, sideMarginBase uint32, extraX, extraY uint32) {
+func overlaySideBlock(canvas *image.RGBA, block *image.RGBA, side, start string, badgeScale float32, sideMarginBase uint32, extraX, extraY uint32) image.Rectangle {
 	cw := canvas.Bounds().Dx()
 	ch := canvas.Bounds().Dy()
 	bw := block.Bounds().Dx()
@@ -165,6 +165,7 @@ func overlaySideBlock(canvas *image.RGBA, block *image.RGBA, side, start string,
 		y = 0
 	}
 	overlay(canvas, block, x, y)
+	return image.Rect(x, y, x+bw, y+bh)
 }
 
 func anchorX(start string, cw, bw, margin int) int {

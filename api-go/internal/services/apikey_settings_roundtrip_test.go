@@ -111,8 +111,12 @@ func effectiveProbe() RenderSettings {
 	s.EpisodeBlur = true
 	s.PosterBadgeShape, s.LogoBadgeShape, s.BackdropBadgeShape, s.EpisodeBadgeShape = BadgeShapePill, BadgeShapePill, BadgeShapePill, BadgeShapePill
 	s.PosterBadgeAlpha, s.LogoBadgeAlpha, s.BackdropBadgeAlpha, s.EpisodeBadgeAlpha = 10, 20, 30, 40
-	s.UseKitsu, s.UseMAL = false, false
+	s.UseKitsu, s.UseMAL = true, true
 	s.AnimeArtwork = AnimeArtworkMAL
+	s.ArtworkOrder = "m,k,t,v"
+	s.OriginalLangFirst = true
+	s.TitleLogo, s.TitleLogoPosition, s.TitleLogoSize = true, TitleLogoCenter, 60
+	s.TitleLogoKitsuMAL = true
 	return s
 }
 

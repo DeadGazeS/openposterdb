@@ -17,6 +17,7 @@ export interface IdTypeExample {
 }
 
 const EXAMPLES: Record<string, IdTypeExample> = {
+  auto: { value: 'tt1234567', label: 'Any id: IMDb tt…, TMDb movie-… / series-…, or a number' },
   imdb: { value: 'tt1234567', label: 'IMDb id' },
   tmdb: { value: 'movie-27205', label: 'TMDb id (movie-…, series-…, episode-…)' },
   tvdb: { value: '81189', label: 'TVDb id (numeric)' },
@@ -64,6 +65,7 @@ export function availableIdTypesForKind(kind: string): readonly string[] {
 // with idTypeLabel for the SelectItem display.
 export function idTypeLabel(idType: string): string {
   switch (idType) {
+    case 'auto':  return 'Auto'
     case 'imdb':  return 'IMDb'
     case 'tmdb':  return 'TMDb'
     case 'tvdb':  return 'TVDB'
@@ -71,4 +73,51 @@ export function idTypeLabel(idType: string): string {
     case 'mal':   return 'MAL'
   }
   return idType
+}
+
+/** The fetch dialog's id type that works the type out from the id itself. */
+export const AUTO_ID_TYPE = 'auto'
+
+// idTypeChoices is the fetch dialog's dropdown: Auto first, then the id types
+// the kind supports.
+export function idTypeChoices(kind: string): readonly string[] {
+  return [AUTO_ID_TYPE, ...availableIdTypesForKind(kind)]
+}
+
+// autoIdCandidates lists the id types Auto tries for an id, in order. The form
+// of an id names its type where it is unambiguous (the same rule the server
+// applies to image URLs): tt… is IMDb, movie-… / series-… is TMDb, and
+// episode-<number>-S1E1 is TMDb, then TVDB.
+// A plain number is ambiguous (TVDB, Kitsu, MAL), so those are tried in that
+// order and the dialog shows which one matched. A slug can only be a Kitsu slug.
+//
+// The patterns mirror services.EffectiveIDType (api-go/internal/services/
+// idformat.go) exactly, so Auto never picks a type the server answers with 400.
+export function autoIdCandidates(idValue: string, kind: string): string[] {
+  const v = idValue.trim()
+  const anime = !ID_TYPES_WITHOUT_KITSU_MAL.has(kind)
+  if (/^(tt\d+|episode-tt\d+-[Ss]\d+[Ee]\d+)$/.test(v)) return ['imdb']
+  if (/^(movie|series)-\d+$/.test(v)) return ['tmdb']
+  // A numeric show id is TMDb's or TVDB's: TMDb first, as the server reads it.
+  if (/^episode-\d+-[Ss]\d+[Ee]\d+$/.test(v)) return ['tmdb', 'tvdb']
+  if (/^\d+$/.test(v)) return anime ? ['tvdb', 'kitsu', 'mal'] : ['tvdb']
+  if (anime && /^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$/.test(v)) return ['kitsu']
+  return []
+}
+
+// autoIdHint is the fetch dialog's line under Auto: the id forms the kind takes
+// and the order Auto tries them in, read from autoIdCandidates so the two never
+// disagree.
+export function autoIdHint(kind: string): string {
+  const phrase = (types: string[]) =>
+    types.length === 1 ? idTypeLabel(types[0]!) : `tried as ${types.map(idTypeLabel).join(', then ')}`
+  const parts = kind === 'episode'
+    ? [
+        'tt… / episode-tt…-S1E1 is IMDb',
+        `episode-<number>-S1E1 is ${phrase(autoIdCandidates('episode-1-S1E1', kind))}`,
+      ]
+    : ['tt… is IMDb', 'movie-… / series-… is TMDb']
+  parts.push(`a plain number is ${phrase(autoIdCandidates('1', kind))}`)
+  if (autoIdCandidates('fairy-tail', kind).length > 0) parts.push('any other word is a Kitsu slug')
+  return `Auto reads the type from the id: ${parts.join('; ')}.`
 }

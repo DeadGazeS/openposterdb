@@ -308,13 +308,14 @@ func TestRatingsTargetFor_NoMatch(t *testing.T) {
 
 func strp(s string) *string { return &s }
 
-func animeParams(t *testing.T, pref services.AnimeArtwork) ServeParams {
+func animeParams(t *testing.T, order string) ServeParams {
 	t.Helper()
 	p := newCrossRefParams(t)
 	p.AniList = services.NewAniListClient(&http.Client{Transport: crossRefStub{}})
 	s := services.DefaultRenderSettings()
-	s.AnimeArtwork = pref
+	s.ArtworkOrder = order
 	p.Settings = &s
+	p.Kind = "poster"
 	return p
 }
 
@@ -331,60 +332,65 @@ func kitsuResolved() *services.ResolvedID {
 		DirectPosterURL: strp("https://kitsu.test/poster.jpg"), DirectCoverURL: strp("https://kitsu.test/cover.jpg")}
 }
 
-// TestAnimeArtwork_PreferKitsuOnMAL: a mal: title switches to Kitsu's art
-// (MAL → Kitsu via /mappings, then /anime/{id}); the input is not mutated.
-func TestAnimeArtwork_PreferKitsuOnMAL(t *testing.T) {
-	p := animeParams(t, services.AnimeArtworkKitsu)
-	in := malResolved()
-	out := p.applyAnimeArtworkPreference(in)
-	if out.SourceProvider != "kitsu" || *out.DirectPosterURL != "https://kitsu.test/poster.jpg" || *out.DirectCoverURL != "https://kitsu.test/cover.jpg" {
-		t.Fatalf("got provider=%s poster=%v cover=%v, want Kitsu art", out.SourceProvider, *out.DirectPosterURL, *out.DirectCoverURL)
+// TestAnimeArtworkURL_KitsuForMAL: a mal: title gets Kitsu's art through the
+// anime list (MAL -> Kitsu id, then /anime/{id}).
+func TestAnimeArtworkURL_KitsuForMAL(t *testing.T) {
+	p := animeParams(t, "k,m,t,f,v")
+	if got := animeURL(p, "k", malResolved()); got != "https://kitsu.test/poster.jpg" {
+		t.Fatalf("got %q, want the Kitsu poster", got)
 	}
-	if out.KitsuID == nil || *out.KitsuID != 3936 {
-		t.Errorf("KitsuID = %v, want 3936", out.KitsuID)
-	}
-	if in.SourceProvider != "mal" || *in.DirectPosterURL != "https://anilist.test/cover.jpg" {
-		t.Error("input ResolvedID was mutated (it may be the memcached resolver result)")
+	p.Kind = "backdrop"
+	if got := animeURL(p, "k", malResolved()); got != "https://kitsu.test/cover.jpg" {
+		t.Fatalf("backdrop: got %q, want the Kitsu cover", got)
 	}
 }
 
-// TestAnimeArtwork_PreferMALOnKitsu: a kitsu: title switches to AniList art.
-func TestAnimeArtwork_PreferMALOnKitsu(t *testing.T) {
-	p := animeParams(t, services.AnimeArtworkMAL)
-	out := p.applyAnimeArtworkPreference(kitsuResolved())
-	if out.SourceProvider != "mal" || *out.DirectPosterURL != "https://anilist.test/cover.jpg" || *out.DirectCoverURL != "https://anilist.test/banner.jpg" {
-		t.Fatalf("got provider=%s poster=%v, want AniList art", out.SourceProvider, *out.DirectPosterURL)
+// TestAnimeArtworkURL_MALForKitsu: a kitsu: title gets AniList art through
+// the MAL id Kitsu's mappings carry.
+func TestAnimeArtworkURL_MALForKitsu(t *testing.T) {
+	p := animeParams(t, "m,k,t,f,v")
+	if got := animeURL(p, "m", kitsuResolved()); got != "https://anilist.test/cover.jpg" {
+		t.Fatalf("got %q, want the AniList cover", got)
 	}
 }
 
-// TestAnimeArtwork_NoOpCases: match-the-ID, same provider, a toggle off, a
-// failed lookup and normal (TMDB) titles all keep the input unchanged.
-func TestAnimeArtwork_NoOpCases(t *testing.T) {
-	cases := []struct {
-		name string
-		pref services.AnimeArtwork
-		mod  func(*ServeParams)
-		in   *services.ResolvedID
-	}{
-		{"match id on mal", services.AnimeArtworkMatchID, nil, malResolved()},
-		{"prefer kitsu on kitsu", services.AnimeArtworkKitsu, nil, kitsuResolved()},
-		{"toggle off", services.AnimeArtworkKitsu, func(p *ServeParams) { p.Settings.UseMAL = false }, malResolved()},
-		{"normal title", services.AnimeArtworkKitsu, nil, &services.ResolvedID{TMDbID: 278}},
-		{"kitsu lookup fails", services.AnimeArtworkKitsu, nil, func() *services.ResolvedID {
-			r := malResolved()
-			id := uint64(1) // not mapped by the stub
-			r.MALID = &id
-			return r
-		}()},
+// TestAnimeArtworkURL_OwnProvider: a title requested by that provider's own
+// id uses the URL its resolver attached, without a lookup.
+func TestAnimeArtworkURL_OwnProvider(t *testing.T) {
+	p := animeParams(t, "k,m,t,f,v")
+	if got := animeURL(p, "k", kitsuResolved()); got != "https://kitsu.test/poster.jpg" {
+		t.Errorf("kitsu: got %q", got)
 	}
-	for _, c := range cases {
-		p := animeParams(t, c.pref)
-		if c.mod != nil {
-			c.mod(&p)
-		}
-		if out := p.applyAnimeArtworkPreference(c.in); out != c.in {
-			t.Errorf("%s: expected the input unchanged, got %+v", c.name, out)
-		}
+	if got := animeURL(p, "m", malResolved()); got != "https://anilist.test/cover.jpg" {
+		t.Errorf("mal: got %q", got)
+	}
+}
+
+// TestAnimeArtworkURL_ViaIMDb: a title requested by IMDb/TMDB/TVDB id reaches
+// Kitsu through the anime list's IMDb link.
+func TestAnimeArtworkURL_ViaIMDb(t *testing.T) {
+	p := animeParams(t, "k,t,f,v")
+	imdb := "tt0000278"
+	if got := animeURL(p, "k", &services.ResolvedID{TMDbID: 278, IMDbID: &imdb}); got != "https://kitsu.test/poster.jpg" {
+		t.Fatalf("got %q, want the Kitsu poster", got)
+	}
+}
+
+// TestAnimeArtworkURL_NoMatch: no mapping, no art; logos and episodes never.
+func TestAnimeArtworkURL_NoMatch(t *testing.T) {
+	p := animeParams(t, "k,m,t,f,v")
+	id := uint64(1) // not mapped by the stub
+	r := malResolved()
+	r.MALID, r.DirectPosterURL, r.DirectCoverURL = &id, nil, nil
+	if got := animeURL(p, "k", r); got != "" {
+		t.Errorf("unmapped mal: got %q, want none", got)
+	}
+	if got := animeURL(p, "k", &services.ResolvedID{TMDbID: 278}); got != "" {
+		t.Errorf("normal title without IMDb id: got %q, want none", got)
+	}
+	p.Kind = "logo"
+	if b, _, _ := p.animeArtwork("k", kitsuResolved(), false); b != nil {
+		t.Error("logo: Kitsu has no logos")
 	}
 }
 
@@ -401,23 +407,21 @@ func TestFilterAnimeAlternates(t *testing.T) {
 	}
 	cases := []struct {
 		name     string
-		pref     services.AnimeArtwork
-		useMAL   bool
+		order    string
 		resolved *services.ResolvedID
 		want     string
 	}{
-		{"match id, kitsu render", services.AnimeArtworkMatchID, true, kitsuResolved(), "kitsu,imdb"},
-		{"match id, mal render", services.AnimeArtworkMatchID, true, malResolved(), "mal,imdb"},
-		{"prefer kitsu, kitsu render", services.AnimeArtworkKitsu, true, kitsuResolved(), "kitsu,mal,imdb"},
-		{"prefer kitsu but fell back to mal art", services.AnimeArtworkKitsu, true, malResolved(), "imdb"},
-		{"prefer mal, mal render", services.AnimeArtworkMAL, true, malResolved(), "kitsu,mal,imdb"},
-		{"mal toggle off, kitsu render", services.AnimeArtworkMatchID, false, kitsuResolved(), "kitsu,imdb"},
-		{"normal title keeps all", services.AnimeArtworkMatchID, true, &services.ResolvedID{TMDbID: 278}, "kitsu,mal,imdb"},
+		{"kitsu first, kitsu render", "k,m,t,f,v", kitsuResolved(), "kitsu,mal,imdb"},
+		{"kitsu first but fell back to mal art", "k,m,t,f,v", malResolved(), "imdb"},
+		{"mal first, mal render", "m,k,t,f,v", malResolved(), "kitsu,mal,imdb"},
+		{"only kitsu on, kitsu render", "k,t,f,v", kitsuResolved(), "kitsu,mal,imdb"},
+		{"anime sources off", "t,f,v", kitsuResolved(), "imdb"},
+		{"tmdb before kitsu", "t,k,f,v", kitsuResolved(), "imdb"},
+		{"normal title keeps all", "k,m,t,f,v", &services.ResolvedID{TMDbID: 278}, "kitsu,mal,imdb"},
 	}
 	for _, c := range cases {
 		s := services.DefaultRenderSettings()
-		s.AnimeArtwork = c.pref
-		s.UseMAL = c.useMAL
+		s.ArtworkOrder = c.order
 		p := ServeParams{Settings: &s}
 		if got := types(p.filterAnimeAlternates(c.resolved, alts)); got != c.want {
 			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
@@ -428,7 +432,7 @@ func TestFilterAnimeAlternates(t *testing.T) {
 // TestWithTitleIdentity: every image of one title gets the same TitleKey so
 // the admin list can group them; the input (memcached) is never mutated.
 func TestWithTitleIdentity(t *testing.T) {
-	p := animeParams(t, services.AnimeArtworkMatchID)
+	p := animeParams(t, "k,m,t,f,v")
 
 	tmdb := p.withTitleIdentity(&services.ResolvedID{TMDbID: 278, MediaType: services.MediaTypeMovie})
 	if tmdb.TitleKey != "tmdb:movie-278" {
@@ -504,7 +508,7 @@ func TestResolverTitles(t *testing.T) {
 		}
 	}
 
-	p := animeParams(t, services.AnimeArtworkMatchID)
+	p := animeParams(t, "k,m,t,f,v")
 	in := kitsuResolved() // no Title set
 	if out := p.withTitleIdentity(in); out.Title == nil || *out.Title != "The Shawshank Redemption" {
 		t.Errorf("cross-ref title fallback: got %v, want the TMDB title", out.Title)
@@ -567,4 +571,10 @@ func TestIMDbNotOnTMDB_FallsBackToAnimeTable(t *testing.T) {
 	if _, err := resolveWithFallback(context.Background(), nil, services.IDTypeIMDB, "notanid", clients, true, true); err == nil {
 		t.Error("an id in neither TMDB nor the anime table should still fail")
 	}
+}
+
+// animeURL is animeArtworkURL without the error.
+func animeURL(p ServeParams, src string, r *services.ResolvedID) string {
+	u, _ := p.animeArtworkURL(src, r)
+	return u
 }

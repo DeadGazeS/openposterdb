@@ -43,17 +43,16 @@ test.describe('settings', () => {
     await expect(page.getByRole('heading', { name: 'Global Image Settings' })).toBeVisible()
   })
 
-  test('fanart checkbox is visible', async ({ page }) => {
+  test('artwork source list is visible', async ({ page }) => {
     await goToImage(page)
-    await expect(page.getByTestId('fanart-checkbox')).toBeVisible()
+    await expect(page.getByTestId('artwork-source-f')).toBeVisible()
   })
 
   test('language and textless options are always enabled', async ({ page }) => {
     await goToImage(page)
     await expect(page.getByTestId('lang-select')).toBeVisible()
     await expect(page.getByTestId('lang-select')).toBeEnabled()
-    // Textless is a poster setting on the Poster tab.
-    await page.getByTestId('form-tab-poster').click()
+    // Textless sits with the artwork sources in the general image settings.
     await expect(page.getByTestId('textless-checkbox')).toBeVisible()
     await expect(page.getByTestId('textless-checkbox')).toBeEnabled()
   })
@@ -61,7 +60,7 @@ test.describe('settings', () => {
   test('changes are only saved when Save is clicked', async ({ page }) => {
     await goToImage(page)
 
-    await page.getByTestId('fanart-checkbox').check()
+    await page.getByTestId('artwork-up-f').click()
 
     // The form becomes dirty (Discard appears) but nothing persists on its own.
     await expect(page.getByTestId('discard-settings-button')).toBeVisible()
@@ -75,9 +74,10 @@ test.describe('settings', () => {
   test('fanart options persist after save and reload', async ({ page }) => {
     await goToImage(page)
 
-    // Enable fanart and textless (Poster tab)
-    await page.getByTestId('fanart-checkbox').check()
-    await page.getByTestId('form-tab-poster').click()
+    // Move Fanart.tv above TMDB and tick textless. The reset leaves the
+    // default order (t,f,v), so the move is what puts Fanart.tv first.
+    await expect(page.getByTestId('artwork-source-f')).toContainText(/^2Fanart/)
+    await page.getByTestId('artwork-up-f').click()
     await page.getByTestId('textless-checkbox').check()
     await page.getByTestId('save-settings-button').click()
     await expect(page.locator('text=Saved')).toBeVisible({ timeout: 5000 })
@@ -86,9 +86,8 @@ test.describe('settings', () => {
     await page.reload()
     await expect(page.getByTestId('page-title')).toContainText('Image')
 
-    // Fanart and textless should be checked
-    await expect(page.getByTestId('fanart-checkbox')).toBeChecked()
-    await page.getByTestId('form-tab-poster').click()
+    // Fanart.tv first, textless still ticked
+    await expect(page.getByTestId('artwork-source-f')).toContainText(/^1Fanart/)
     await expect(page.getByTestId('textless-checkbox')).toBeChecked()
   })
 
@@ -155,8 +154,9 @@ test.describe('settings', () => {
     await goToImage(page)
     await page.getByTestId('form-tab-rating-order').click()
 
+    // aria-pressed means "shown": true for an included rating.
     const excludeRt = page.getByTestId('exclude-rt-eye')
-    await expect(excludeRt).toHaveAttribute('aria-pressed', 'false')
+    await expect(excludeRt).toHaveAttribute('aria-pressed', 'true')
 
     // Capture the save payload so we can verify ratings_exclude reaches the API.
     const captured: { payload: Record<string, unknown> | null } = { payload: null }
@@ -169,7 +169,7 @@ test.describe('settings', () => {
 
     // Exclude Rotten Tomatoes (Critics) — the scenario from issue #17
     await excludeRt.click()
-    await expect(excludeRt).toHaveAttribute('aria-pressed', 'true')
+    await expect(excludeRt).toHaveAttribute('aria-pressed', 'false')
     await page.getByTestId('save-settings-button').click()
     await expect(page.locator('text=Saved')).toBeVisible({ timeout: 5000 })
     expect(captured.payload?.ratings_exclude).toBe('rt')
@@ -179,7 +179,7 @@ test.describe('settings', () => {
     await page.getByTestId('form-tab-rating-order').click()
 
     // Exclusion should be preserved across reload
-    await expect(page.getByTestId('exclude-rt-eye')).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByTestId('exclude-rt-eye')).toHaveAttribute('aria-pressed', 'false')
   })
 
   test('sidebar navigation to settings works', async ({ page }) => {

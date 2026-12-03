@@ -3,6 +3,7 @@ package handlers
 import (
 	"bytes"
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -11,8 +12,8 @@ import (
 	"openposterdb/internal/services"
 )
 
-// A failed settings read is our failure: 500, not a render with default
-// settings served with a one-hour max-age.
+// A failed settings read is our failure: an error image (no-store), not a
+// render with default settings served with a one-hour max-age.
 func TestHandleImage_SettingsReadError_500(t *testing.T) {
 	// Free key: the globals read fails.
 	db := newHandlersTestDB(t)
@@ -22,8 +23,9 @@ func TestHandleImage_SettingsReadError_500(t *testing.T) {
 	mux.Handle("/{apiKey}/{rest...}", HandleImage(func() ImageDeps { return deps }, func() (bool, error) { return true, nil }))
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/"+freeAPIKey+"/imdb/poster-default/tt0111161.jpg", nil))
-	if rec.Code != 500 || strings.Contains(rec.Header().Get("Cache-Control"), "max-age") {
-		t.Errorf("free key: got %d (Cache-Control %q) %s, want 500", rec.Code, rec.Header().Get("Cache-Control"), rec.Body.String())
+	assertErrorImage(t, rec, "free key")
+	if strings.Contains(rec.Header().Get("Cache-Control"), "max-age") {
+		t.Errorf("free key: cacheable answer %q", rec.Header().Get("Cache-Control"))
 	}
 
 	// Per-key: the key is found, its settings read fails.
@@ -38,12 +40,10 @@ func TestHandleImage_SettingsReadError_500(t *testing.T) {
 	mux.Handle("/{apiKey}/{rest...}", HandleImage(func() ImageDeps { return deps }, func() (bool, error) { return false, nil }))
 	path := "/" + raw + "/imdb/poster-default/tt0111161.jpg"
 
-	// No stored settings is not an error: on to the TMDB check (503 here).
+	// No stored settings is not an error: on to the TMDB check (error image here).
 	rec = httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
-	if rec.Code != 503 {
-		t.Fatalf("no stored settings: got %d %s, want 503 (TMDB not configured)", rec.Code, rec.Body.String())
-	}
+	assertErrorImage(t, rec, "no stored settings (TMDB not configured)")
 
 	if _, err := db.Exec(`ALTER TABLE api_key_settings RENAME TO aks_gone`); err != nil {
 		t.Fatal(err)
@@ -53,9 +53,7 @@ func TestHandleImage_SettingsReadError_500(t *testing.T) {
 	}
 	rec = httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
-	if rec.Code != 500 || !bytes.Contains(rec.Body.Bytes(), []byte("Internal server error")) {
-		t.Errorf("per-key read failed: got %d %s, want 500 Internal server error", rec.Code, rec.Body.String())
-	}
+	assertErrorImage(t, rec, "per-key read failed")
 }
 
 // A disabled free key is a 403 with the same message on isValid as on the
@@ -79,7 +77,7 @@ func TestHandleUpdateSettings_RejectsUnknownEnums(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPut, "/", bytes.NewBufferString(body))
 		req.Header.Set("Content-Type", "application/json")
 		rec := httptest.NewRecorder()
-		HandleUpdateSettings(db, false)(rec, req)
+		HandleUpdateSettings(db, false, true, true)(rec, req)
 		return rec
 	}
 	for _, field := range []string{
@@ -103,5 +101,19 @@ func TestHandleUpdateSettings_RejectsUnknownEnums(t *testing.T) {
 	// Valid values (aliases included) still pass.
 	if rec := put(`{"image_source":"f","poster_fit":"blur","anime_artwork":"kitsu","poster_badge_style":"h","logo_label_style":"o","backdrop_badge_shape":"p","poster_badge_direction":"v"}`); rec.Code != 200 {
 		t.Errorf("valid values: got %d %s, want 200", rec.Code, rec.Body.String())
+	}
+}
+
+// A failed read of the free-key flag is our failure too: an error image with
+// X-Error-Status 500, not JSON.
+func TestHandleImage_FreeKeyFlagReadError(t *testing.T) {
+	deps := ImageDeps{DB: newHandlersTestDB(t), Config: &ImageServeConfig{}}
+	mux := http.NewServeMux()
+	mux.Handle("/{apiKey}/{rest...}", HandleImage(func() ImageDeps { return deps }, func() (bool, error) { return false, errors.New("db gone") }))
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/"+freeAPIKey+"/imdb/poster-default/tt0111161.jpg", nil))
+	assertErrorImage(t, rec, "free key flag read failed")
+	if got := rec.Header().Get("X-Error-Status"); got != "500" {
+		t.Errorf("X-Error-Status %q, want 500", got)
 	}
 }

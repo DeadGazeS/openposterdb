@@ -5,6 +5,9 @@ OpenPosterDB is a drop-in replacement for [RPDB](https://ratingposterdb.com) —
 - [Endpoints](#endpoints)
 - [Common parameters](#common-parameters)
 - [Anime IDs (Kitsu / MAL)](#anime-ids-kitsu--mal)
+- [Artwork sources](#artwork-sources)
+- [Title logo on textless posters](#title-logo-on-textless-posters)
+- [Text check (Kitsu / MAL posters)](#text-check-kitsu--mal-posters)
 - [Image sizes](#image-sizes)
 
 ## Endpoints
@@ -62,31 +65,34 @@ Management endpoints (auth, keys, settings) are under `/api/` and return JSON.
 
 ### Errors
 
-Image and key-validation errors are JSON (`{"error": "..."}`). An image request is checked in this order, and the first failing check answers:
+Request and key errors (`400`, `401`, `403`, `429`) are JSON (`{"error": "..."}`); every other image failure is an error image (below). An image request is checked in this order, and the first failing check answers:
 
 1. the rate limit (`429`)
 2. the path: its shape, the image kind, the ID value and whether the ID type takes that ID form (`400`)
 3. the API key: the free key while disabled (`403`), an unknown key (`401`)
 4. `imageSize` (`400`)
-5. the server configuration: no TMDB key (`503`)
+5. the server configuration: no TMDB key (error image)
 
 So a malformed path is a `400` even with an unknown key, and an unknown key a `401` even without provider keys.
 
 - `400 Bad Request`: invalid path, an ID form the ID type doesn't take (e.g. `imdb/81189`), or an invalid `imageSize`
 - `401 Unauthorized`: unknown API key (any key, also one that isn't 64 hex characters); `403 Forbidden`: the free key is disabled
-- `404 Not Found`: no artwork for the title
 - `429 Too Many Requests`: rate limit (with `Retry-After`)
-- `500 Internal Server Error`: a failure of the server itself (e.g. its database); the body says only `Internal server error`, the details go to the server log
-- `502 Bad Gateway` / `504 Gateway Timeout`: a provider is unreachable / didn't answer in time
-- `503 Service Unavailable`: no TMDB key configured (no `Retry-After`: retrying won't help until an admin adds one), or the server is busy, e.g. the render queue is full (with `Retry-After`; retry after that many seconds)
 
-The management endpoints use the same codes. A login or setup that finds every password-hashing slot taken for 5 seconds is a `503` with `Retry-After`, not a `401`.
+**Error images.** Every other failure of an image request answers `200` with an image that states the reason: no artwork from the enabled sources, title not found, a provider unreachable or too slow, no TMDB key, server busy (with `Retry-After`), or an internal error. Posters, backdrops and episodes are black at the requested size with the text in white; a logo is a transparent PNG with the text (white, dark rim). The text is also in the `X-Error-Reason` header (ASCII only), and `X-Error-Status` holds the status the failure stands for (`404` no artwork or not found, `422` no artwork source is on, `502` provider unreachable, `503` not configured or busy, `504` provider too slow, `500` internal error); both are readable cross-origin. The response has `Cache-Control: no-store` and is never written to the image cache, so after you fix the cause the next request renders normally.
+
+**Opting out: `?errorImage=0`** (or `false`). The request answers every failure with its real status and a JSON error instead (`404`, `422`, `502`, `503`, `504`, `500`; `Cache-Control: no-store`), like the management endpoints. Use it for a client that probes with `HEAD` and falls back to its own artwork on a non-`200`: without it, a missing poster is a `200` too. The parameter isn't part of the cache key.
+
+Status `200` is deliberate: clients show the image wherever they would show the artwork. Some of them keep what they were given: Jellyfin, Emby and Plex store it until you refresh the item's images with "Replace existing images", and AIOMetadata's image cache keeps it for up to 30 days. If that matters, check the setup (provider keys, artwork sources) with a test request before adding a library.
+
+The management endpoints (`/api/...`) use the usual codes and JSON errors: `500` for a server failure (the body says only `Internal server error`), `502` / `504` for a provider that is unreachable / too slow, `503` when busy. A login or setup that finds every password-hashing slot taken for 5 seconds is a `503` with `Retry-After`, not a `401`.
 
 ## Common parameters
 
 - `id_type`: `imdb`, `tmdb`, `tvdb`, `kitsu`, `mal` (see [Anime IDs](#anime-ids-kitsu--mal))
 - `id_value`: e.g. `tt1234567`, `movie-123`, `series-456`, `episode-1396-S1E1`. Episode IMDb IDs (e.g. `tt0959621`), TVDB episode IDs, and series-level IDs with season/episode (e.g. `episode-tt14786934-S1E1`, `episode-81189-S3E5`) are also supported. Kitsu takes a numeric ID or a slug (`13658` or `fairy-tail-2018`), MAL a numeric ID (`35972`)
 - `?fallback=true`: accepted for RPDB plugin compatibility but ignored as OPDB falls back to TMDB by default
+- `?errorImage=0`: answer failures with their real status and a JSON error instead of the error image (see [Errors](#errors); unless set, a failure is an error image with status `200`)
 - `?lang={code}`: override the image language for this request (e.g. `?lang=de` for German, `?lang=pt-BR` for Brazilian Portuguese). Posters and logos are picked in this order: the regional variant (`pt-BR`), the base language (`pt`), English, the title's original language, images without text, any image — first on TMDB, then on Fanart.tv, then the title's default TMDB poster. Backdrops prefer images without text, then this language
 - `?imageSize={size}`: control output image dimensions. Available sizes vary by image type (see [Image sizes](#image-sizes))
 - `?ratings_limit={0-10}`: maximum number of rating badges to display (0 = no ratings). Defaults to the layout's total capacity when omitted (the number of badges shown is the sum of the per-side `per_row × rows` counts)
@@ -100,8 +106,12 @@ The management endpoints use the same codes. A login or setup that finds every p
 - `?logo_size={50-400}`: rating source logo size as a percentage of the default (100 = default)
 - `?badge_shape={r|p}`: badge corner shape — `r` (rounded, default), `p` (pill, fully rounded ends). Pills always render as a horizontal icon/label-left, value-right lozenge, even on image types whose default style is vertical (logos, backdrops, episodes)
 - `?badge_alpha={0-100}`: badge background opacity in percent (default 80; `0` = no background, label and value drawn directly on the image with a drop shadow)
-- `?image_source={t|f}`: image source — `t` (TMDB, default), `f` (Fanart.tv). Applies to all image types. The non-selected source is used as fallback
-- `?textless={true|false}`: prefer textless images when available (poster only). Works with both TMDB and Fanart.tv sources
+- `?artwork_order={letters}`: artwork source list, comma-separated, first source with an image wins, sources left out are off. `k` Kitsu, `m` MAL, `t` TMDB, `f` Fanart.tv, `v` TheTVDB. Default `t,f,v`. Example: `?artwork_order=f,t` (Fanart.tv first, then TMDB). `none` switches every source off: posters, logos and backdrops get the error image *No artwork source is on* (`X-Error-Status: 422`), episodes too. An invalid list (unknown letters) is ignored. A source the server has no key for (Fanart.tv, TheTVDB) is left out, as when saving the settings: an order that then renders like your stored one uses the stored one (and its cache entry), one with only such sources is `none`. See [Artwork sources](#artwork-sources)
+- `?image_source={t|f}`: legacy form of `artwork_order` — only moves Fanart.tv relative to TMDB and TheTVDB (`f` in front of them, `t` behind the first of them); every other position and the on/off set stay, and a value that already matches changes nothing
+- `?textless={true|false}`: prefer textless posters (poster only). Every enabled source is asked for a textless poster first; a poster with text is used only when none has one
+- `?original_lang_first={true|false}`: put the title's original language before English in the poster and logo language order (default off: your language, English, original language)
+- `?title_logo={true|false}`: add the title's logo on a textless poster (poster only; needs `textless=true` and a textless poster to be found)
+- `?title_logo_position={auto|top|center|bottom}` / `?title_logo_size={40-90}`: where the title logo goes (default `auto`) and its width as a percentage of the poster width (default 70). See [Title logo on textless posters](#title-logo-on-textless-posters)
 - `?blur={true|false}`: apply Gaussian blur for spoiler protection (episode only). Badges remain sharp over the blurred still image
 - `?layout={json}`: set the badge layout (applies to all four image types). A JSON object with a `top`, `right`, `bottom`, and `left` slot, each holding `per_row` (badges per row), `rows` (row count), and `start` (anchor along the side — `l`/`c`/`r` for top/bottom, `t`/`c`/`b` for left/right), plus an `order` array of side names listing the fill order. Badges are laid out in horizontal rows on every side. The total number of ratings shown is the sum of all four side capacities (`per_row × rows`). Example: `?layout={"bottom":{"per_row":3,"rows":1,"start":"c"}}`. Defaults: poster bottom 3×1 centre, logo bottom 5×1 centre, backdrop top 5×1 right, episode right 1×1 top.
 - `?fit={native|cover|pad|blur}`: how a poster is fit to the standard 2:3 output frame (poster only). `native` (default) keeps the source aspect ratio; `cover` scales to fill 2:3 and center-crops the overflow; `pad` fits the whole poster inside 2:3 with solid black bars; `blur` fits the whole poster inside 2:3 and fills the bars with a blurred, zoomed copy of the poster. The non-native modes guarantee a uniform 2:3 image so downstream apps that place posters in fixed 2:3 containers don't crop the art
@@ -136,9 +146,51 @@ GET /{api_key}/mal/poster-default/35972.jpg
 - Rating badges come from the matching IMDb / TMDB title, found through Kitsu's mappings and a Kitsu→IMDb table. No match means no badges.
 - Logos and episode stills need a TMDB match (Kitsu and MAL don't have them).
 - An `imdb` ID that TMDB doesn't know (this happens for some anime movies) is looked up in the Kitsu↔IMDb anime table; if it's there, the Kitsu entry's artwork is used and ratings come from the IMDb ID.
-- Settings (Image Settings, global or per key):
-  - **Use Kitsu artwork for kitsu: IDs** / **Use MAL artwork for mal: IDs**: when off, the title is matched to TMDB first and TMDB / Fanart.tv artwork is used; Kitsu / MAL artwork only when there's no match.
-  - **Anime artwork**: *Match the ID* (default: kitsu IDs get Kitsu art, mal IDs get MAL art), *Prefer Kitsu* or *Prefer MAL* (both ID types use that site, so a title looks the same whichever ID your media server sends). Needs both boxes above on.
+- Kitsu and MAL are two entries of the [artwork source list](#artwork-sources), switched **off** by default. A `kitsu:` / `mal:` ID of a title that is matched to TMDB then uses TMDB / Fanart.tv artwork; Kitsu / MAL artwork is used only when there's no match. Switched on, they are asked at their list position for every ID type. On the first start after the upgrade, cached `kitsu/` and `mal/` poster and backdrop renders are removed once, so they follow the list right away.
+- With Kitsu or MAL above TMDB in the list, a title requested by IMDb, TMDB or TVDB ID also gets their artwork when the anime mapping list links it to a Kitsu / MAL id (found through its IMDb id).
+
+## Artwork sources
+
+Image Settings (global or per key) hold an ordered list of artwork sources: Kitsu (`k`), MAL (`m`), TMDB (`t`), Fanart.tv (`f`) and TheTVDB (`v`), stored as `artwork_order` (e.g. `t,f,v`). It replaces the old *Prefer Fanart.tv*, *Use Kitsu / MAL* and *Anime artwork* settings; stored values of those are converted (`image_source=f` → `f,t,v`; Kitsu / MAL go in front only for *Prefer Kitsu* → `k,m,…` or *Prefer MAL* → `m,k,…`, never for the old default *Match the ID*, whatever the Kitsu / MAL checkboxes say), and clients that still send them keep working.
+
+- The first source that has an image is used; otherwise the next one is tried. A source without a configured key (Fanart.tv, TheTVDB) is off: the settings show it without its eye (no key: off), and saving the settings removes it from the stored order, so it stays off after a key is added until it is switched on again. Any combination of sources can be saved, every source off included (stored as `none`; the settings show a warning, and every poster, logo, backdrop and episode image is an error image). An empty `artwork_order` in a save is refused (`400`), on the global, per-key and own-key settings alike; leaving the field out keeps the stored order. A settings import drops Fanart.tv / TheTVDB from the imported orders when neither the server nor the backup has a key for them. Kitsu and MAL only have anime art: with only those on, every other title gets an error image instead of artwork.
+- Kitsu and MAL only have posters and backdrops, only for anime. MAL images come from AniList.
+- **Episode images always come from TMDB**, whatever the list says: no other source has them. Only `none` (every source off) stops them.
+- TMDB's own default poster / backdrop (the title's main image) is the last step, after every other enabled source found nothing. With *Prefer textless posters* on, every source is first asked for a textless poster; if none has one, the language rounds below run.
+- Posters and logos are chosen by language across all sources, not source by source: one round per language, each round asking the sources in your order: your language (region first), then English, then the title's original language (*Original language before English* swaps the last two). Only after every round came up empty does a last round take each source's own fallbacks (images without a language tag, then any image). A source lower in the list with your language therefore beats a higher one that only has English. Kitsu and MAL posters carry no language tag: they answer in the original-language round, or in the last round when the original language is unknown (for a `kitsu:` / `mal:` ID that is the language of the TMDB title it maps to). In TMDB's turn of a round, the title's main poster comes first when TMDB tags it with that round's language. A source whose provider fails (unreachable, `5xx`, timeout) is skipped for the rest of that request instead of being asked again in every round.
+- The default order (`t,f,v`) and `f,t,v` leave existing cache keys unchanged; any other order, `original_lang_first` and the title logo get their own cache entries.
+
+## Title logo on textless posters
+
+With *Prefer textless posters* and *Add title logo on textless posters* on, a poster that was found without text gets the title's logo drawn on it (from the same sources and language order as normal logos). A poster that still has its text never gets a logo, so the title never appears twice; with no logo available the poster stays textless.
+
+- **Auto** puts the logo at the bottom; with badges only at the bottom it goes to the top. With badges at the top and bottom it sits just above the bottom row; with badges on the left / right it is narrowed to fit between the columns. The centre is avoided because the main subject of a poster is usually there. `top`, `center` and `bottom` fix the position.
+- A logo on the same side as badges moves inward so they don't overlap. If the space is too small it shrinks, down to 40 % of the poster width; if it still doesn't fit it is left out.
+- The size is 40–90 % of the poster width (default 70), at most 25 % of its height.
+- A soft drop shadow keeps the logo readable where it would blend into the poster (a white logo on a white area). Its strength follows the contrast along the logo's edge, point by point: the more of the edge blends in, the darker the shadow (10–75 %); a logo that stands out gets only a faint one. On a dark area around the logo no shadow is drawn.
+- Logos TMDB serves as SVG (often its best version) are rasterized; they used to fail.
+- `?title_logo_kitsu_mal={true|false}` / the *Also on Kitsu/MAL posters* checkbox (off by default): Kitsu and MAL posters carry no text tag, so they only get the logo when the [text check](#text-check-kitsu--mal-posters) found them clean.
+
+## Text check (Kitsu / MAL posters)
+
+Kitsu and MAL don't say whether a poster has text. Without the optional text check service such a poster is **unknown**: with *Prefer textless posters* on it takes part in the first (textless) pass at its list position, and it never gets the title logo.
+
+With the service running (`OCR_ENABLED`, see [Configuration](configuration.md)), OpenPosterDB checks each Kitsu / MAL poster once in the background and stores the verdict (table `artwork_text_check`, keyed by the poster's URL and the check profile; the row records the check version, and a verdict of an older version is checked again):
+
+- `text`: a text box covers ≥ 2 % of the poster, or the title (or a part of it, from AniList's and Kitsu's titles and TMDB's translations into the poster language and the original language) was read on one line. Titles shorter than 5 letters only count as whole words; generic parts ("Season 2", "Final Season", "The Movie", "OVA", numbers) don't count on their own. The poster leaves the textless pass and is only used when no source has a textless poster.
+- `clean`: nothing found, also in a second, coarser detection pass (640 px) that catches stylized titles the first one splits into small pieces. Only these posters may get the title logo (with *Also on Kitsu/MAL posters* on).
+- `textless`: no large text, but not clean enough for the logo.
+
+A render never waits for the check: it uses the stored verdict, or treats the poster as unknown and queues the check (one worker, 10 s timeout, a failed check is retried after 5 minutes; a poster the service refuses itself, too big (over about 24 MB, the service's 32 MB request limit with the image base64-encoded, or 40 megapixels) or not an image, after 24 hours). The service gives up on a poster after `OCR_MAX_SECONDS` (default 8, waiting included) instead of working on; when that happened in the last hour, Image Settings warn next to *Prefer textless posters* that the service is too slow. The settings also show whether the service is configured, reachable and running AnimeText, and warn when it runs another check version than the app (its image wasn't rebuilt; the results of each profile whose version differs are then not used). A poster cut off or corrupt counts as refused (24 hours). A poster is only queued once its names (AniList, Kitsu, TMDB translations) could be looked up; the render waits at most 5 seconds for them, and when a lookup fails the poster waits 5 minutes before the next render tries again. When a verdict changes the outcome, the title's Kitsu / MAL renders are marked stale and refreshed like any stale render: all of them for `text`, only those made with *Also on Kitsu/MAL posters* for `clean` (it only adds the title logo); a render that was still running when the verdict came in marks itself. A re-check after a check version change whose verdict differs from the old one refreshes all of the title's poster renders. A textless poster whose title logo lookup failed (provider down) is rendered without it and kept stale, so the logo is added later: its refresh waits 5 minutes, doubling up to 6 hours while the lookup keeps failing, and the render isn't copied to the title's other ID forms. Stylized or very small titles may be missed.
+
+**TheTVDB posters.** In the textless pass TheTVDB offers its posters without a language tag. With the service running, such a poster is checked as well. Until it has been checked it is used as before (the tag is trusted, title logo included); once the check finds `text` on it, it leaves the textless pass and the title's TheTVDB renders are refreshed. `textless` and `clean` change nothing. Posters of anime titles (Kitsu / MAL ids, or listed in the offline anime list) are checked with the rules above (profile `anime`). All others use profile `general`, which judges live-action and western posters differently:
+
+- Detection also runs on 640 px and 320 px copies at their real size. Large stylised titles ("LOST", "ROME", "THE LAST OF US") only show up as text at those sizes.
+- A box ≥ 2 % only counts as text when at least 3 letters could be read in it (confidence ≥ 0.5). On these posters the detector also boxes faces, smoke and rings.
+
+In a trial of 222 hand-checked TheTVDB posters, `general` judged 160 of 167 titled posters `text` (the anime rules: 158). It judged 0 of 41 posters without text `text` (anime rules: 7), and no titled poster `clean` (anime rules: 3). Each profile has its own check version (`/health` lists them under `versions`), so changing one doesn't re-check the other's posters.
+
+The service reads text with PaddleOCR PP-OCRv5 (mobile models, Apache-2.0) through RapidOCR. All reading models are built into its image (no downloads at runtime); which of them run follows the request's languages (the key's poster language, English and the title's original language). With `OCR_ANIMETEXT_ENABLED=true` in the env file (compose passes it to the OCR container), the AnimeText YOLO12-s detector is used as well: it caught 94 % of titled posters instead of 86 % in a trial of 456 hand-labelled posters (130 vs 118 of 138), with the same 2–3 of 318 textless posters wrongly flagged. Its weights are **GPL-3.0** and its training data **CC-BY-NC-SA (non-commercial use only)**, so it is not in the image: set `HF_TOKEN` in the env file (a Hugging Face read token; the repository `deepghs/AnimeText_yolo` is gated, accept its terms first) or put `yolo12s_animetext.onnx` into the service's `/models` volume; the file is checked against a pinned SHA-256.
 
 ## Image sizes
 

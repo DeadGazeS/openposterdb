@@ -91,6 +91,26 @@ export interface RenderSettings {
   // Whose artwork kitsu:/mal: titles use while both toggles are on
   // (NOTES.md #7): the requested ID's provider, or always Kitsu / MAL.
   anime_artwork: 'id' | 'kitsu' | 'mal'
+  /**
+   * Artwork source list: k Kitsu, m MAL, t TMDB, f Fanart.tv, v TheTVDB. First
+   * source with an image wins; unlisted sources are off. Replaces image_source,
+   * use_kitsu, use_mal and anime_artwork (the server still derives it from those
+   * for older stored settings).
+   */
+  artwork_order?: string
+  /** Put the title's original language before English in the language order. */
+  original_lang_first?: boolean
+  /** Add the title logo on textless posters. */
+  title_logo?: boolean
+  title_logo_position?: 'auto' | 'top' | 'center' | 'bottom'
+  /** Logo width as a percentage of the poster width (40-90). */
+  title_logo_size?: number
+  /** Also put the title logo on Kitsu/MAL posters the text check found clean. */
+  title_logo_kitsu_mal?: boolean
+  /** The optional OCR text check service (server: services.TextCheckStatus). */
+  text_check?: { enabled: boolean; reachable: boolean; animetext: boolean; slow?: boolean; outdated?: boolean }
+  /** Whether a TheTVDB account is configured (Fanart.tv: fanart_available). */
+  tvdb_available?: boolean
   colors?: Record<string, SourceColors>
 }
 
@@ -102,6 +122,8 @@ export interface RenderSettings {
 export type SaveSettingsPayload = Omit<
   RenderSettings,
   | 'fanart_available'
+  | 'tvdb_available'
+  | 'text_check'
   | 'is_default'
   | 'ratings_limit'
   | 'logo_ratings_limit'
@@ -126,8 +148,16 @@ export type SaveSettingsPayload = Omit<
   | 'backdrop_badge_height'
   | 'episode_badge_width'
   | 'episode_badge_height'
+  | 'use_kitsu'
+  | 'use_mal'
+  | 'anime_artwork'
   | 'colors'
 > & {
+  // Superseded by artwork_order; the server derives the list from them only
+  // when artwork_order is missing.
+  use_kitsu?: boolean
+  use_mal?: boolean
+  anime_artwork?: 'id' | 'kitsu' | 'mal'
   ratings_limit?: number
   logo_ratings_limit?: number
   backdrop_ratings_limit?: number
@@ -158,6 +188,8 @@ export type SaveSettingsPayload = Omit<
 export type FreeKeyDefaults = Omit<
   RenderSettings,
   | 'fanart_available'
+  | 'tvdb_available'
+  | 'text_check'
   | 'is_default'
   | 'colors'
   | 'poster_badge_width'
@@ -168,7 +200,11 @@ export type FreeKeyDefaults = Omit<
   | 'backdrop_badge_height'
   | 'episode_badge_width'
   | 'episode_badge_height'
->
+> & {
+  /** Whether Fanart.tv / TheTVDB are configured (locks the source list rows). */
+  fanart_available?: boolean
+  tvdb_available?: boolean
+}
 
 /** The four image kinds the preview endpoints render. */
 export type PreviewKind = 'poster' | 'logo' | 'backdrop' | 'episode'

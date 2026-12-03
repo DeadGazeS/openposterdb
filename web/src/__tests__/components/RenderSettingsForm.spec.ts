@@ -20,6 +20,7 @@ const defaultSettings: RenderSettings = {
   lang: 'en',
   textless: false,
   fanart_available: true,
+  tvdb_available: true,
   ratings_limit: 3,
   ratings_order: 'mal,imdb,lb,rt,rta,mc,tmdb,trakt',
   ratings_exclude: '',
@@ -285,20 +286,23 @@ describe('RenderSettingsForm', () => {
     }))
   })
 
-  it('hides fanart checkbox when fanart_available is false', () => {
-    const wrapper = mountForm({ fanart_available: false })
-    expect(wrapper.find('[data-testid="fanart-checkbox"]').exists()).toBe(false)
+  it('marks Fanart.tv and TheTVDB as having no key when they are not available', () => {
+    const wrapper = mountForm({ fanart_available: false, tvdb_available: false })
+    expect(wrapper.find('[data-testid="artwork-no-key-f"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="artwork-no-key-v"]').exists()).toBe(true)
   })
 
-  it('shows fanart checkbox when fanart_available is true', () => {
-    const wrapper = mountForm({ fanart_available: true })
-    expect(wrapper.find('[data-testid="fanart-checkbox"]').exists()).toBe(true)
+  it('shows no no-key note when Fanart.tv and TheTVDB are available', () => {
+    const wrapper = mountForm({ fanart_available: true, tvdb_available: true })
+    expect(wrapper.find('[data-testid="artwork-source-f"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="artwork-no-key-f"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="artwork-no-key-v"]').exists()).toBe(false)
   })
 
-  it('checks fanart checkbox when source is fanart', () => {
+  it('lists Fanart.tv first when the source is fanart', () => {
     const wrapper = mountForm({ image_source: 'f' })
-    const checkbox = wrapper.find('[data-testid="fanart-checkbox"]')
-    expect((checkbox.element as HTMLInputElement).checked).toBe(true)
+    expect(wrapper.find('[data-testid="artwork-source-f"]').text()).toMatch(/^1Fanart/)
+    expect(wrapper.find('[data-testid="artwork-source-t"]').text()).toMatch(/^2TMDB/)
   })
 
   it('language and textless are always enabled regardless of fanart checkbox', () => {
@@ -334,11 +338,11 @@ describe('RenderSettingsForm', () => {
     )
   })
 
-  // --- Anime artwork preference (NOTES.md #7) ---
+  // --- Artwork sources, language order, title logo ---
 
-  it('saves the chosen anime artwork preference', async () => {
+  function mountAndSave(over: Record<string, unknown> = {}) {
     const saveSettings = vi.fn().mockResolvedValue(null)
-    const settings = { ...defaultSettings }
+    const settings = { ...defaultSettings, ...over } as RenderSettings
     const wrapper = mount(RenderSettingsForm, {
       props: {
         settings,
@@ -351,40 +355,216 @@ describe('RenderSettingsForm', () => {
         stubs: shadcnStubs,
       },
     })
-
-    const select = wrapper.find('[data-testid="anime-artwork-select"]')
-    expect((select.element as HTMLSelectElement).disabled).toBe(false)
-    const animeSelect = wrapper.findAllComponents(SelectStub).find(c => c.find('[data-testid="anime-artwork-select"]').exists())
-    expect(animeSelect?.props('modelValue')).toBe('id')
-    animeSelect!.vm.$emit('update:modelValue', 'kitsu')
-    await flushPromises()
-    await wrapper.find('[data-testid="save-settings-button"]').trigger('click')
-    await flushPromises()
-
-    expect(saveSettings).toHaveBeenCalledWith(
-      expect.objectContaining({ anime_artwork: 'kitsu' }),
-    )
-  })
-
-  it('disables the anime artwork select unless both Kitsu and MAL are ticked', async () => {
-    const wrapper = mountForm({ use_mal: false })
-    const select = wrapper.find('[data-testid="anime-artwork-select"]')
-    expect((select.element as HTMLSelectElement).disabled).toBe(true)
-    expect(wrapper.find('[data-testid="anime-artwork-help"]').text()).toContain('Needs both boxes above ticked')
-
-    await wrapper.find('[data-testid="use-mal-checkbox"]').setValue(true)
-    await flushPromises()
-    expect((select.element as HTMLSelectElement).disabled).toBe(false)
-  })
-
-  it('offers accessible info buttons for the long Kitsu/MAL explanations', () => {
-    const wrapper = mountForm()
-    for (const id of ['kitsu-mal-info', 'anime-artwork-info']) {
-      const btn = wrapper.find(`[data-testid="${id}"]`)
-      expect(btn.exists()).toBe(true)
-      expect(btn.element.tagName).toBe('BUTTON')
-      expect(btn.attributes('aria-label')).toMatch(/^More about /)
+    const save = async () => {
+      await wrapper.find('[data-testid="save-settings-button"]').trigger('click')
+      await flushPromises()
     }
+    return { wrapper, saveSettings, save }
+  }
+
+  it('names the source on its move buttons for screen readers', () => {
+    const wrapper = mountForm()
+    expect(wrapper.find('[data-testid="artwork-up-f"]').attributes('aria-label')).toBe('Move Fanart.tv up')
+    expect(wrapper.find('[data-testid="artwork-down-f"]').attributes('aria-label')).toBe('Move Fanart.tv down')
+  })
+
+  it('starts with Kitsu and MAL off and TMDB, Fanart.tv, TheTVDB on', () => {
+    const wrapper = mountForm()
+    // A fixed name ("Use TMDB") with a pressed state that means "on".
+    for (const key of ['t', 'f', 'v']) {
+      expect(wrapper.find(`[data-testid="artwork-eye-${key}"]`).attributes('aria-pressed')).toBe('true')
+    }
+    for (const key of ['k', 'm']) {
+      expect(wrapper.find(`[data-testid="artwork-eye-${key}"]`).attributes('aria-pressed')).toBe('false')
+    }
+    expect(wrapper.find('[data-testid="artwork-eye-k"]').attributes('aria-label')).toBe('Use Kitsu')
+  })
+
+  it('saves the artwork order with Kitsu switched on', async () => {
+    const { wrapper, saveSettings, save } = mountAndSave()
+    await wrapper.find('[data-testid="artwork-eye-k"]').trigger('click')
+    await flushPromises()
+    await save()
+    expect(saveSettings).toHaveBeenCalledWith(expect.objectContaining({ artwork_order: 'k,t,f,v' }))
+  })
+
+  it('saves a reordered list and keeps image_source in step', async () => {
+    const { wrapper, saveSettings, save } = mountAndSave()
+    await wrapper.find('[data-testid="artwork-up-f"]').trigger('click')
+    await flushPromises()
+    await save()
+    expect(saveSettings).toHaveBeenCalledWith(expect.objectContaining({ artwork_order: 'f,t,v', image_source: 'f' }))
+  })
+
+  it('hides the eye of a source without a key; the server drops it on save', async () => {
+    const { wrapper, saveSettings, save } = mountAndSave({ fanart_available: false, tvdb_available: true })
+    const btn = (id: string) => wrapper.find(`[data-testid="${id}"]`).element as HTMLButtonElement
+    expect(wrapper.find('[data-testid="artwork-eye-f"]').exists()).toBe(false)
+    expect(btn('artwork-up-f').disabled).toBe(true)
+    expect(btn('artwork-down-f').disabled).toBe(true)
+    // Off for the walk: TheTVDB is the 2nd source asked, Fanart.tv has no number.
+    expect(wrapper.find('[data-testid="artwork-source-v"]').text()).toMatch(/^2TheTVDB/)
+    expect(wrapper.find('[data-testid="artwork-source-f"]').text()).not.toMatch(/^\d/)
+    await wrapper.find('[data-testid="textless-checkbox"]').setValue(true)
+    await flushPromises()
+    await save()
+    expect(saveSettings).toHaveBeenCalledWith(expect.objectContaining({ artwork_order: 't,f,v' }))
+  })
+
+  it('allows Kitsu and MAL alone: any combination can be saved', async () => {
+    const { wrapper, saveSettings, save } = mountAndSave({ artwork_order: 'k,m,t' })
+    const btn = (id: string) => wrapper.find(`[data-testid="${id}"]`).element as HTMLButtonElement
+    expect(wrapper.find('[data-testid="artwork-eye-t"]').attributes('aria-disabled')).toBeUndefined()
+    await wrapper.find('[data-testid="artwork-eye-t"]').trigger('click')
+    await flushPromises()
+    await save()
+    expect(saveSettings).toHaveBeenCalledWith(expect.objectContaining({ artwork_order: 'k,m' }))
+  })
+
+  it('saves "none" when every source is off', async () => {
+    const { wrapper, saveSettings, save } = mountAndSave({ artwork_order: 'k' })
+    await wrapper.find('[data-testid="artwork-eye-k"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="artwork-none-warning"]').exists()).toBe(true)
+    await save()
+    expect(saveSettings).toHaveBeenCalledWith(expect.objectContaining({ artwork_order: 'none' }))
+  })
+
+  // The rows of the artwork source list, top to bottom, with their eye state.
+  function artworkRows(wrapper: ReturnType<typeof mount>) {
+    return wrapper.findAll('[data-testid^="artwork-source-"]')
+      .map((r) => r.attributes('data-testid')!.slice('artwork-source-'.length))
+      .filter((k) => /^[a-z]$/.test(k))
+      .map((k) => `${k}:${wrapper.find(`[data-testid="artwork-eye-${k}"]`).attributes('aria-pressed') ?? '-'}`)
+  }
+
+  it('Discard puts a reordered and toggled source list back as loaded', async () => {
+    const { wrapper } = mountAndSave({ artwork_order: 't,f,v', fanart_available: true, tvdb_available: true })
+    await flushPromises()
+    const loaded = artworkRows(wrapper)
+    expect(loaded).toHaveLength(5)
+    await wrapper.find('[data-testid="artwork-up-f"]').trigger('click')
+    await wrapper.find('[data-testid="artwork-eye-k"]').trigger('click')
+    await wrapper.find('[data-testid="artwork-eye-v"]').trigger('click')
+    await flushPromises()
+    expect(artworkRows(wrapper)).not.toEqual(loaded)
+    await wrapper.find('[data-testid="discard-settings-button"]').trigger('click')
+    await flushPromises()
+    expect(artworkRows(wrapper)).toEqual(loaded)
+    expect(wrapper.find('[data-testid="discard-settings-button"]').exists()).toBe(false)
+  })
+
+  it('Discard after switching a source on goes back to a loaded "none"', async () => {
+    const { wrapper } = mountAndSave({ artwork_order: 'none', fanart_available: true, tvdb_available: true })
+    await flushPromises()
+    const loaded = artworkRows(wrapper)
+    expect(loaded).toHaveLength(5)
+    expect(loaded.every((r) => r.endsWith(':false'))).toBe(true)
+    expect(wrapper.find('[data-testid="artwork-none-warning"]').exists()).toBe(true)
+    await wrapper.find('[data-testid="artwork-eye-t"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="artwork-none-warning"]').exists()).toBe(false)
+    await wrapper.find('[data-testid="discard-settings-button"]').trigger('click')
+    await flushPromises()
+    expect(artworkRows(wrapper)).toEqual(loaded)
+    expect(wrapper.find('[data-testid="artwork-none-warning"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="discard-settings-button"]').exists()).toBe(false)
+  })
+
+  it('lets TMDB go off even when the only other source on has no key', () => {
+    const wrapper = mountForm({ artwork_order: 't,f', fanart_available: false })
+    expect(wrapper.find('[data-testid="artwork-eye-t"]').attributes('aria-disabled')).toBeUndefined()
+  })
+
+  it('offers an accessible info button for the artwork source explanation', () => {
+    const wrapper = mountForm()
+    const btn = wrapper.find('[data-testid="artwork-sources-info"]')
+    expect(btn.exists()).toBe(true)
+    expect(btn.element.tagName).toBe('BUTTON')
+    expect(btn.attributes('aria-label')).toMatch(/^More about /)
+  })
+
+  it('saves the original-language option', async () => {
+    const { wrapper, saveSettings, save } = mountAndSave()
+    await wrapper.find('[data-testid="original-lang-first-checkbox"]').setValue(true)
+    await flushPromises()
+    await save()
+    expect(saveSettings).toHaveBeenCalledWith(expect.objectContaining({ original_lang_first: true }))
+  })
+
+  it('shows the title logo options only for textless posters and saves them', async () => {
+    const { wrapper, saveSettings, save } = mountAndSave()
+    expect(wrapper.find('[data-testid="title-logo-options"]').exists()).toBe(false)
+    await wrapper.find('[data-testid="textless-checkbox"]').setValue(true)
+    await flushPromises()
+    expect(wrapper.find('[data-testid="title-logo-options"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="title-logo-size-input"]').exists()).toBe(false)
+    await wrapper.find('[data-testid="title-logo-checkbox"]').setValue(true)
+    await flushPromises()
+    await wrapper.find('[data-testid="title-logo-size-input"]').setValue('120')
+    await flushPromises()
+    await save()
+    expect(saveSettings).toHaveBeenCalledWith(expect.objectContaining({
+      textless: true, title_logo: true, title_logo_position: 'auto', title_logo_size: 90,
+    }))
+  })
+
+  it('clamps a typed title logo size in the field, so what shows is what is saved', async () => {
+    const { wrapper } = mountAndSave()
+    await wrapper.find('[data-testid="textless-checkbox"]').setValue(true)
+    await flushPromises()
+    await wrapper.find('[data-testid="title-logo-checkbox"]').setValue(true)
+    await flushPromises()
+    const input = wrapper.find('[data-testid="title-logo-size-input"]')
+    await input.setValue('120')
+    await input.trigger('change')
+    await flushPromises()
+    expect((input.element as HTMLInputElement).value).toBe('90')
+    await input.setValue('5')
+    await input.trigger('change')
+    await flushPromises()
+    expect((input.element as HTMLInputElement).value).toBe('40')
+  })
+
+  it('saves "Also on Kitsu/MAL posters" (off by default, under the title logo option)', async () => {
+    const { wrapper, saveSettings, save } = mountAndSave()
+    await wrapper.find('[data-testid="textless-checkbox"]').setValue(true)
+    await flushPromises()
+    expect(wrapper.find('[data-testid="title-logo-kitsu-mal-checkbox"]').exists()).toBe(false)
+    await wrapper.find('[data-testid="title-logo-checkbox"]').setValue(true)
+    await flushPromises()
+    const box = wrapper.find('[data-testid="title-logo-kitsu-mal-checkbox"]')
+    expect(box.exists()).toBe(true)
+    await save()
+    expect(saveSettings).toHaveBeenLastCalledWith(expect.objectContaining({ title_logo_kitsu_mal: false }))
+  })
+
+  it('saves "Also on Kitsu/MAL posters" when switched on', async () => {
+    const { wrapper, saveSettings, save } = mountAndSave({ textless: true, title_logo: true })
+    await wrapper.find('[data-testid="title-logo-kitsu-mal-checkbox"]').setValue(true)
+    await flushPromises()
+    await save()
+    expect(saveSettings).toHaveBeenLastCalledWith(expect.objectContaining({ title_logo_kitsu_mal: true }))
+  })
+
+  it('shows the text check status: off, down, running with AnimeText on/off, too slow', async () => {
+    // No status in the response (older server): nothing shown.
+    expect(mountForm().find('[data-testid="text-check-status"]').exists()).toBe(false)
+    const off = mountForm({ text_check: { enabled: false, reachable: false, animetext: false } })
+    expect(off.find('[data-testid="text-check-off"]').text()).toContain('not configured')
+    const up = mountForm({ text_check: { enabled: true, reachable: true, animetext: true } })
+    expect(up.find('[data-testid="text-check-up"]').text()).toContain('AnimeText on')
+    expect(up.find('[data-testid="text-check-slow"]').exists()).toBe(false)
+    const upNoAT = mountForm({ text_check: { enabled: true, reachable: true, animetext: false } })
+    expect(upNoAT.find('[data-testid="text-check-up"]').text()).toContain('AnimeText off')
+    const down = mountForm({ text_check: { enabled: true, reachable: false, animetext: false } })
+    expect(down.find('[data-testid="text-check-down"]').text()).toContain('not reachable')
+    const slow = mountForm({ text_check: { enabled: true, reachable: true, animetext: false, slow: true } })
+    expect(slow.find('[data-testid="text-check-slow"]').text()).toContain('ran out of time')
+    expect(up.find('[data-testid="text-check-outdated"]').exists()).toBe(false)
+    const outdated = mountForm({ text_check: { enabled: true, reachable: true, animetext: false, outdated: true } })
+    expect(outdated.find('[data-testid="text-check-outdated"]').text()).toContain('make up-ocr')
+    expect(mountForm().find('[data-testid="textless-info"]').exists()).toBe(true)
   })
 
   // --- Exclude ratings (via the eye toggle in the rating order list) ---
@@ -398,8 +578,8 @@ describe('RenderSettingsForm', () => {
 
   it('initializes eye toggles from ratings_exclude', () => {
     const wrapper = mountForm({ ratings_exclude: 'rt' })
-    expect(wrapper.find('[data-testid="exclude-rt-eye"]').attributes('aria-pressed')).toBe('true')
-    expect(wrapper.find('[data-testid="exclude-imdb-eye"]').attributes('aria-pressed')).toBe('false')
+    expect(wrapper.find('[data-testid="exclude-rt-eye"]').attributes('aria-pressed')).toBe('false')
+    expect(wrapper.find('[data-testid="exclude-imdb-eye"]').attributes('aria-pressed')).toBe('true')
   })
 
   it('toggling an eye saves ratings_exclude', async () => {

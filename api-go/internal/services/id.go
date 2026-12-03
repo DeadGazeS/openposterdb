@@ -378,6 +378,10 @@ func refreshIDInBackground(cache *MemCache, key, flightKey string, idType IDType
 
 var idFlight flightGroup[*ResolvedID]
 
+// IsIDNotFound reports whether err is a "no such title" answer (404), as
+// opposed to a failure that may pass.
+func IsIDNotFound(err error) bool { return isIDNotFound(err) }
+
 func isIDNotFound(err error) bool {
 	var appErr *apperr.AppError
 	return stderrors.As(err, &appErr) && appErr.Status == http.StatusNotFound
@@ -1018,24 +1022,24 @@ func SeriesTVDBID(r *ResolvedID) *uint64 {
 // SeriesTVDBIDCtx is SeriesTVDBID plus the TVDB API: a series whose TVDB id
 // is still unknown is looked up by IMDb id via /search/remoteid (a bare
 // TMDB number is ambiguous across sources there), and the answer
-// remembered. nil when TVDB has none, or the lookup failed.
-func SeriesTVDBIDCtx(ctx context.Context, r *ResolvedID, tvdb *TVDBClient) *uint64 {
+// remembered. nil when TVDB has none; the error when the lookup failed.
+func SeriesTVDBIDCtx(ctx context.Context, r *ResolvedID, tvdb *TVDBClient) (*uint64, error) {
 	if id := SeriesTVDBID(r); id != nil || r == nil || tvdb == nil || r.MediaType == MediaTypeMovie {
-		return id
+		return id, nil
 	}
 	if r.IMDbID == nil || *r.IMDbID == "" {
-		return nil
+		return nil, nil
 	}
 	id, err := tvdb.RemoteIDCtx(ctx, *r.IMDbID, MediaTypeTV)
 	if err != nil {
 		slog.Debug("TVDB remote-id lookup failed", "imdb_id", *r.IMDbID, "error", err)
-		return nil
+		return nil, err
 	}
 	if id == 0 {
-		return nil
+		return nil, nil
 	}
 	RememberTVDBID(r.TMDbID, id)
-	return &id
+	return &id, nil
 }
 
 func findBestEntry(entries []findEntry) *findEntry {

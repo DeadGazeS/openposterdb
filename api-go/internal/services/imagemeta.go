@@ -33,7 +33,21 @@ type ImageMetaItem struct {
 	TitleKey string `json:"title_key"`
 	// Title is the display name (NOTES.md #9); nil for older rows.
 	Title *string `json:"title"`
+	// ArtworkSource is the source the render's base artwork came from
+	// (k Kitsu, m MAL, t TMDB, f Fanart.tv, v TheTVDB); "" for older renders.
+	ArtworkSource string `json:"artwork_source"`
+	// LastKeyID is the API key that requested the image last (-1: the public
+	// free key, 0: not recorded); LastKeyName is its name, nil when the key
+	// was deleted or never recorded.
+	LastKeyID   int64   `json:"last_key_id"`
+	LastKeyName *string `json:"last_key_name"`
 }
+
+// FreeKeyID stands for the public free API key in image_meta.last_key_id.
+const FreeKeyID int64 = -1
+
+// AdminFetchID stands for a fetch started from the admin UI (no API key).
+const AdminFetchID int64 = -2
 
 // allowlisted columns and directions for ListImageMetaByKindCtx sorting — the
 // ORDER BY is built from these maps only, never from caller input. The
@@ -71,8 +85,12 @@ func ListImageMetaByKindCtx(ctx context.Context, db *sql.DB, imageType, sortBy, 
 		return nil, 0, err
 	}
 
+	// Serves are recorded in memory and written in batches; write them now so
+	// the list shows the latest last-accessed time and requesting key.
+	FlushImageAccess(db)
+
 	offset := (page - 1) * pageSize
-	query := "SELECT cache_key, release_date, image_type, created_at, updated_at, last_accessed, title_key, title FROM image_meta WHERE image_type = ? ORDER BY " + sortBy + " " + sortDir + ", cache_key " + sortDir + " LIMIT ? OFFSET ?"
+	query := "SELECT cache_key, release_date, image_type, created_at, updated_at, last_accessed, title_key, title, artwork_source, last_key_id, CASE WHEN last_key_id = -1 THEN 'Free key' WHEN last_key_id = -2 THEN 'Admin fetch' ELSE (SELECT name FROM api_keys WHERE api_keys.id = image_meta.last_key_id) END FROM image_meta WHERE image_type = ? ORDER BY " + sortBy + " " + sortDir + ", cache_key " + sortDir + " LIMIT ? OFFSET ?"
 	rows, err := db.QueryContext(ctx, query, imageType, pageSize, offset)
 	if err != nil {
 		return nil, 0, err
@@ -84,12 +102,35 @@ func ListImageMetaByKindCtx(ctx context.Context, db *sql.DB, imageType, sortBy, 
 	items := make([]ImageMetaItem, 0)
 	for rows.Next() {
 		var item ImageMetaItem
-		if err := rows.Scan(&item.CacheKey, &item.ReleaseDate, &item.ImageType, &item.CreatedAt, &item.UpdatedAt, &item.LastAccessed, &item.TitleKey, &item.Title); err != nil {
+		if err := rows.Scan(&item.CacheKey, &item.ReleaseDate, &item.ImageType, &item.CreatedAt, &item.UpdatedAt, &item.LastAccessed, &item.TitleKey, &item.Title, &item.ArtworkSource, &item.LastKeyID, &item.LastKeyName); err != nil {
 			return nil, 0, err
 		}
 		items = append(items, item)
 	}
 	return items, total, nil
+}
+
+// ImageMetaForTitleCtx returns the rows of one requested id ("imdb/tt1"): the
+// key itself and its variants ("imdb/tt1_t_en@…", not "imdb/tt12"), the most
+// recently updated first. The fetch dialog shows the source and requesting key
+// of what it just fetched without searching the list page.
+func ImageMetaForTitleCtx(ctx context.Context, db *sql.DB, imageType, key string) ([]ImageMetaItem, error) {
+	FlushImageAccess(db)
+	rows, err := db.QueryContext(ctx, "SELECT cache_key, release_date, image_type, created_at, updated_at, last_accessed, title_key, title, artwork_source, last_key_id, CASE WHEN last_key_id = -1 THEN 'Free key' WHEN last_key_id = -2 THEN 'Admin fetch' ELSE (SELECT name FROM api_keys WHERE api_keys.id = image_meta.last_key_id) END FROM image_meta WHERE image_type = ? AND (cache_key = ? OR substr(cache_key, 1, ?) IN (? || '_', ? || '@')) ORDER BY last_accessed DESC, updated_at DESC, cache_key DESC LIMIT 50",
+		imageType, key, len(key)+1, key, key)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := make([]ImageMetaItem, 0)
+	for rows.Next() {
+		var item ImageMetaItem
+		if err := rows.Scan(&item.CacheKey, &item.ReleaseDate, &item.ImageType, &item.CreatedAt, &item.UpdatedAt, &item.LastAccessed, &item.TitleKey, &item.Title, &item.ArtworkSource, &item.LastKeyID, &item.LastKeyName); err != nil {
+			return nil, err
+		}
+		items = append(items, item)
+	}
+	return items, rows.Err()
 }
 
 func ListImageMetaByKind(db *sql.DB, imageType, sortBy, sortDir string, page, pageSize int64) ([]ImageMetaItem, int64, error) {
@@ -187,6 +228,14 @@ func UpsertImageMetaCtx(ctx context.Context, db *sql.DB, cacheKey string, releas
 	return err
 }
 
+// SetImageArtworkSourceCtx records which source a render's artwork came from
+// (shown in the admin lists). Best-effort metadata: the row is written by
+// UpsertImageMetaCtx first; a missing row is left alone.
+func SetImageArtworkSourceCtx(ctx context.Context, db *sql.DB, cacheKey, source string) error {
+	_, err := db.ExecContext(ctx, "UPDATE image_meta SET artwork_source = ? WHERE cache_key = ?", source, cacheKey)
+	return err
+}
+
 func UpsertImageMeta(db *sql.DB, cacheKey string, releaseDate *string, imageType, titleKey string, title *string) error {
 	return UpsertImageMetaCtx(context.Background(), db, cacheKey, releaseDate, imageType, titleKey, title)
 }
@@ -204,6 +253,7 @@ type accessRecorder struct {
 	flushMu   sync.Mutex // serializes flushes (the shutdown flush waits for a running one)
 	mu        sync.Mutex
 	pending   map[string]int64 // cache_key -> unix seconds of the latest serve
+	pendingBy map[string]int64 // cache_key -> API key (id) that requested it last; 0 unknown
 	lastFlush atomic.Int64     // unix nanos
 	flushing  atomic.Bool
 }
@@ -214,7 +264,7 @@ func accessRecorderFor(db *sql.DB) *accessRecorder {
 	if r, ok := accessRecorders.Load(db); ok {
 		return r.(*accessRecorder)
 	}
-	r := &accessRecorder{pending: make(map[string]int64)}
+	r := &accessRecorder{pending: make(map[string]int64), pendingBy: make(map[string]int64)}
 	r.lastFlush.Store(time.Now().UnixNano())
 	actual, _ := accessRecorders.LoadOrStore(db, r)
 	return actual.(*accessRecorder)
@@ -224,9 +274,19 @@ func accessRecorderFor(db *sql.DB) *accessRecorder {
 // the database on the calling goroutine; a missing image_meta row is simply
 // not updated at flush time. Always returns nil (kept for call-site shape).
 func TouchImageAccessCtx(ctx context.Context, db *sql.DB, cacheKey string) error {
+	return TouchImageAccessByCtx(ctx, db, cacheKey, 0)
+}
+
+// TouchImageAccessByCtx is TouchImageAccessCtx that also records which API key
+// made the request (api_keys.id, FreeKeyID for the free key; 0 leaves the
+// stored key as it is).
+func TouchImageAccessByCtx(ctx context.Context, db *sql.DB, cacheKey string, apiKeyID int64) error {
 	r := accessRecorderFor(db)
 	r.mu.Lock()
 	r.pending[cacheKey] = nowUnix()
+	if apiKeyID != 0 {
+		r.pendingBy[cacheKey] = apiKeyID
+	}
 	r.mu.Unlock()
 	if time.Since(time.Unix(0, r.lastFlush.Load())) >= imageAccessFlushInterval && r.flushing.CompareAndSwap(false, true) {
 		go func() {
@@ -249,40 +309,49 @@ func (r *accessRecorder) flush(db *sql.DB) {
 	defer r.flushMu.Unlock()
 	r.lastFlush.Store(time.Now().UnixNano())
 	r.mu.Lock()
-	batch := r.pending
+	batch, by := r.pending, r.pendingBy
 	r.pending = make(map[string]int64, len(batch))
+	r.pendingBy = make(map[string]int64, len(by))
 	r.mu.Unlock()
 	if len(batch) == 0 {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	if err := writeImageAccess(ctx, db, batch); err != nil {
+	if err := writeImageAccess(ctx, db, batch, by); err != nil {
 		slog.Warn("image access flush failed; will retry", "keys", len(batch), "error", err)
 		// Put the batch back for the next flush, keeping newer touches.
 		r.mu.Lock()
 		for k, at := range batch {
 			if cur, ok := r.pending[k]; !ok || at > cur {
 				r.pending[k] = at
+				if id, ok := by[k]; ok {
+					r.pendingBy[k] = id
+				}
+			} else if id, ok := by[k]; ok {
+				if _, newer := r.pendingBy[k]; !newer {
+					r.pendingBy[k] = id
+				}
 			}
 		}
 		r.mu.Unlock()
 	}
 }
 
-func writeImageAccess(ctx context.Context, db *sql.DB, batch map[string]int64) error {
+func writeImageAccess(ctx context.Context, db *sql.DB, batch, by map[string]int64) error {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	stmt, err := tx.PrepareContext(ctx, "UPDATE image_meta SET last_accessed = ? WHERE cache_key = ? AND last_accessed < ?")
+	stmt, err := tx.PrepareContext(ctx, "UPDATE image_meta SET last_accessed = ?, last_key_id = CASE WHEN ? != 0 THEN ? ELSE last_key_id END WHERE cache_key = ? AND last_accessed < ?")
 	if err != nil {
 		return err
 	}
 	defer stmt.Close()
 	for key, at := range batch {
-		if _, err := stmt.ExecContext(ctx, at, key, at); err != nil {
+		id := by[key]
+		if _, err := stmt.ExecContext(ctx, at, id, id, key, at); err != nil {
 			return err
 		}
 	}

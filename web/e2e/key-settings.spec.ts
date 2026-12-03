@@ -59,15 +59,15 @@ test.describe('key settings (self-service)', () => {
     await expect(page.getByTestId('page-title')).toContainText('Image Settings')
     await expect(page.locator('text=settings-test-key')).toBeVisible()
 
-    // Settings form should be present with fanart checkbox
-    await expect(page.getByTestId('fanart-checkbox')).toBeVisible()
+    // Settings form should be present with the artwork source list
+    await expect(page.getByTestId('artwork-source-f')).toBeVisible()
   })
 
   test('changes are only saved when Save is clicked', async ({ page, request }) => {
     await loginWithApiKey(page, request)
 
     // Change a setting — nothing persists until Save is clicked.
-    await page.getByTestId('fanart-checkbox').check()
+    await page.getByTestId('artwork-up-f').click()
     await expect(page.getByTestId('discard-settings-button')).toBeVisible()
     await expect(page.locator('text=Saved')).toBeHidden()
 
@@ -79,8 +79,7 @@ test.describe('key settings (self-service)', () => {
     await loginWithApiKey(page, request)
 
     await expect(page.getByTestId('lang-select')).toBeEnabled()
-    // Textless is a poster setting on the Poster tab.
-    await page.getByTestId('form-tab-poster').click()
+    // Textless sits with the artwork sources in the general image settings.
     await expect(page.getByTestId('textless-checkbox')).toBeEnabled()
   })
 
@@ -88,7 +87,7 @@ test.describe('key settings (self-service)', () => {
     const apiKey = await loginWithApiKey(page, request)
 
     // Enable fanart
-    await page.getByTestId('fanart-checkbox').check()
+    await page.getByTestId('artwork-up-f').click()
     await page.getByTestId('save-settings-button').click()
     await expect(page.locator('text=Saved')).toBeVisible({ timeout: 5000 })
 
@@ -97,7 +96,7 @@ test.describe('key settings (self-service)', () => {
     await expect(page.getByTestId('page-title')).toContainText('Image Settings')
 
     // Settings should persist
-    await expect(page.getByTestId('fanart-checkbox')).toBeChecked()
+    await expect(page.getByTestId('artwork-source-f')).toContainText(/^1Fanart/)
   })
 
   test('rating order and colour tabs are visible', async ({ page, request }) => {
@@ -139,10 +138,10 @@ test.describe('key settings (self-service)', () => {
     await loginWithApiKey(page, request)
 
     // Global is now "tmdb", key has no overrides → fanart should be unchecked
-    await expect(page.getByTestId('fanart-checkbox')).not.toBeChecked()
+    await expect(page.getByTestId('artwork-source-f')).not.toContainText(/^1Fanart/)
 
     // Enable fanart and save explicitly.
-    await page.getByTestId('fanart-checkbox').check()
+    await page.getByTestId('artwork-up-f').click()
     await page.getByTestId('save-settings-button').click()
     await expect(page.locator('text=Saved')).toBeVisible({ timeout: 5000 })
 
@@ -154,7 +153,7 @@ test.describe('key settings (self-service)', () => {
 
     // Should be back to global default (fanart unchecked) and not dirty.
     await expect(page.locator('text=Using Global Settings')).toBeVisible({ timeout: 10000 })
-    await expect(page.getByTestId('fanart-checkbox')).not.toBeChecked()
+    await expect(page.getByTestId('artwork-source-f')).not.toContainText(/^1Fanart/)
     await expect(page.getByTestId('discard-settings-button')).toBeHidden()
   })
 

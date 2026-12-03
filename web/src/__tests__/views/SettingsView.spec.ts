@@ -22,6 +22,7 @@ vi.mock('vue-router', () => ({
 const mockAdminApi = vi.hoisted(() => ({
   getSettings: vi.fn(),
   updateSettings: vi.fn(),
+  preview: vi.fn().mockResolvedValue({ ok: true, blob: () => Promise.resolve(new Blob()) }),
   previewPoster: vi.fn().mockResolvedValue({ ok: true, blob: () => Promise.resolve(new Blob()) }),
   previewLogo: vi.fn().mockResolvedValue({ ok: true, blob: () => Promise.resolve(new Blob()) }),
   previewBackdrop: vi.fn().mockResolvedValue({ ok: true, blob: () => Promise.resolve(new Blob()) }),
@@ -53,6 +54,7 @@ const defaultSettings = {
   lang: 'en',
   textless: false,
   fanart_available: true,
+  tvdb_available: true,
   ratings_limit: 3,
   ratings_order: 'mal,imdb,lb,rt,rta,mc,tmdb,trakt',
   ratings_exclude: '',
@@ -154,22 +156,23 @@ describe('SettingsView', () => {
     const wrapper = mountView()
     await flushPromises()
 
-    const fanartCheckbox = wrapper.find('[data-testid="fanart-checkbox"]')
-    expect((fanartCheckbox.element as HTMLInputElement).checked).toBe(true)
+    // image_source=f: Fanart.tv is the first source of the list.
+    expect(wrapper.find('[data-testid="artwork-source-f"]').text()).toMatch(/^1Fanart/)
     const textlessCheckbox = wrapper.find('[data-testid="textless-checkbox"]')
     expect((textlessCheckbox.element as HTMLInputElement).checked).toBe(true)
   })
 
-  it('shows fanart checkbox when fanart is available', async () => {
+  it('lists Fanart.tv without a no-key note when it is available', async () => {
     mockRoute.name = 'settings-image'
     mockRoute.path = '/admin/settings/image'
     const wrapper = mountView()
     await flushPromises()
 
-    expect(wrapper.find('[data-testid="fanart-checkbox"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="artwork-source-f"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="artwork-no-key-f"]').exists()).toBe(false)
   })
 
-  it('hides fanart options when not available', async () => {
+  it('marks Fanart.tv as having no key when it is not available', async () => {
     mockRoute.name = 'settings-image'
     mockRoute.path = '/admin/settings/image'
     mockAdminApi.getSettings.mockResolvedValue({
@@ -184,10 +187,10 @@ describe('SettingsView', () => {
     const wrapper = mountView()
     await flushPromises()
 
-    expect(wrapper.find('[data-testid="fanart-checkbox"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="artwork-no-key-f"]').exists()).toBe(true)
   })
 
-  it('auto-saves when fanart checkbox is toggled', async () => {
+  it('saves when Fanart.tv is moved above TMDB', async () => {
     vi.useFakeTimers()
     mockRoute.name = 'settings-image'
     mockRoute.path = '/admin/settings/image'
@@ -196,7 +199,7 @@ describe('SettingsView', () => {
     const wrapper = mountView()
     await flushPromises()
 
-    await wrapper.find('[data-testid="fanart-checkbox"]').setValue(true)
+    await wrapper.find('[data-testid="artwork-up-f"]').trigger('click')
     await flushPromises()
     await wrapper.find('[data-testid="save-settings-button"]').trigger('click')
     await flushPromises()
@@ -204,6 +207,7 @@ describe('SettingsView', () => {
     expect(mockAdminApi.updateSettings).toHaveBeenCalledWith(
       expect.objectContaining({
         image_source: 'f',
+        artwork_order: 'f,t,v',
         lang: 'en',
         textless: false,
       }),
@@ -220,7 +224,7 @@ describe('SettingsView', () => {
     const wrapper = mountView()
     await flushPromises()
 
-    await wrapper.find('[data-testid="fanart-checkbox"]').setValue(true)
+    await wrapper.find('[data-testid="artwork-up-f"]').trigger('click')
     await flushPromises()
     await wrapper.find('[data-testid="save-settings-button"]').trigger('click')
     await flushPromises()
@@ -241,7 +245,7 @@ describe('SettingsView', () => {
     const wrapper = mountView()
     await flushPromises()
 
-    await wrapper.find('[data-testid="fanart-checkbox"]').setValue(true)
+    await wrapper.find('[data-testid="artwork-up-f"]').trigger('click')
     await flushPromises()
     await wrapper.find('[data-testid="save-settings-button"]').trigger('click')
     await flushPromises()
@@ -249,7 +253,7 @@ describe('SettingsView', () => {
     expect(wrapper.text()).toContain('Invalid language')
     // A failed save keeps the edits (it used to revert every unsaved change
     // across all tabs) so the user can fix the problem and save again.
-    expect((wrapper.find('[data-testid="fanart-checkbox"]').element as HTMLInputElement).checked).toBe(true)
+    expect(wrapper.find('[data-testid="artwork-source-f"]').text()).toMatch(/^1Fanart/)
     vi.useRealTimers()
   })
 
@@ -272,7 +276,7 @@ describe('SettingsView', () => {
     await flushPromises()
 
     // Toggle fanart to trigger auto-save
-    await wrapper.find('[data-testid="fanart-checkbox"]').setValue(true)
+    await wrapper.find('[data-testid="artwork-up-f"]').trigger('click')
     await flushPromises()
     await wrapper.find('[data-testid="save-settings-button"]').trigger('click')
     await flushPromises()
@@ -294,7 +298,7 @@ describe('SettingsView', () => {
     const wrapper = mountView()
     await flushPromises()
 
-    await wrapper.find('[data-testid="fanart-checkbox"]').setValue(true)
+    await wrapper.find('[data-testid="artwork-up-f"]').trigger('click')
     await flushPromises()
     await wrapper.find('[data-testid="save-settings-button"]').trigger('click')
     await flushPromises()

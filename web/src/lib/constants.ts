@@ -154,3 +154,45 @@ export function parseRatingsExclude(exclude: string): string[] {
   const known = new Set<string>(ALL_RATING_SOURCES.map(s => s.key))
   return exclude.split(',').map(k => k.trim()).filter(k => known.has(k))
 }
+
+/** Artwork sources of the `artwork_order` setting, in the order they are offered. */
+export const ARTWORK_SOURCES = [
+  { key: 'k', label: 'Kitsu', note: 'anime only' },
+  { key: 'm', label: 'MAL', note: 'anime only' },
+  { key: 't', label: 'TMDB', note: '' },
+  { key: 'f', label: 'Fanart.tv', note: '' },
+  { key: 'v', label: 'TheTVDB', note: '' },
+] as const
+
+export const DEFAULT_ARTWORK_ORDER = 't,f,v'
+
+/** The `artwork_order` value with every source switched off (images get an error image). */
+export const ARTWORK_ORDER_NONE = 'none'
+
+/**
+ * The enabled sources of an `artwork_order` value, in order (unknown and
+ * repeated letters dropped). Empty for "none"; an empty value is the default.
+ */
+export function parseArtworkOrder(value: string | undefined): string[] {
+  if ((value ?? '').trim().toLowerCase() === ARTWORK_ORDER_NONE) return []
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const tok of (value ?? '').toLowerCase().split(/[\s,;]+/)) {
+    if (ARTWORK_SOURCES.some(s => s.key === tok) && !seen.has(tok)) {
+      seen.add(tok)
+      out.push(tok)
+    }
+  }
+  return out.length ? out : DEFAULT_ARTWORK_ORDER.split(',')
+}
+
+/** An `artwork_order` value in its stored form: "t,f,v", or "none" when every source is off. */
+export function normalizeArtworkOrder(value: string | undefined): string {
+  const keys = parseArtworkOrder(value)
+  return keys.length ? keys.join(',') : ARTWORK_ORDER_NONE
+}
+
+/** Display name of an artwork source letter ("f" → "Fanart.tv"); "—" when unknown (older renders). */
+export function artworkSourceLabel(code: string | undefined | null): string {
+  return ARTWORK_SOURCES.find(s => s.key === code)?.label ?? '—'
+}

@@ -31,12 +31,12 @@ import (
 // refreshed every 24 h.
 
 const (
-	dinsBase         = "https://raw.githubusercontent.com/0xConstant1/dins-mappings/main"
-	wikidataBase     = "https://raw.githubusercontent.com/0xConstant1/Wikidata-Fetcher/refs/heads/main/data"
-	fribbAnimeURL    = "https://raw.githubusercontent.com/Fribb/anime-lists/refs/heads/master/anime-list-full.json"
-	mappingRefresh   = 24 * time.Hour
-	mappingRetry     = time.Hour
-	mappingMaxBytes  = 256 << 20
+	dinsBase        = "https://raw.githubusercontent.com/0xConstant1/dins-mappings/main"
+	wikidataBase    = "https://raw.githubusercontent.com/0xConstant1/Wikidata-Fetcher/refs/heads/main/data"
+	fribbAnimeURL   = "https://raw.githubusercontent.com/Fribb/anime-lists/refs/heads/master/anime-list-full.json"
+	mappingRefresh  = 24 * time.Hour
+	mappingRetry    = time.Hour
+	mappingMaxBytes = 256 << 20
 )
 
 type mappingSource struct {
@@ -837,4 +837,27 @@ func (a AnimeIDs) RatingsIDs() (imdbID *string, tmdbID uint64, mediaType MediaTy
 		tmdbID = a.TMDB
 	}
 	return imdbID, tmdbID, mediaType
+}
+
+// AnimeByIMDb returns the anime-list entry an IMDb id belongs to, for Kitsu /
+// MAL artwork of a title requested by IMDb, TMDB or TVDB id. Entries standing
+// for several titles are skipped, and so is a film that only carries its
+// franchise show's IMDb id; of several seasons sharing one id the first
+// listed is used.
+func (m *IDMappings) AnimeByIMDb(imdbID string) (AnimeIDs, bool) {
+	idx := m.animeIdx()
+	if idx == nil || imdbID == "" {
+		return AnimeIDs{}, false
+	}
+	for _, i := range idx.byIMDb[imdbID] {
+		a := idx.entries[i]
+		if a.MultiPart || (a.Kitsu == 0 && a.MAL == 0) {
+			continue
+		}
+		if a.Type != "" && !animeSeriesLike[a.Type] && a.SharedIMDb {
+			continue
+		}
+		return a, true
+	}
+	return AnimeIDs{}, false
 }

@@ -274,6 +274,25 @@ func BuildExportPayload(db *sql.DB, keys *ServiceKeyManager, includeServiceKeys,
 	return BuildExportPayloadCtx(context.Background(), db, keys, includeServiceKeys, includeAPIKeys)
 }
 
+// importArtworkAvailable tells whether Fanart.tv and TheTVDB have a key once
+// the import is applied: the backup's own (an empty one clears the stored
+// key), else the server's. An import is a settings save, so a source without
+// a key is dropped from the imported artwork orders, as on every other save.
+// Without a key manager nothing can be judged and nothing is dropped.
+func importArtworkAvailable(keys *ServiceKeyManager, p *ExportPayload) (fanart, tvdb bool) {
+	if keys == nil {
+		return true, true
+	}
+	fanart, tvdb = len(keys.FanartKeys()) > 0, keys.TVDBKey() != ""
+	if v, ok := p.ServiceKeys["fanart"]; ok && !keys.EnvLocked("fanart") {
+		fanart = strings.TrimSpace(v) != ""
+	}
+	if v, ok := p.ServiceKeys["tvdb"]; ok && !keys.EnvLocked("tvdb") {
+		tvdb = strings.TrimSpace(v) != ""
+	}
+	return fanart, tvdb
+}
+
 // ApplyImportPayloadCtx restores a settings export. Global settings are upserted
 // (service_key_* rows are ignored — they're handled below), service keys are
 // re-encrypted and stored for non-env-locked services, and each exported API
@@ -297,6 +316,8 @@ func ApplyImportPayloadCtx(ctx context.Context, db *sql.DB, keys *ServiceKeyMana
 	}
 	defer tx.Rollback()
 
+	fanartOK, tvdbOK := importArtworkAvailable(keys, p)
+
 	if len(p.Settings) > 0 {
 		batch := make(map[string]string, len(p.Settings))
 		for k, v := range p.Settings {
@@ -304,6 +325,19 @@ func ApplyImportPayloadCtx(ctx context.Context, db *sql.DB, keys *ServiceKeyMana
 				continue
 			}
 			batch[k] = v
+		}
+		// A backup from before the artwork source list carries only the old
+		// fields; a stored artwork_order would win over them, so it is cleared
+		// and the order derived from the backup (ParseGlobalRenderSettings).
+		if _, ok := batch["artwork_order"]; !ok && hasLegacyArtworkGlobals(batch) {
+			batch["artwork_order"] = ""
+		}
+		if v, ok := batch["artwork_order"]; ok && v != "" && ValidateArtworkOrder(v) != nil {
+			slog.Warn("ApplyImportPayloadCtx: invalid artwork_order in backup ignored", "artwork_order", v)
+			batch["artwork_order"] = ""
+		}
+		if v := batch["artwork_order"]; v != "" {
+			batch["artwork_order"] = WithoutUnavailableArtwork(v, fanartOK, tvdbOK)
 		}
 		if err := setGlobalSettings(ctx, tx, batch); err != nil {
 			return ImportResult{}, err
@@ -383,6 +417,11 @@ func ApplyImportPayloadCtx(ctx context.Context, db *sql.DB, keys *ServiceKeyMana
 		}
 		if ek.Settings != nil {
 			ek.Settings.APIKeyID = id
+			// Backups from before the title logo carry no size: the default,
+			// not the 40 % minimum that 0 would clamp to.
+			if ek.Settings.TitleLogoSize == 0 {
+				ek.Settings.TitleLogoSize = TitleLogoDefaultSize
+			}
 			// #10.4: a pre-fix (Version < MinExportVersion) export was produced
 			// before badge_size / badge_alpha / edge_inset columns existed in
 			// api_key_settings; zero-filling the upsert with those fields at 0
@@ -396,6 +435,9 @@ func ApplyImportPayloadCtx(ctx context.Context, db *sql.DB, keys *ServiceKeyMana
 						"api_key_id", id, "name", ek.Name, "export_version", p.Version, "min_version", MinExportVersion)
 					ek.Settings = overlayAPIKeySettingsNonZero(existingSettings, ek.Settings)
 				}
+			}
+			if ek.Settings.ArtworkOrder != "" && ValidateArtworkOrder(ek.Settings.ArtworkOrder) == nil {
+				ek.Settings.ArtworkOrder = WithoutUnavailableArtwork(ek.Settings.ArtworkOrder, fanartOK, tvdbOK)
 			}
 			if err := upsertAPIKeySettings(ctx, tx, ek.Settings); err != nil {
 				return ImportResult{}, fmt.Errorf("import settings for api key %q: %w", ek.Name, err)

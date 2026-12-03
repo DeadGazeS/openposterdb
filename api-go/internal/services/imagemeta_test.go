@@ -1,8 +1,10 @@
 package services
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -18,7 +20,13 @@ CREATE TABLE IF NOT EXISTS image_meta (
 	updated_at INTEGER NOT NULL,
 	last_accessed INTEGER NOT NULL DEFAULT 0,
 	title_key TEXT NOT NULL DEFAULT '',
-	title TEXT
+	title TEXT,
+	artwork_source TEXT NOT NULL DEFAULT '',
+	last_key_id INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS api_keys (
+	id INTEGER PRIMARY KEY,
+	name TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS base_access (
 	path TEXT PRIMARY KEY,
@@ -446,5 +454,105 @@ func TestTouchImageAccess_FailedFlushRetried(t *testing.T) {
 	FlushImageAccess(db)
 	if got := readLastAccessed(t, db, "a"); got == 1 {
 		t.Fatal("the touch from the failed flush was lost")
+	}
+}
+
+func TestImageMeta_ArtworkSourceRoundTrip(t *testing.T) {
+	db := newImageMetaTestDB(t)
+	if err := UpsertImageMeta(db, "imdb/tt1_x", nil, "poster", "tmdb:movie-1", nil); err != nil {
+		t.Fatal(err)
+	}
+	items, _, err := ListImageMetaByKind(db, "poster", "", "", 1, 10)
+	if err != nil || len(items) != 1 || items[0].ArtworkSource != "" {
+		t.Fatalf("before: %+v %v", items, err)
+	}
+	if err := SetImageArtworkSourceCtx(context.Background(), db, "imdb/tt1_x", "f"); err != nil {
+		t.Fatal(err)
+	}
+	// A later re-upsert (re-render) keeps the column until the source is set again.
+	if err := UpsertImageMeta(db, "imdb/tt1_x", nil, "poster", "tmdb:movie-1", nil); err != nil {
+		t.Fatal(err)
+	}
+	items, _, _ = ListImageMetaByKind(db, "poster", "", "", 1, 10)
+	if len(items) != 1 || items[0].ArtworkSource != "f" {
+		t.Fatalf("after: %+v", items)
+	}
+}
+
+func TestImageMeta_LastKeyRecorded(t *testing.T) {
+	db := newImageMetaTestDB(t)
+	if _, err := db.Exec("INSERT INTO api_keys (id, name) VALUES (7, 'plex')"); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{"imdb/tt1_x", "imdb/tt2_x", "imdb/tt3_x", "imdb/tt4_x", "imdb/tt5_x"} {
+		if err := UpsertImageMeta(db, k, nil, "poster", "t:"+k, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx := context.Background()
+	_ = TouchImageAccessByCtx(ctx, db, "imdb/tt1_x", 7)
+	_ = TouchImageAccessByCtx(ctx, db, "imdb/tt2_x", FreeKeyID)
+	_ = TouchImageAccessByCtx(ctx, db, "imdb/tt3_x", 99) // key since deleted
+	_ = TouchImageAccessCtx(ctx, db, "imdb/tt4_x")       // no key known
+	_ = TouchImageAccessByCtx(ctx, db, "imdb/tt5_x", AdminFetchID)
+	// No explicit flush: listing writes the pending serves first.
+	items, _, err := ListImageMetaByKind(db, "poster", "", "", 1, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, it := range items {
+		name := "<nil>"
+		if it.LastKeyName != nil {
+			name = *it.LastKeyName
+		}
+		got[it.CacheKey] = name
+	}
+	want := map[string]string{"imdb/tt1_x": "plex", "imdb/tt2_x": "Free key", "imdb/tt3_x": "<nil>", "imdb/tt4_x": "<nil>", "imdb/tt5_x": "Admin fetch"}
+	for k, w := range want {
+		if got[k] != w {
+			t.Errorf("%s: last key %q, want %q", k, got[k], w)
+		}
+	}
+	// A later request without a key (e.g. a background refresh) keeps the stored key.
+	time.Sleep(1100 * time.Millisecond)
+	_ = TouchImageAccessCtx(ctx, db, "imdb/tt1_x")
+	FlushImageAccess(db)
+	items, _, _ = ListImageMetaByKind(db, "poster", "", "", 1, 10)
+	for _, it := range items {
+		if it.CacheKey == "imdb/tt1_x" && (it.LastKeyName == nil || *it.LastKeyName != "plex") {
+			t.Errorf("a touch without a key cleared the last key: %+v", it)
+		}
+	}
+}
+
+// TestImageMetaForTitle: the key itself and its variants, newest first; not a
+// longer id that merely shares the prefix, not another kind.
+func TestImageMetaForTitle(t *testing.T) {
+	db := newImageMetaTestDB(t)
+	for _, r := range []struct {
+		key, kind string
+		updated   int64
+	}{
+		{"imdb/tt1", "p", 100}, {"imdb/tt1_t_en@x", "p", 300}, {"imdb/tt12", "p", 400},
+		{"imdb/tt1_f", "b", 500}, {"tmdb/movie-1", "p", 600},
+	} {
+		if _, err := db.Exec(`INSERT INTO image_meta (cache_key, image_type, created_at, updated_at) VALUES (?, ?, 0, ?)`, r.key, r.kind, r.updated); err != nil {
+			t.Fatal(err)
+		}
+	}
+	items, err := ImageMetaForTitleCtx(context.Background(), db, "p", "imdb/tt1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var keys []string
+	for _, it := range items {
+		keys = append(keys, it.CacheKey)
+	}
+	if strings.Join(keys, ",") != "imdb/tt1_t_en@x,imdb/tt1" {
+		t.Errorf("got %v, want [imdb/tt1_t_en@x imdb/tt1]", keys)
+	}
+	if items, _ := ImageMetaForTitleCtx(context.Background(), db, "p", "imdb/tt9"); items == nil || len(items) != 0 {
+		t.Errorf("unknown id: got %#v, want empty non-nil", items)
 	}
 }

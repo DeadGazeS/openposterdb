@@ -43,7 +43,7 @@ async function hasRealKeys(request: APIRequestContext, token: string): Promise<b
   const res = await request.get(`/${key}/imdb/poster-default/${TEST_IMDB_ID}.jpg`, {
     timeout: 60_000,
   })
-  return res.status() === 200
+  return res.status() === 200 && !res.headers()['x-error-reason']
 }
 
 /** Login as admin and navigate to the General settings section. */
@@ -187,7 +187,8 @@ test.describe('free API key card', () => {
     // ID type select
     const idTypeSelect = page.locator('#free-id-type')
     await expect(idTypeSelect).toBeVisible()
-    await expect(idTypeSelect).toContainText('IMDb')
+    // Auto is the default: it reads the type from the id (tt… → IMDb).
+    await expect(idTypeSelect).toContainText('Auto')
 
     // Image type select
     const imageTypeSelect = page.locator('#free-image-type')

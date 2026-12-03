@@ -17,12 +17,15 @@ import (
 )
 
 type Config struct {
-	TMDBAPIKey          string
-	OMDBAPIKey          string
-	MDBListAPIKeys      []string
-	FanartAPIKey        string
-	TraktClientID       string
-	TVDBAPIKey          string
+	TMDBAPIKey     string
+	OMDBAPIKey     string
+	MDBListAPIKeys []string
+	FanartAPIKey   string
+	TraktClientID  string
+	TVDBAPIKey     string
+	// OCRURL is the optional text check service (ocr/): checks whether Kitsu/MAL
+	// posters carry text. Empty = off.
+	OCRURL string
 	// FanartClientKey is an optional personal fanart.tv key, sent with the
 	// project key for newer images.
 	FanartClientKey string
@@ -91,10 +94,11 @@ func FromEnv() (*Config, error) {
 		FanartAPIKey:        optionalSecret("FANART_API_KEY"),
 		TraktClientID:       optionalSecret("TRAKT_CLIENT_ID"),
 		TVDBAPIKey:          optionalSecret("TVDB_API_KEY"),
+		OCRURL:              ocrURL(),
 		FanartClientKey:     optionalSecret("FANART_CLIENT_KEY"),
 		IMDbRatingsDataset:  envBool("IMDB_RATINGS_DATASET"),
 		PublicMetaDBRatings: envBool("PUBLICMETADB_RATINGS"),
-		CacheDir:           envOrDefault("CACHE_DIR", "./cache"),
+		CacheDir:            envOrDefault("CACHE_DIR", "./cache"),
 		DBDir:               envOrDefault("DB_DIR", "./db"),
 		ListenAddr:          envOrDefault("LISTEN_ADDR", "0.0.0.0:3000"),
 		RatingsMinStaleSecs: envUint64OrDefault("RATINGS_STALE_SECS", 86400),
@@ -296,6 +300,18 @@ func envPositiveInt(key string, def int) (int, error) {
 		return 0, fmt.Errorf("%s must be at least 1", key)
 	}
 	return n, nil
+}
+
+// ocrURL is the text check service's address: OCR_URL when set, else the
+// compose service's address when OCR_ENABLED is true, else "" (off).
+func ocrURL() string {
+	if u := strings.TrimSpace(os.Getenv("OCR_URL")); u != "" {
+		return u
+	}
+	if envBool("OCR_ENABLED") {
+		return "http://openposterdb-ocr:8000"
+	}
+	return ""
 }
 
 func envBool(key string) bool {

@@ -292,12 +292,23 @@ const posterRatioTol = 0.05
 // SelectPoster picks a poster: see selectImageRanked for the tiers; within a
 // tier, 2:3 posters beat other shapes, then the higher vote average wins.
 func SelectPoster(images []TmdbImage, lang, originalLang string, textless bool) *TmdbImage {
-	return selectImageRanked(images, lang, originalLang, textless, true)
+	return selectImageRanked(images, lang, originalLang, textless, false, true)
+}
+
+// SelectPosterOpts is SelectPoster with the language order option: with
+// originalFirst the title's original language comes before English.
+func SelectPosterOpts(images []TmdbImage, lang, originalLang string, textless, originalFirst bool) *TmdbImage {
+	return selectImageRanked(images, lang, originalLang, textless, originalFirst, true)
 }
 
 // SelectImage picks a logo (same tiers as posters, no aspect preference).
 func SelectImage(images []TmdbImage, lang, originalLang string, textless bool) *TmdbImage {
-	return selectImageRanked(images, lang, originalLang, textless, false)
+	return selectImageRanked(images, lang, originalLang, textless, false, false)
+}
+
+// SelectImageOpts is SelectImage with the language order option.
+func SelectImageOpts(images []TmdbImage, lang, originalLang string, textless, originalFirst bool) *TmdbImage {
+	return selectImageRanked(images, lang, originalLang, textless, originalFirst, false)
 }
 
 // SelectBackdrop picks a backdrop: untagged ("null"/"xx", i.e. without text)
@@ -361,8 +372,9 @@ func bestImage(images []TmdbImage, match func(*TmdbImage) bool, hasTargetRatio b
 //	textless: untagged ("null"/"xx") only
 //	otherwise: lang+region → lang → en → original language → untagged → any
 //
-// Every tier ranks by bestImage (aspect ratio, then votes).
-func selectImageRanked(images []TmdbImage, lang, originalLang string, textless bool, hasTargetRatio bool) *TmdbImage {
+// With originalFirst the original language comes before en. Every tier ranks
+// by bestImage (aspect ratio, then votes).
+func selectImageRanked(images []TmdbImage, lang, originalLang string, textless, originalFirst bool, hasTargetRatio bool) *TmdbImage {
 	if len(images) == 0 {
 		return nil
 	}
@@ -378,7 +390,11 @@ func selectImageRanked(images []TmdbImage, lang, originalLang string, textless b
 			return img
 		}
 	}
-	for _, l := range []string{base, "en", LangBase(originalLang)} {
+	langs := []string{base, "en", LangBase(originalLang)}
+	if originalFirst {
+		langs = []string{base, LangBase(originalLang), "en"}
+	}
+	for _, l := range langs {
 		if l == "" {
 			continue
 		}

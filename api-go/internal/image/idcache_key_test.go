@@ -10,12 +10,12 @@ import (
 
 // The cold path checks the ID cache under the key the resolution caches:
 // the type the id's form names (imdb/movie-278 is cached as tmdb/movie-278),
-// and for a kitsu/mal id translated to the standard pipeline (toggle off),
+// and for a kitsu/mal id translated to the standard pipeline (Kitsu / MAL off),
 // the translated id.
 func TestIDCacheWarm_UsesResolutionKey(t *testing.T) {
 	p := newCrossRefParams(t)
 	s := services.DefaultRenderSettings()
-	s.UseKitsu, s.UseMAL = false, false
+	s.ArtworkOrder = "t,f,v" // Kitsu and MAL off
 	p.Settings = &s
 	p.Caches = &services.MemCacheSet{IDs: services.NewMemCache(0, 100, 0, 0)}
 
@@ -37,7 +37,7 @@ func TestIDCacheWarm_UsesResolutionKey(t *testing.T) {
 		}
 	}
 	// With the toggle on the id resolves directly: only its own key counts.
-	s.UseKitsu = true
+	s.ArtworkOrder = "k,t,f,v"
 	p.IDType, p.IDValue = "kitsu", "3936"
 	if p.idCacheWarm() {
 		t.Error("kitsu with toggle on reported warm from the translated key")

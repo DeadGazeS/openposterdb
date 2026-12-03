@@ -78,6 +78,9 @@ Suffix order comes from `SettingsCacheSuffixWithRatings` (`internal/services/cac
 | Blur (episode) | `.blur` | `.blur` | Episode spoiler blur; only when enabled |
 | Image size | `.z{size}` | `.zm`, `.zl` | `s` = small, `m` = medium (default), `l` = large, `vl` = very-large |
 | Colors | `.col{token}` | `.colab12cd34` | 8-char hash of the per-source color overrides; only when any override is set |
+| Artwork order | `.ao{letters}`, `.aonone` | `.aokmtfv`, `.aotv`, `.aonone` | Artwork source list (`k` Kitsu, `m` MAL, `t` TMDB, `f` Fanart.tv, `v` TheTVDB); none for the default `t,f,v` and for `f,t,v` (the variant marker already tells those apart). Logos leave `k`/`m` out (no logos there), episodes have no token (TMDB only); `.aonone` (every source off) on every kind, episodes included |
+| Original language first | `.olf` | `.olf` | Posters and logos: the title's original language before English; only when on |
+| Title logo | `.tl{pos}{size}[k]` | `.tla70`, `.tlb55k` | Title logo on textless posters: position `a`uto / `t`op / `c`enter / `b`ottom, size 40–90; `k` = also on Kitsu/MAL posters; only when *Prefer textless* and the title logo are on |
 
 ### Source variant markers
 
@@ -88,7 +91,7 @@ The variant marker encodes the source and the language, and carries the kind let
 | Poster | TMDB default | *(none)* | Default English poster from TMDB (backward-compatible) |
 | Poster | TMDB language | `_t_{lang}` | Language-specific TMDB poster (e.g. `_t_de`) |
 | Poster | TMDB textless | `_t_tl` | Textless TMDB poster |
-| Poster | Fanart textless | `_f_tl` | Fanart image with no text overlay |
+| Poster | Fanart textless | `_f_tl_{lang}` | Fanart image with no text overlay (language kept: the with-text pass can fall back to a poster in that language) |
 | Poster | Fanart language | `_f_{lang}` | Fanart image matching language (e.g. `_f_en`) |
 | Logo | TMDB | `_l_t_{lang}` | Logo sourced from TMDB (e.g. `_l_t_en`) |
 | Logo | Fanart | `_l_f_{lang}` | Logo sourced from Fanart.tv |
@@ -106,6 +109,10 @@ The `image_meta` table tracks metadata for cached images:
 | `image_type` | `l` | Logo |
 | `image_type` | `b` | Backdrop |
 | `image_type` | `e` | Episode |
+| `artwork_source` | `k`, `m`, `t`, `f`, `v` | Source the render's base artwork came from (Kitsu, MAL, TMDB, Fanart.tv, TheTVDB); `''` for renders made before the column existed |
+| `last_key_id` | `api_keys.id`, `-1`, `-2`, `0` | API key that requested the image last; `-1` the free key, `-2` an admin fetch, `0` unknown |
+
+The `artwork_text_check` table stores the optional OCR text check's verdict per poster URL and check profile (`anime` for Kitsu / MAL and anime titles, `general` for TheTVDB's untagged posters) (`text`, `textless`, `clean`, plus the largest text box and the title match) with the check version; a result of another version is checked again.
 
 ### Settings short values
 
@@ -113,7 +120,8 @@ Settings are stored as short single-character or two-character codes:
 
 | Setting | Values | Meaning |
 |---|---|---|
-| `image_source` | `t`, `f` | TMDB, Fanart.tv |
+| `artwork_order` | `k`, `m`, `t`, `f`, `v`, comma-separated, or `none` | Artwork source list in order; unlisted sources are off, `none` is every source off (default `t,f,v`). A save drops sources without a key |
+| `image_source` | `t`, `f` | TMDB, Fanart.tv (legacy; read to derive `artwork_order` from older settings and requests) |
 | `badge_style` | `d`, `lr`, `rl`, `tb`, `bt` | Default (logo left), logo left, value left, logo top, value top |
 | `label_style` | `t`, `i`, `o`, `h` | Text, Icon, Official, High Res |
 | `badge_direction` | `d`, `h`, `v` | Default, Horizontal, Vertical (legacy; the UI no longer exposes it) |
@@ -135,7 +143,7 @@ imdb/tt0111161@mil.lr.lo.h.shr.ba80.zm
 imdb/tt0111161@mil.lr.lo.h.ts145.zl
 
 # Fanart textless poster
-imdb/tt0111161_f_tl@mil.lr.lo.h.shr.ba80.zm
+imdb/tt0111161_f_tl_en@mil.lr.lo.h.shr.ba80.zm
 
 # Logo from TMDB with English language, 3 ratings, icon labels
 imdb/tt0111161_l_t_en@mil.lr.lo.li.shr.ba80.zm
@@ -160,6 +168,8 @@ Rendered-image cache entries are checked for staleness based on the film's relea
 - **Unreleased / unknown**: uses `RATINGS_STALE_SECS` (default 24h)
 - **Recent films**: linearly increasing stale time from `RATINGS_STALE_SECS` to `RATINGS_MAX_AGE_SECS`
 - **Old films** (age > `RATINGS_MAX_AGE_SECS`): never stale (ratings are stable)
+
+A render whose file time is the Unix epoch is stale whatever its window (`MarkCacheStale`): the text check sets that mark on a title's Kitsu / MAL renders when its verdict changes the outcome, so old titles (otherwise never stale) are refreshed too.
 
 When a cached entry is stale, the Go implementation serves the stale bytes immediately and spawns a **background refresh** (`internal/image/serve.go:refreshStale`) that re-fetches ratings + re-renders through the `InflightSet` so concurrent identical requests coalesce to a single regeneration (mirrors the Rust `image_inflight` + `check_caches` behavior). Rating changes therefore propagate through a hot in-memory entry within about a minute (the mem-cache `revalidateAfter` window, default 60s).
 
@@ -206,3 +216,7 @@ A per-title purge is scoped to **rendered output**. A couple of things it delibe
 The matching API endpoints (behind the admin auth middleware) are `POST /api/admin/cache/purge` (clear everything), `DELETE /api/admin/{posters,logos,backdrops,episodes}` (clear one kind), and `DELETE /api/admin/{posters,logos,backdrops,episodes}/{id_type}/{id_value}` (purge one title — or a single variant with `?scope=variant`, in which case `{id_value}` is the full cache value rather than the bare title id).
 
 Under `EXTERNAL_CACHE_ONLY`, there are no files on disk to remove and the CDN's cached copies cannot be purged from here, so a purge clears only the in-memory caches and SQLite metadata. The admin UI surfaces this as a partial purge.
+
+The list endpoints `GET /api/admin/{posters,logos,backdrops,episodes}` page through `image_meta` (`page`, `page_size`, `sort_by`, `sort_dir`); with `?key={id_type}/{id_value}` they return just that id's rows (the key and its variants), which the fetch dialog uses to show where a just-fetched image came from.
+
+**One-time cleanup on upgrade:** the first start with the artwork source list removes the cached `kitsu/` and `mal/` poster and backdrop renders (and their `image_meta` rows) once, because they used to follow "match the ID" and now follow the list (`PurgeKitsuMALRendersOnce`, marker `artwork_order_kitsu_mal_purged` in `global_settings`).

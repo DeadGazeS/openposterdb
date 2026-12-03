@@ -66,6 +66,8 @@ type AniListMedia struct {
 	MALID           uint64
 	TitleRomaji     string
 	TitleEnglish    string
+	TitleNative     string
+	Synonyms        []string
 	CoverImageExtra *string
 	BannerImage     *string
 	StartDate       *string // "YYYY-MM-DD" (or "YYYY-MM" / "YYYY" when partial), nil if unknown
@@ -88,7 +90,9 @@ type anilistMediaResponse struct {
 			Title struct {
 				Romaji  string `json:"romaji"`
 				English string `json:"english"`
+				Native  string `json:"native"`
 			} `json:"title"`
+			Synonyms   []string `json:"synonyms"`
 			CoverImage struct {
 				ExtraLarge *string `json:"extraLarge"`
 			} `json:"coverImage"`
@@ -145,7 +149,7 @@ func (c *AniListClient) MediaByMALCtx(ctx context.Context, malID uint64) (*AniLi
 
 func (c *AniListClient) fetchMediaByMAL(ctx context.Context, malID uint64) (*AniListMedia, error) {
 
-	query := fmt.Sprintf(`{ Media(idMal: %d, type: ANIME) { id idMal title { romaji english } coverImage { extraLarge } bannerImage format startDate { year month day } externalLinks { url site } } }`, malID)
+	query := fmt.Sprintf(`{ Media(idMal: %d, type: ANIME) { id idMal title { romaji english native } synonyms coverImage { extraLarge } bannerImage format startDate { year month day } externalLinks { url site } } }`, malID)
 	payload, err := json.Marshal(map[string]string{"query": query})
 	if err != nil {
 		return nil, apperr.NewAPIError(err)
@@ -178,7 +182,7 @@ func (c *AniListClient) fetchMediaByMAL(ctx context.Context, malID uint64) (*Ani
 		return nil, apperr.NewIDNotFound(fmt.Sprintf("AniList has no anime for MAL id %d", malID))
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, apperr.NewOther(fmt.Sprintf("AniList returned %d for MAL id %d", resp.StatusCode, malID))
+		return nil, apperr.NewUpstreamStatus(fmt.Sprintf("AniList returned %d for MAL id %d", resp.StatusCode, malID), resp.StatusCode)
 	}
 
 	var raw anilistMediaResponse
@@ -208,6 +212,8 @@ func (c *AniListClient) fetchMediaByMAL(ctx context.Context, malID uint64) (*Ani
 		MALID:           m.IDMal,
 		TitleRomaji:     m.Title.Romaji,
 		TitleEnglish:    m.Title.English,
+		TitleNative:     m.Title.Native,
+		Synonyms:        m.Synonyms,
 		CoverImageExtra: m.CoverImage.ExtraLarge,
 		BannerImage:     m.BannerImage,
 		StartDate:       m.StartDate.ISO(),

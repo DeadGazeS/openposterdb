@@ -25,7 +25,6 @@ type FanartClient struct {
 	images *MemCache
 }
 
-
 // do GETs url with the client's User-Agent.
 func (c *FanartClient) do(ctx context.Context, url string) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
@@ -124,7 +123,7 @@ func (c *FanartClient) fetchMovieImages(ctx context.Context, tmdbID uint64) (*Fa
 		return &FanartImages{}, nil
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, errors.NewOther(fmt.Sprintf("Fanart returned %d: %s", resp.StatusCode, errSnippet(body)))
+		return nil, errors.NewUpstreamStatus(fmt.Sprintf("Fanart returned %d: %s", resp.StatusCode, errSnippet(body)), resp.StatusCode)
 	}
 
 	var result movieImages
@@ -164,7 +163,7 @@ func (c *FanartClient) fetchTVImages(ctx context.Context, id uint64) (*FanartIma
 		return &FanartImages{}, nil
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, errors.NewOther(fmt.Sprintf("Fanart returned %d: %s", resp.StatusCode, errSnippet(body)))
+		return nil, errors.NewUpstreamStatus(fmt.Sprintf("Fanart returned %d: %s", resp.StatusCode, errSnippet(body)), resp.StatusCode)
 	}
 
 	var result tvImages
@@ -194,7 +193,7 @@ func (c *FanartClient) FetchPosterBytesCtx(ctx context.Context, url string) ([]b
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, errors.NewOther(fmt.Sprintf("Fanart CDN returned %d", resp.StatusCode))
+		return nil, errors.NewUpstreamStatus(fmt.Sprintf("Fanart CDN returned %d", resp.StatusCode), resp.StatusCode)
 	}
 	return ReadAllLimited(resp.Body, MaxArtworkBytes)
 }
@@ -204,6 +203,15 @@ func (c *FanartClient) FetchPosterBytes(url string) ([]byte, error) {
 }
 
 func SelectFanartImage(posters []FanartPoster, lang string, textless bool) (*FanartPoster, PosterMatch, bool) {
+	return SelectFanartImageOpts(posters, lang, "", textless, false, false)
+}
+
+// SelectFanartImageOpts is SelectFanartImage with the artwork options:
+// originalLang (TMDB's original_language of the title) joins the language
+// tiers, after the requested language and — with originalFirst — before
+// English. With textlessOnly, only a textless ("00") image qualifies; without
+// one nothing is returned, so the caller can ask the next source.
+func SelectFanartImageOpts(posters []FanartPoster, lang, originalLang string, textless, originalFirst, textlessOnly bool) (*FanartPoster, PosterMatch, bool) {
 	if len(posters) == 0 {
 		return nil, 0, false
 	}
@@ -226,13 +234,26 @@ func SelectFanartImage(posters []FanartPoster, lang string, textless bool) (*Fan
 
 	// Tiers, most likes first within each: textless ("00") when asked for,
 	// then lang → base language → en → textless → untagged ("") → any.
-	if textless {
+	if textless || textlessOnly {
 		if p := findBest("00"); p != nil {
 			return p, PosterMatchTextless, true
 		}
+		if textlessOnly {
+			return nil, 0, false
+		}
 	}
 	var tiers []string
-	for _, l := range []string{lang, LangBase(lang), "en", "00", ""} {
+	original := LangBase(originalLang)
+	order := []string{lang, LangBase(lang), "en"}
+	if original != "" {
+		if originalFirst {
+			order = []string{lang, LangBase(lang), original, "en"}
+		} else {
+			order = append(order, original)
+		}
+	}
+	order = append(order, "00", "")
+	for _, l := range order {
 		if !slices.Contains(tiers, l) {
 			tiers = append(tiers, l)
 		}

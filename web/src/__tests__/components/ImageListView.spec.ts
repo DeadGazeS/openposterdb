@@ -30,11 +30,18 @@ const sampleResponse = {
 function makeMocks() {
   return {
     listFn: vi.fn(),
+    metaFn: undefined as ((key: string) => Promise<Response>) | undefined,
     imageFn: vi.fn(),
     fetchFn: vi.fn(),
     deleteFn: vi.fn(),
     clearAllFn: vi.fn(),
   }
+}
+
+// The <dd> next to the breakdown's <dt>{label}</dt>.
+function breakdownValue(wrapper: ReturnType<typeof mount>, label: string): string | undefined {
+  const dt = wrapper.findAll('dt').find((d) => d.text() === label)
+  return dt?.element.nextElementSibling?.textContent?.trim()
 }
 
 function mountView(mocks: ReturnType<typeof makeMocks>, kind: 'poster' | 'logo' | 'backdrop' = 'poster') {
@@ -49,6 +56,7 @@ function mountView(mocks: ReturnType<typeof makeMocks>, kind: 'poster' | 'logo' 
     props: {
       kind,
       listFn: mocks.listFn,
+      metaFn: mocks.metaFn,
       imageFn: mocks.imageFn,
       fetchFn: mocks.fetchFn,
       deleteFn: mocks.deleteFn,
@@ -262,6 +270,162 @@ describe('ImageListView', () => {
     await flushPromises()
 
     expect(mocks.fetchFn).toHaveBeenCalledWith('imdb', 'tt0111161')
+  })
+
+  it('shows which source the artwork came from, "—" for older renders', async () => {
+    const mocks = makeMocks()
+    mocks.listFn.mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve({
+        items: [
+          { cache_key: 'imdb/tt1_x', release_date: null, created_at: 1, updated_at: 1, last_accessed: 1, title_key: 'a', artwork_source: 'f' },
+          { cache_key: 'imdb/tt2_x', release_date: null, created_at: 1, updated_at: 1, last_accessed: 1, title_key: 'b', artwork_source: '' },
+        ],
+        total: 2, page: 1, page_size: 50,
+      }),
+    })
+    const wrapper = mountView(mocks)
+    await flushPromises()
+    expect(wrapper.find('[data-testid="source-header"]').text()).toBe('Source')
+    const cells = wrapper.findAll('[data-testid="source-cell"]').map(c => c.text())
+    expect(cells).toEqual(['Fanart.tv', '—'])
+  })
+
+  it('shows which API key requested an image last', async () => {
+    const mocks = makeMocks()
+    mocks.listFn.mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve({
+        items: [
+          { cache_key: 'imdb/tt1_x', release_date: null, created_at: 1, updated_at: 1, last_accessed: 1, title_key: 'a', last_key_name: 'plex' },
+          { cache_key: 'imdb/tt2_x', release_date: null, created_at: 1, updated_at: 1, last_accessed: 1, title_key: 'b', last_key_name: null },
+        ],
+        total: 2, page: 1, page_size: 50,
+      }),
+    })
+    const wrapper = mountView(mocks)
+    await flushPromises()
+    expect(wrapper.find('[data-testid="last-key-header"]').text()).toBe('Last requested by')
+    expect(wrapper.findAll('[data-testid="last-key-cell"]').map(c => c.text())).toEqual(['plex', '—'])
+  })
+
+  it('finds the source and key of a just-fetched image by its short key', async () => {
+    const mocks = makeMocks()
+    mocks.listFn.mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve({
+        items: [
+          { cache_key: 'imdb/tt0111161_t_en@imc.sd.zm', release_date: null, created_at: 1, updated_at: 5, last_accessed: 1, title_key: 'a', artwork_source: 'f', last_key_name: 'Admin fetch' },
+          { cache_key: 'imdb/tt01111610_t_en@imc.sd.zm', release_date: null, created_at: 1, updated_at: 9, last_accessed: 1, title_key: 'b', artwork_source: 't', last_key_name: 'other' },
+        ],
+        total: 2, page: 1, page_size: 50,
+      }),
+    })
+    mocks.fetchFn.mockResolvedValue({ ok: true, status: 200, blob: () => Promise.resolve(new Blob()) })
+    mocks.imageFn.mockResolvedValue({ ok: true, blob: () => Promise.resolve(new Blob()) })
+    const wrapper = mountView(mocks)
+    await flushPromises()
+    await wrapper.findAll('button').find((b) => b.text().includes('Fetch'))!.trigger('click')
+    await flushPromises()
+    await wrapper.find('input').setValue('tt0111161')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    // tt01111610 also starts with the short key but is another title.
+    expect(wrapper.find('[data-testid="preview-artwork-source"]').text()).toBe('Artwork from Fanart.tv · last requested by Admin fetch')
+  })
+
+  it('looks up a fetched image that is not on the loaded page', async () => {
+    const mocks = makeMocks()
+    mocks.listFn.mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve({ items: [], total: 0, page: 1, page_size: 50 }),
+    })
+    mocks.metaFn = vi.fn().mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve({
+        items: [{ cache_key: 'imdb/tt0111161_t_en@x', release_date: null, created_at: 1, updated_at: 5, last_accessed: 1, title_key: 'a', artwork_source: 'v', last_key_name: 'Admin fetch' }],
+      }),
+    })
+    mocks.fetchFn.mockResolvedValue({ ok: true, status: 200, blob: () => Promise.resolve(new Blob()) })
+    const wrapper = mountView(mocks)
+    await flushPromises()
+    await wrapper.findAll('button').find((b) => b.text().includes('Fetch'))!.trigger('click')
+    await flushPromises()
+    await wrapper.find('input').setValue('tt0111161')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(mocks.metaFn).toHaveBeenCalledWith('imdb/tt0111161')
+    expect(wrapper.find('[data-testid="preview-artwork-source"]').text()).toBe('Artwork from TheTVDB · last requested by Admin fetch')
+  })
+
+  describe('Auto id type', () => {
+    async function openFetch(mocks: ReturnType<typeof makeMocks>, idValue: string) {
+      mocks.listFn.mockResolvedValue({ ok: true, json: () => Promise.resolve(sampleResponse) })
+      mocks.imageFn.mockResolvedValue({ ok: true, blob: () => Promise.resolve(new Blob()) })
+      const wrapper = mountView(mocks)
+      await flushPromises()
+      await wrapper.findAll('button').find((b) => b.text().includes('Fetch'))!.trigger('click')
+      await flushPromises()
+      await wrapper.find('input').setValue(idValue)
+      await wrapper.find('form').trigger('submit')
+      await flushPromises()
+      return wrapper
+    }
+
+    it('is the default and tries a plain number as TVDB, then Kitsu, then MAL', async () => {
+      const mocks = makeMocks()
+      const notFound = { ok: false, status: 404, text: () => Promise.resolve('{"error":"not found"}') }
+      mocks.fetchFn
+        .mockResolvedValueOnce(notFound)
+        .mockResolvedValueOnce({ ok: true, status: 200, blob: () => Promise.resolve(new Blob()) })
+      const wrapper = await openFetch(mocks, '81189')
+      expect(mocks.fetchFn).toHaveBeenNthCalledWith(1, 'tvdb', '81189')
+      expect(mocks.fetchFn).toHaveBeenNthCalledWith(2, 'kitsu', '81189')
+      expect(mocks.fetchFn).toHaveBeenCalledTimes(2)
+      expect(wrapper.find('[data-testid="fetch-match-note"]').text()).toBe('Found as Kitsu')
+    })
+
+    it('stops at an error that is not a 404', async () => {
+      const mocks = makeMocks()
+      mocks.fetchFn.mockResolvedValue({ ok: false, status: 502, text: () => Promise.resolve('{"error":"TVDB unreachable"}') })
+      const wrapper = await openFetch(mocks, '81189')
+      expect(mocks.fetchFn).toHaveBeenCalledTimes(1)
+      expect(wrapper.text()).toContain('TVDB failed: TVDB unreachable (Kitsu, MAL not tried)')
+      expect(wrapper.text()).not.toContain('Not found as')
+    })
+
+    it('names every type it tried when none has the id', async () => {
+      const mocks = makeMocks()
+      mocks.fetchFn.mockResolvedValue({ ok: false, status: 404, text: () => Promise.resolve('{"error":"not found"}') })
+      const wrapper = await openFetch(mocks, '81189')
+      expect(mocks.fetchFn).toHaveBeenCalledTimes(3)
+      expect(wrapper.text()).toContain('Not found as TVDB, Kitsu, MAL')
+    })
+
+    it('the hint follows the kind: a logo tries a plain number as TVDB only', async () => {
+      const mocks = makeMocks()
+      mocks.listFn.mockResolvedValue({ ok: true, json: () => Promise.resolve(sampleResponse) })
+      for (const [kind, has, hasNot] of [
+        ['poster', 'tried as TVDB, then Kitsu, then MAL', null],
+        ['logo', 'a plain number is TVDB', 'Kitsu'],
+      ] as const) {
+        const wrapper = mountView(mocks, kind)
+        await flushPromises()
+        await wrapper.findAll('button').find((b) => b.text().includes('Fetch'))!.trigger('click')
+        await flushPromises()
+        const hint = wrapper.find('[data-testid="fetch-auto-hint"]').text()
+        expect(hint).toContain(has)
+        if (hasNot) expect(hint).not.toContain(hasNot)
+        wrapper.unmount()
+      }
+    })
+
+    it('rejects an id that no type takes without a request', async () => {
+      const mocks = makeMocks()
+      const wrapper = await openFetch(mocks, 'not an id!')
+      expect(mocks.fetchFn).not.toHaveBeenCalled()
+      expect(wrapper.text()).toContain('Not a recognised id')
+    })
   })
 
   async function openPurgeDialog(mocks: ReturnType<typeof makeMocks>) {
@@ -674,6 +838,43 @@ describe('ImageListView', () => {
     expect(collapseBtn).toBeDefined()
   })
 
+  it('an expanded group shares a darker background instead of a black line', async () => {
+    const mocks = makeMocks()
+    mocks.listFn.mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve({
+        items: [
+          { cache_key: 'imdb/tt0111161', release_date: '1994-09-23', created_at: 1710000000, updated_at: 1710100000, last_accessed: 1710200000 },
+          { cache_key: 'tmdb/550',        release_date: '1994-09-23', created_at: 1710000000, updated_at: 1710100999, last_accessed: 1710200000 },
+          { cache_key: 'imdb/tt0068646', release_date: '1972-03-14', created_at: 1710000000, updated_at: 1710100000, last_accessed: 1710200000 },
+        ],
+        total: 3, page: 1, page_size: 50,
+      }),
+    })
+    const wrapper = mountView(mocks)
+    await flushPromises()
+
+    const grouped = () => wrapper.findAll('[data-testid="group-row"]')
+    expect(grouped().filter((r) => r.attributes('data-expanded') === 'true')).toHaveLength(0)
+
+    await wrapper.findAll('button').find((b) => b.attributes('aria-label') === 'Expand variants')!.trigger('click')
+    await flushPromises()
+
+    // The group's main row and its variant share the tint; the other title doesn't.
+    const expanded = grouped().filter((r) => r.attributes('data-expanded') === 'true')
+    expect(expanded).toHaveLength(2)
+    for (const row of expanded) expect(row.classes()).toContain('bg-muted-foreground/20')
+    // A gap in the page colour above and below the group keeps two expanded
+    // neighbours apart.
+    expect(expanded[0]!.classes()).toContain('border-t-8')
+    expect(expanded[1]!.classes()).toContain('border-b-8')
+    const other = grouped().filter((r) => r.attributes('data-expanded') !== 'true')
+    expect(other).toHaveLength(1)
+    expect(other[0]!.classes()).not.toContain('bg-muted-foreground/20')
+    expect(other[0]!.classes()).not.toContain('border-t-8')
+    expect(wrapper.html()).not.toContain('border-foreground')
+  })
+
   // --- 2026-08-11 followup bug fixes (post-review) -------------------------
 
   it('renders "—" instead of "20676d ago" when last_accessed is 0 (never served)', async () => {
@@ -695,7 +896,7 @@ describe('ImageListView', () => {
     // "Last Accessed" (column order: expand, ID Type, ID Value, Release Date,
     // Last Accessed, Last Updated, Created, actions).
     const cells = wrapper.findAll('tbody tr')[0]!.findAll('td')
-    expect(cells[5]!.text()).toBe('—')
+    expect(cells[7]!.text()).toBe('—')
   })
 
   it('Created / Last Updated render relativeTime of their OWN fields; Release Date renders dd.mm.yyyy', async () => {
@@ -720,10 +921,10 @@ describe('ImageListView', () => {
     await flushPromises()
 
     const cells = wrapper.findAll('tbody tr')[0]!.findAll('td')
-    expect(cells[4]!.text()).toBe('23.09.1994')
-    expect(cells[5]!.text()).toBe('—')
-    expect(cells[6]!.text()).toBe('30m ago')
-    expect(cells[7]!.text()).toBe('3h ago')
+    expect(cells[5]!.text()).toBe('23.09.1994')
+    expect(cells[7]!.text()).toBe('—')
+    expect(cells[8]!.text()).toBe('30m ago')
+    expect(cells[9]!.text()).toBe('3h ago')
   })
 
   it('expand button renders only the chevron (no count badge)', async () => {
@@ -773,42 +974,6 @@ describe('ImageListView', () => {
 
     // No <svg> eye icon anywhere in the table — variant rows have empty first cells.
     expect(wrapper.findAll('svg.lucide-eye').length).toBe(0)
-  })
-
-  it('last variant row in an expanded group gets a thick black bottom border', async () => {
-    const mocks = makeMocks()
-    mocks.listFn.mockResolvedValue({
-      ok: true,
-      json: () => Promise.resolve({
-        items: [
-          { cache_key: 'imdb/tt0111161', release_date: '1994-09-23', created_at: 1710000000, updated_at: 1710100000, last_accessed: 0 },
-          { cache_key: 'tmdb/550',        release_date: '1994-09-23', created_at: 1710000000, updated_at: 1710100000, last_accessed: 0 },
-          { cache_key: 'tvdb/12345',      release_date: '1994-09-23', created_at: 1710000000, updated_at: 1710100000, last_accessed: 0 },
-        ],
-        total: 3, page: 1, page_size: 50,
-      }),
-    })
-
-    const wrapper = mountView(mocks)
-    await flushPromises()
-
-    const expandBtn = wrapper.findAll('button').find((b) => b.attributes('aria-label') === 'Expand variants')!
-    await expandBtn.trigger('click')
-    await flushPromises()
-
-    // Row layout: [0] preferred, [1] first variant, [2] last variant.
-    const rows = wrapper.findAll('tbody tr')
-    const lastVariantRow = rows[2]!
-    const firstVariantRow = rows[1]!
-
-    // The last variant row gets a thick black bottom border to visually
-    // separate the expanded group from the next one.
-    expect(lastVariantRow.classes()).toContain('border-b-2')
-    expect(lastVariantRow.classes()).toContain('border-foreground')
-
-    // The first variant row (and the preferred row) keep the normal thin border.
-    expect(firstVariantRow.classes()).not.toContain('border-b-2')
-    expect(rows[0]!.classes()).not.toContain('border-b-2')
   })
 
   it('a solo row (no variants) renders no expand button and no chevron in the first cell', async () => {
@@ -1033,6 +1198,59 @@ describe('ImageListView', () => {
     // Setting values for the longer entries:
     expect(text).toContain('45615199')
     expect(text).toContain('c9853ee4')
+  })
+
+  it('the breakdown labels the artwork order, original language first and title logo tokens, and reads a textless variant with a language', async () => {
+    const mocks = makeMocks()
+    const cacheKey = 'imdb/tt9813792_f_tl_de@im.slr.lo.ly45615199.shr.ba80.aokmtfv.olf.tlb55k.zm'
+    mocks.listFn.mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve({
+        items: [
+          { cache_key: cacheKey, release_date: '2026-01-01', created_at: 1710000000, updated_at: 1710100000, last_accessed: 0 },
+        ],
+        total: 1, page: 1, page_size: 50,
+      }),
+    })
+
+    const wrapper = mountView(mocks)
+    await flushPromises()
+    await wrapper.findAll('button[aria-label="Show cache_key breakdown"]')[0]!.trigger('click')
+    await flushPromises()
+
+    const text = wrapper.text()
+    expect(text).toContain('Artwork sources')
+    expect(text).toContain('kmtfv')
+    expect(text).toContain('Original language first')
+    expect(text).toContain('Title logo')
+    expect(text).toContain('b55k')
+    // `_f_tl_de`: textless, language de (not language "tl").
+    expect(text).toContain('Textless')
+    expect(breakdownValue(wrapper, 'Language')).toBe('de')
+    // The retired Kitsu / MAL toggles have no label any more.
+    expect(text).not.toContain('Prefer Kitsu')
+  })
+
+  it.each([
+    ['imdb/tt1_t_de_tl@im', 'de', 'yes'],
+    ['imdb/tt1_t_tl@im', 'en', 'yes'],
+    ['imdb/tt1_t_fr@im', 'fr', undefined],
+    ['imdb/tt1@im', 'en', undefined],
+  ])('the breakdown reads the TMDB poster variant of %s', async (cacheKey, lang, textless) => {
+    const mocks = makeMocks()
+    mocks.listFn.mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve({
+        items: [{ cache_key: cacheKey, release_date: '2026-01-01', created_at: 1710000000, updated_at: 1710100000, last_accessed: 0 }],
+        total: 1, page: 1, page_size: 50,
+      }),
+    })
+    const wrapper = mountView(mocks)
+    await flushPromises()
+    await wrapper.findAll('button[aria-label="Show cache_key breakdown"]')[0]!.trigger('click')
+    await flushPromises()
+    expect(breakdownValue(wrapper, 'Language')).toBe(lang)
+    expect(breakdownValue(wrapper, 'Textless')).toBe(textless)
   })
 
   it('clicking the Info button does NOT trigger preview (click.stop)', async () => {

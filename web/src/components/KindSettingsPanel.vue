@@ -40,9 +40,9 @@ const badgeWidth = defineModel<number>('badgeWidth', { required: true })
 const badgeHeight = defineModel<number>('badgeHeight', { required: true })
 const logoSize = defineModel<number>('logoSize', { required: true })
 const fit = defineModel<string>('fit', { default: 'native' })
-const textless = defineModel<boolean>('textless', { default: false })
-const edgeInsetX = defineModel<number>('edgeInsetX', { default: 0 })
-const edgeInsetY = defineModel<number>('edgeInsetY', { default: 0 })
+// '' while the number input is emptied mid-edit; the form coerces it.
+const edgeInsetX = defineModel<number | ''>('edgeInsetX', { default: 0 })
+const edgeInsetY = defineModel<number | ''>('edgeInsetY', { default: 0 })
 const blur = defineModel<boolean>('blur', { default: false })
 
 const inputId = (name: string) => (props.uid ? `${name}-${props.uid}` : name)
@@ -245,10 +245,6 @@ function aspectRatioLabel(size: { w: number; h: number }): string {
         <p class="text-xs text-muted-foreground" data-testid="poster-fit-description">
           {{ POSTER_FIT_DESCRIPTIONS[fit] ?? 'How non-2:3 posters are fit to the standard 2:3 frame so clients don\'t crop them.' }}
         </p>
-      </div>
-      <div v-if="kind === 'poster'" class="flex items-center gap-2">
-        <Checkbox v-model="textless" :id="inputId('textless')" data-testid="textless-checkbox" />
-        <Label :for="inputId('textless')">Prefer textless posters</Label>
       </div>
       <div v-if="kind === 'backdrop'" class="space-y-2">
         <div class="flex items-center gap-4">

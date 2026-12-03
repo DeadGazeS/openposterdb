@@ -638,3 +638,71 @@ func TestDecryptPayload_RejectsExcessiveIterations(t *testing.T) {
 		t.Fatal("rejection must happen before key derivation")
 	}
 }
+
+// A backup from before the artwork source list restores its source choice even
+// when the install has stored an artwork_order since the upgrade.
+func TestImportLegacyBackupRestoresArtworkChoice(t *testing.T) {
+	db := newExportTestDB(t)
+	defer db.Close()
+	ctx := context.Background()
+	if err := SetGlobalSettingCtx(ctx, db, "artwork_order", "t,f,v"); err != nil {
+		t.Fatal(err)
+	}
+	p := &ExportPayload{Version: MinExportVersion, Settings: map[string]string{"image_source": "f", "use_kitsu": "false", "use_mal": "false"}}
+	if _, err := ApplyImportPayloadCtx(ctx, db, nil, p); err != nil {
+		t.Fatal(err)
+	}
+	globals, err := GetGlobalSettingsCtx(ctx, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := ParseGlobalRenderSettings(globals).ArtworkOrder; got != "f,t,v" {
+		t.Errorf("artwork order after importing image_source=f: %q, want f,t,v", got)
+	}
+
+	// An invalid order in a backup is dropped, not stored.
+	p = &ExportPayload{Version: MinExportVersion, Settings: map[string]string{"artwork_order": "t,x"}}
+	if _, err := ApplyImportPayloadCtx(ctx, db, nil, p); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := GetGlobalSettingCtx(ctx, db, "artwork_order"); v != "" {
+		t.Errorf("invalid artwork_order from a backup stored as %q", v)
+	}
+}
+
+// An import is a settings save too: Fanart.tv / TheTVDB without a key after
+// the import (none on the server, none in the backup) are dropped from the
+// global and per-key orders; a key the backup restores keeps its source.
+func TestImportDropsArtworkSourcesWithoutKey(t *testing.T) {
+	db := newExportTestDB(t)
+	defer db.Close()
+	ctx := context.Background()
+	keys := &ServiceKeyManager{HTTP: &http.Client{}} // no keys at all
+	p := &ExportPayload{
+		Version:  MinExportVersion,
+		Settings: map[string]string{"artwork_order": "f,v,t"},
+		APIKeys:  []ExportedAPIKey{{Name: "imported", Settings: &APIKeySettings{ArtworkOrder: "v,k", Lang: "en", RatingsLimit: 3}}},
+	}
+	if _, err := ApplyImportPayloadCtx(ctx, db, keys, p); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := GetGlobalSettingCtx(ctx, db, "artwork_order"); v != "t" {
+		t.Errorf("global artwork_order %q, want t", v)
+	}
+	var order string
+	if err := db.QueryRowContext(ctx, `SELECT s.artwork_order FROM api_key_settings s JOIN api_keys k ON k.id = s.api_key_id WHERE k.name = 'imported'`).Scan(&order); err != nil {
+		t.Fatal(err)
+	}
+	if order != "k" {
+		t.Errorf("per-key artwork_order %q, want k", order)
+	}
+
+	// Without a key manager nothing can be judged: the order stays.
+	p = &ExportPayload{Version: MinExportVersion, Settings: map[string]string{"artwork_order": "f,t"}}
+	if _, err := ApplyImportPayloadCtx(ctx, db, nil, p); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := GetGlobalSettingCtx(ctx, db, "artwork_order"); v != "f,t" {
+		t.Errorf("no key manager: %q, want f,t", v)
+	}
+}

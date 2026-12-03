@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"strconv"
+	"time"
 
 	"openposterdb/internal/services"
 )
@@ -75,19 +76,21 @@ func (p ServeParams) filterAnimeAlternates(resolved *services.ResolvedID, alts [
 	if resolved == nil || resolved.SourceProvider == "" || p.Settings == nil {
 		return alts
 	}
-	expected := func(idType string) string {
-		if idType == "kitsu" && !p.Settings.UseKitsu || idType == "mal" && !p.Settings.UseMAL {
-			return "tmdb"
-		}
-		if p.Settings.UseKitsu && p.Settings.UseMAL {
-			switch services.ParseAnimeArtwork(string(p.Settings.AnimeArtwork)) {
-			case services.AnimeArtworkKitsu:
+	// A kitsu:/mal: request is served by the first anime source the artwork
+	// order has on (Kitsu and MAL are only used for anime) unless TMDB comes
+	// first; with neither on it renders the standard way.
+	expected := func(string) string {
+		for _, src := range p.Settings.ArtworkSources() {
+			switch src {
+			case services.ArtworkKitsu:
 				return "kitsu"
-			case services.AnimeArtworkMAL:
+			case services.ArtworkMAL:
 				return "mal"
+			case services.ArtworkTMDB:
+				return "tmdb"
 			}
 		}
-		return idType
+		return "tmdb"
 	}
 	out := alts[:0:0]
 	for _, a := range alts {
@@ -109,7 +112,7 @@ func (p ServeParams) filterAnimeAlternates(resolved *services.ResolvedID, alts [
 //
 // available (the title's rating sources, nil when none were fetched) is
 // stored for each alternate too, so serveColdCache can rebuild its key.
-func (p ServeParams) writeCrossIDCache(resolved *services.ResolvedID, badges []services.RatingBadge, rendered []byte, available *string) {
+func (p ServeParams) writeCrossIDCache(resolved *services.ResolvedID, badges []services.RatingBadge, rendered []byte, available *string, artworkSource string, textChecked bool, renderStarted time.Time) {
 	if p.ExternalCacheOnly || p.Kind == "episode" {
 		return
 	}
@@ -146,12 +149,18 @@ func (p ServeParams) writeCrossIDCache(resolved *services.ResolvedID, badges []s
 			if err := services.UpsertImageMetaCtx(ctx, p.DB, altKey, releaseDate, imageTypeChar, titleKey, title); err != nil {
 				slog.Warn("cross-id meta write failed", "cache_key", altKey, "error", err)
 			}
+			if err := services.SetImageArtworkSourceCtx(ctx, p.DB, altKey, artworkSource); err != nil {
+				slog.Warn("cross-id artwork source write failed", "cache_key", altKey, "error", err)
+			}
 			if available != nil {
 				altID := alt.idType + "/" + alt.idValue
 				if err := services.UpsertAvailableRatingsCtx(ctx, p.DB, altID, *available, releaseDate); err != nil {
 					slog.Warn("cross-id available ratings write failed", "id", altID, "error", err)
 				}
 			}
+		}
+		if textChecked { // the copies too: see renderArtwork
+			services.ActiveTextChecker().RecheckAfterRender(titleKey, renderStarted)
 		}
 	})
 	if !started { // shutting down

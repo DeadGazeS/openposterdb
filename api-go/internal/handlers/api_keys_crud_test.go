@@ -259,7 +259,7 @@ func TestGetKey_ByID_200(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/api/keys/"+strconv.FormatInt(id, 10)+"/settings", nil)
 	req.SetPathValue("id", strconv.FormatInt(id, 10))
 	rec := httptest.NewRecorder()
-	HandleGetKeySettings(db, true)(rec, req)
+	HandleGetKeySettings(db, true, false)(rec, req)
 	if rec.Code != 200 {
 		t.Fatalf("status: got %d, want 200 (body: %s)", rec.Code, rec.Body.String())
 	}
@@ -279,8 +279,8 @@ func TestKeySettings_UnknownKey_404(t *testing.T) {
 		h      http.HandlerFunc
 		body   string
 	}{
-		{http.MethodGet, HandleGetKeySettings(db, false), ""},
-		{http.MethodPut, HandleUpdateKeySettings(db), `{"lang":"de"}`},
+		{http.MethodGet, HandleGetKeySettings(db, false, false), ""},
+		{http.MethodPut, HandleUpdateKeySettings(db, true, true), `{"lang":"de"}`},
 		{http.MethodDelete, HandleResetKeySettings(db), ""},
 	} {
 		req := httptest.NewRequest(c.method, "/api/keys/9999/settings", bytes.NewBufferString(c.body))
@@ -305,7 +305,7 @@ func TestGetKey_BadID_400(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/api/keys/notanumber/settings", nil)
 	req.SetPathValue("id", "notanumber")
 	rec := httptest.NewRecorder()
-	HandleGetKeySettings(db, false)(rec, req)
+	HandleGetKeySettings(db, false, false)(rec, req)
 	if rec.Code != 400 {
 		t.Errorf("status: got %d, want 400", rec.Code)
 	}
@@ -322,7 +322,7 @@ func TestUpdateSettings_ByID_200(t *testing.T) {
 	req.Header.Set("Content-Type", "application/json")
 	req.SetPathValue("id", strconv.FormatInt(id, 10))
 	rec := httptest.NewRecorder()
-	HandleUpdateKeySettings(db)(rec, req)
+	HandleUpdateKeySettings(db, true, true)(rec, req)
 	if rec.Code != 200 {
 		t.Errorf("status: got %d, want 200 (body: %s)", rec.Code, rec.Body.String())
 	}
@@ -477,7 +477,7 @@ func TestUpdateSettings_InvalidJSON_400(t *testing.T) {
 	req.Header.Set("Content-Type", "application/json")
 	req.SetPathValue("id", strconv.FormatInt(id, 10))
 	rec := httptest.NewRecorder()
-	HandleUpdateKeySettings(db)(rec, req)
+	HandleUpdateKeySettings(db, true, true)(rec, req)
 	if rec.Code != 400 {
 		t.Errorf("status: got %d, want 400", rec.Code)
 	}

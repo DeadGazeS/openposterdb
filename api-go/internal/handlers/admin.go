@@ -156,7 +156,7 @@ func HandleStats(db *sql.DB, cacheDir string, externalCacheOnly bool, caches *se
 	}
 }
 
-func HandleGetSettings(db *sql.DB, freeKeyEnabled, freeKeyLocked, fanartAvailable bool) http.HandlerFunc {
+func HandleGetSettings(db *sql.DB, freeKeyEnabled, freeKeyLocked, fanartAvailable, tvdbAvailable bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			httpx.WriteError(w, 405, "Method not allowed")
@@ -173,6 +173,8 @@ func HandleGetSettings(db *sql.DB, freeKeyEnabled, freeKeyLocked, fanartAvailabl
 
 		resp := services.SettingsResponseMap(&s)
 		resp["fanart_available"] = fanartAvailable
+		resp["tvdb_available"] = tvdbAvailable
+		resp["text_check"] = services.ActiveTextChecker().Status(r.Context())
 		resp["free_api_key_enabled"] = freeKeyEnabled
 		resp["free_api_key_locked"] = freeKeyLocked
 
@@ -180,7 +182,9 @@ func HandleGetSettings(db *sql.DB, freeKeyEnabled, freeKeyLocked, fanartAvailabl
 	}
 }
 
-func HandleUpdateSettings(db *sql.DB, freeKeyLocked bool) http.HandlerFunc {
+// HandleUpdateSettings saves the global settings. fanartAvailable and
+// tvdbAvailable: a source without a key is dropped from the artwork order.
+func HandleUpdateSettings(db *sql.DB, freeKeyLocked, fanartAvailable, tvdbAvailable bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPut {
 			httpx.WriteError(w, 405, "Method not allowed")
@@ -216,6 +220,7 @@ func HandleUpdateSettings(db *sql.DB, freeKeyLocked bool) http.HandlerFunc {
 			httpx.WriteError(w, 400, err.Error())
 			return
 		}
+		s.ArtworkOrder = services.WithoutUnavailableArtwork(s.ArtworkOrder, fanartAvailable, tvdbAvailable)
 
 		batch := services.RenderSettingsToMap(&s)
 		if !freeKeyLocked {
@@ -251,6 +256,18 @@ func HandleListImages(db *sql.DB, imageType string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			httpx.WriteError(w, 405, "Method not allowed")
+			return
+		}
+
+		// ?key=imdb/tt1: the rows of one requested id (the fetch dialog).
+		if key := r.URL.Query().Get("key"); key != "" {
+			items, err := services.ImageMetaForTitleCtx(r.Context(), db, imageType, key)
+			if err != nil {
+				slog.Error("image lookup failed", "kind", imageType, "key", key, "error", err)
+				httpx.WriteError(w, 500, "Failed to look up the image")
+				return
+			}
+			httpx.WriteJSON(w, 200, map[string]any{"items": items, "total": len(items), "page": 1, "page_size": len(items)})
 			return
 		}
 

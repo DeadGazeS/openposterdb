@@ -4,12 +4,15 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	stderrors "errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
 	"strings"
 	"testing"
 
+	apperr "openposterdb/internal/errors"
 	"openposterdb/internal/services"
 )
 
@@ -247,13 +250,13 @@ func TestGlobalSettingsBadgeWidthHeightRoundTrip(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPut, "/", bytes.NewBufferString(payload))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
-	HandleUpdateSettings(db, false)(rec, req)
+	HandleUpdateSettings(db, false, true, true)(rec, req)
 	if rec.Code != 200 {
 		t.Fatalf("PUT failed: %d %s", rec.Code, rec.Body.String())
 	}
 
 	rec = httptest.NewRecorder()
-	HandleGetSettings(db, false, false, false)(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	HandleGetSettings(db, false, false, false, false)(rec, httptest.NewRequest(http.MethodGet, "/", nil))
 	if rec.Code != 200 {
 		t.Fatalf("GET failed: %d %s", rec.Code, rec.Body.String())
 	}
@@ -712,8 +715,125 @@ func TestHandleImage_KitsuMALClientsWired(t *testing.T) {
 		req.SetPathValue("rest", rest)
 		rec := httptest.NewRecorder()
 		h(rec, req)
-		if strings.Contains(rec.Body.String(), "not configured") || rec.Code != http.StatusNotFound {
-			t.Errorf("%s: got %d %s, want 404 from the Kitsu/AniList lookup", path, rec.Code, rec.Body.String())
+		reason := rec.Header().Get("X-Error-Reason")
+		if rec.Code != http.StatusOK || reason == "" || strings.Contains(reason, "not configured") || reason == "Internal error" {
+			t.Errorf("%s: got %d reason %q, want an error image from the Kitsu/AniList lookup", path, rec.Code, reason)
 		}
+	}
+}
+
+// TestWriteServeError_StatusAndASCIIHeaders guards the headers a client reads
+// on an error image: X-Error-Status keeps the status the failure would have
+// had (the free-key card's Auto moves on only after a not-found), and
+// X-Error-Reason stays ASCII even when the message is not.
+func TestWriteServeError_StatusAndASCIIHeaders(t *testing.T) {
+	for _, tc := range []struct {
+		err    error
+		status string
+	}{
+		{apperr.NewIDNotFound("no poster artwork for kitsu/1: Kitsu / MAL don’t carry it — use imdb"), "404"},
+		{stderrors.New("boom"), "500"},
+		{apperr.NewAPIError(context.DeadlineExceeded), "504"},
+		{apperr.NewAPIError(&net.OpError{Op: "dial", Net: "tcp", Err: stderrors.New("connection refused")}), "502"},
+		{apperr.NewUpstreamStatus("TMDB returned 503", 503), "502"},
+		{apperr.NewNotConfigured("TMDB API key not configured — image generation unavailable"), "503"},
+		{apperr.NewOther("db exploded"), "500"},
+	} {
+		rec := httptest.NewRecorder()
+		writeServeError(rec, "poster", nil, tc.err)
+		if got := rec.Header().Get("X-Error-Status"); got != tc.status {
+			t.Errorf("%v: X-Error-Status %q, want %q", tc.err, got, tc.status)
+		}
+		reason := rec.Header().Get("X-Error-Reason")
+		for _, r := range reason {
+			if r > 0x7e || r < 0x20 {
+				t.Errorf("%v: X-Error-Reason %q has non-ASCII %q", tc.err, reason, r)
+			}
+		}
+		if reason == "" {
+			t.Errorf("%v: empty X-Error-Reason", tc.err)
+		}
+	}
+}
+
+// A save drops the sources the server has no key for (they stay off after a
+// key is added); with nothing left the order is "none", which round-trips.
+func TestSettingsSave_DropsSourcesWithoutKey(t *testing.T) {
+	db := newHandlersTestDB(t)
+	put := func(order string) map[string]any {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPut, "/", bytes.NewBufferString(`{"artwork_order":"`+order+`"}`))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		HandleUpdateSettings(db, false, false, true)(rec, req)
+		if rec.Code != 200 {
+			t.Fatalf("PUT %q: %d %s", order, rec.Code, rec.Body.String())
+		}
+		rec = httptest.NewRecorder()
+		HandleGetSettings(db, false, false, false, true)(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+		var resp map[string]any
+		_ = json.Unmarshal(rec.Body.Bytes(), &resp)
+		return resp
+	}
+	if got := put("t,f,v")["artwork_order"]; got != "t,v" {
+		t.Errorf("global: got %v, want t,v (no Fanart.tv key)", got)
+	}
+	if got := put("f")["artwork_order"]; got != "none" {
+		t.Errorf("global, only a source without key: got %v, want none", got)
+	}
+	if got := put("none")["artwork_order"]; got != "none" {
+		t.Errorf("global none: got %v", got)
+	}
+
+	ensureKeyRow(t, db, 1)
+	req := httptest.NewRequest(http.MethodPut, "/", bytes.NewBufferString(`{"artwork_order":"v,t,f"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.SetPathValue("id", "1")
+	rec := httptest.NewRecorder()
+	HandleUpdateKeySettings(db, false, true)(rec, req)
+	if rec.Code != 200 {
+		t.Fatalf("per-key PUT: %d %s", rec.Code, rec.Body.String())
+	}
+	if s, _ := services.GetAPIKeySettings(db, 1); s == nil || s.ArtworkOrder != "v,t" {
+		t.Errorf("per-key: got %+v, want v,t", s)
+	}
+
+	self := WithAPIKeyUser(httptest.NewRequest(http.MethodPut, "/", bytes.NewBufferString(`{"artwork_order":"none"}`)), 1)
+	self.Header.Set("Content-Type", "application/json")
+	rec = httptest.NewRecorder()
+	HandleUpdateSelfSettings(db, true, true)(rec, self)
+	if rec.Code != 200 {
+		t.Fatalf("self PUT: %d %s", rec.Code, rec.Body.String())
+	}
+	if s, _ := services.GetAPIKeySettings(db, 1); s == nil || s.ArtworkOrder != "none" {
+		t.Errorf("self: got %+v, want none", s)
+	}
+
+	// An explicit empty order is a 400 on every save, as on the global one
+	// ("none" is how every source goes off); leaving the field out keeps it.
+	keyReq := httptest.NewRequest(http.MethodPut, "/", bytes.NewBufferString(`{"artwork_order":" "}`))
+	keyReq.Header.Set("Content-Type", "application/json")
+	keyReq.SetPathValue("id", "1")
+	rec = httptest.NewRecorder()
+	HandleUpdateKeySettings(db, true, true)(rec, keyReq)
+	if rec.Code != 400 {
+		t.Errorf("per-key empty order: %d, want 400", rec.Code)
+	}
+	self = WithAPIKeyUser(httptest.NewRequest(http.MethodPut, "/", bytes.NewBufferString(`{"artwork_order":""}`)), 1)
+	self.Header.Set("Content-Type", "application/json")
+	rec = httptest.NewRecorder()
+	HandleUpdateSelfSettings(db, true, true)(rec, self)
+	if rec.Code != 400 {
+		t.Errorf("self empty order: %d, want 400", rec.Code)
+	}
+	req = httptest.NewRequest(http.MethodPut, "/", bytes.NewBufferString(`{"artwork_order":""}`))
+	req.Header.Set("Content-Type", "application/json")
+	rec = httptest.NewRecorder()
+	HandleUpdateSettings(db, false, false, true)(rec, req)
+	if rec.Code != 400 {
+		t.Errorf("global empty order: %d, want 400", rec.Code)
+	}
+	if s, _ := services.GetAPIKeySettings(db, 1); s == nil || s.ArtworkOrder != "none" {
+		t.Errorf("after the refused saves: got %+v, want none kept", s)
 	}
 }
