@@ -22,6 +22,7 @@ export async function resetGlobalSettings(request: APIRequestContext, token: str
       // reordered or switched off a source can't leak into the next one.
       artwork_order: 't,f,v',
       original_lang_first: false,
+      kitsu_mal_round: 'top',
       title_logo: false,
       title_logo_position: 'auto',
       title_logo_size: 70,

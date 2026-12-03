@@ -89,6 +89,9 @@ function artworkOrderOf(s: RenderSettings): string {
 const editArtworkOrder = ref(artworkOrderOf(props.settings))
 // Original language before English in the poster / logo language order.
 const editOriginalLangFirst = ref(props.settings.original_lang_first ?? false)
+// The Kitsu/MAL option only matters while one of them is on.
+const animeSourceOn = computed(() => parseArtworkOrder(editArtworkOrder.value).some(k => k === 'k' || k === 'm'))
+const editKitsuMalRound = ref<'top' | 'all' | 'last'>(props.settings.kitsu_mal_round ?? 'top')
 // Title logo on textless posters (position auto/top/center/bottom, width in % of the poster).
 type TitleLogoPosition = 'auto' | 'top' | 'center' | 'bottom'
 const editTitleLogo = ref(props.settings.title_logo ?? false)
@@ -157,6 +160,7 @@ const episodeTotal = computed(() => layoutTotal(editEpisodeLayout.value))
 function applySettings(s: RenderSettings) {
   editArtworkOrder.value = artworkOrderOf(s)
   editOriginalLangFirst.value = s.original_lang_first ?? false
+  editKitsuMalRound.value = s.kitsu_mal_round ?? 'top'
   editTitleLogo.value = s.title_logo ?? false
   editTitleLogoPosition.value = s.title_logo_position ?? 'auto'
   editTitleLogoSize.value = s.title_logo_size ?? 70
@@ -233,6 +237,7 @@ function editsSnapshot() {
   return {
     artwork_order: normalizeArtworkOrder(editArtworkOrder.value),
     original_lang_first: editOriginalLangFirst.value,
+    kitsu_mal_round: editKitsuMalRound.value,
     title_logo: editTitleLogo.value,
     title_logo_position: editTitleLogoPosition.value,
     title_logo_size: coerceTitleLogoSize(editTitleLogoSize.value),
@@ -291,6 +296,7 @@ function settingsSnapshot(s: RenderSettings) {
   return {
     artwork_order: normalizeArtworkOrder(artworkOrderOf(s)),
     original_lang_first: s.original_lang_first ?? false,
+    kitsu_mal_round: s.kitsu_mal_round ?? 'top',
     title_logo: s.title_logo ?? false,
     title_logo_position: s.title_logo_position ?? 'auto',
     title_logo_size: coerceTitleLogoSize(s.title_logo_size ?? 70),
@@ -403,6 +409,7 @@ async function save() {
       image_source: editSource.value,
       artwork_order: normalizeArtworkOrder(editArtworkOrder.value),
       original_lang_first: editOriginalLangFirst.value,
+      kitsu_mal_round: editKitsuMalRound.value,
       title_logo: editTitleLogo.value,
       title_logo_position: editTitleLogoPosition.value,
       title_logo_size: coerceTitleLogoSize(editTitleLogoSize.value),
@@ -871,6 +878,28 @@ function toggleExclude(key: string, checked: boolean) {
         <Label :for="inputId('original-lang-first')">Original language before English</Label>
         <InfoTip label="More about the language order" testid="original-lang-first-info">
           <p>Posters and logos: your language, then the title's original language, then English. Off: your language, English, original language.</p>
+        </InfoTip>
+      </div>
+    </div>
+
+    <div v-if="animeSourceOn" class="space-y-1" data-testid="kitsu-mal-round">
+      <div class="flex flex-wrap items-center gap-2">
+        <Label :for="inputId('kitsu-mal-round')">Kitsu / MAL language rounds</Label>
+        <Select
+          :model-value="editKitsuMalRound"
+          @update:model-value="editKitsuMalRound = $event as 'top' | 'all' | 'last'"
+        >
+          <SelectTrigger :id="inputId('kitsu-mal-round')" class="w-72" data-testid="kitsu-mal-round-select">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="top">First round only when ranked first</SelectItem>
+            <SelectItem value="all">Every round, wherever ranked</SelectItem>
+            <SelectItem value="last">Last round only</SelectItem>
+          </SelectContent>
+        </Select>
+        <InfoTip label="More about Kitsu and MAL language rounds" testid="kitsu-mal-round-info">
+          <p>Kitsu and MAL posters have no language tag, so they cannot be matched to your language. Ranked first, they win whenever they have a poster. Below TMDB, Fanart.tv or TheTVDB they wait for the last round, so a poster in your language from those sources wins. "Every round" lets them compete in each round at their list position; "Last round only" always puts them behind any language match.</p>
         </InfoTip>
       </div>
     </div>

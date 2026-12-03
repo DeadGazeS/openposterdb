@@ -385,7 +385,18 @@ describe('RenderSettingsForm', () => {
     await wrapper.find('[data-testid="artwork-eye-k"]').trigger('click')
     await flushPromises()
     await save()
-    expect(saveSettings).toHaveBeenCalledWith(expect.objectContaining({ artwork_order: 'k,t,f,v' }))
+    expect(saveSettings).toHaveBeenCalledWith(expect.objectContaining({ artwork_order: 't,f,v,k' }))
+  })
+
+  it('shows the Kitsu / MAL round option only while Kitsu or MAL is on', async () => {
+    const { wrapper } = mountAndSave()
+    expect(wrapper.find('[data-testid="kitsu-mal-round"]').exists()).toBe(false)
+    await wrapper.find('[data-testid="artwork-eye-k"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="kitsu-mal-round"]').exists()).toBe(true)
+    await wrapper.find('[data-testid="artwork-eye-k"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="kitsu-mal-round"]').exists()).toBe(false)
   })
 
   it('saves a reordered list and keeps image_source in step', async () => {

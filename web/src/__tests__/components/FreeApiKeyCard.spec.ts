@@ -382,7 +382,7 @@ describe('FreeApiKeyCard', () => {
     expect(wrapper.find('[data-testid="artwork-sources"]').exists()).toBe(true)
     expect(findCurlCode(wrapper).text()).not.toContain('artwork_order')
     await wrapper.find('[data-testid="artwork-eye-k"]').trigger('click')
-    expect(findCurlCode(wrapper).text()).toContain('artwork_order=k%2Ct%2Cf%2Cv')
+    expect(findCurlCode(wrapper).text()).toContain('artwork_order=t%2Cf%2Cv%2Ck')
   })
 
   it('hides the eye of a source the server has no key for', async () => {

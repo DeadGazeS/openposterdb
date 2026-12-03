@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { Eye, EyeOff, Info } from 'lucide-vue-next'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { ARTWORK_ORDER_NONE, ARTWORK_SOURCES, parseArtworkOrder } from '@/lib/constants'
@@ -10,6 +10,10 @@ import { ARTWORK_ORDER_NONE, ARTWORK_SOURCES, parseArtworkOrder } from '@/lib/co
  * order, disabled ones left out. A source that is off keeps its row, so it can
  * be switched on again. Any combination can be saved, every source off too
  * ("none": every image is an error image, and a warning beside the list says so).
+ *
+ * Rows that are off always sit below the ones that are on (in a fixed order):
+ * switching a source off moves it down, switching it on puts it at the end of
+ * the enabled rows. Only enabled rows can be moved.
  *
  * A source without a configured account (Fanart.tv, TheTVDB) is off: no eye,
  * no moving. The next edit leaves it out of the value, and the server drops it
@@ -25,50 +29,39 @@ const props = withDefaults(defineProps<{
   compact?: boolean
 }>(), { fanartAvailable: true, tvdbAvailable: true })
 
-// All five rows in display order. Rows that are off sit where the user left
-// them while editing; when the value is loaded, Kitsu and MAL (off by default)
-// head the list and the other disabled rows follow the enabled ones.
+// All five rows in display order: the sources that are on in their order, then
+// the ones that are off.
 function initialRows(order: string): string[] {
-  const enabledKeys = parseArtworkOrder(order)
-  const disabled = ARTWORK_SOURCES.map(s => s.key as string).filter(k => !enabledKeys.includes(k))
-  const animeOff = disabled.filter(k => k === 'k' || k === 'm')
-  const otherOff = disabled.filter(k => k !== 'k' && k !== 'm')
-  return [...animeOff, ...enabledKeys, ...otherOff]
+  const on = parseArtworkOrder(order).filter(k => !noAccount(k))
+  const off = ARTWORK_SOURCES.map(s => s.key as string).filter(k => !on.includes(k))
+  return [...on, ...off]
 }
 
-const rows = ref<string[]>(initialRows(model.value))
 // The sources that are on: listed in the value and with an account.
 const usableOn = (order: string) => parseArtworkOrder(order).filter(k => !noAccount(k))
 const enabled = computed(() => new Set(usableOn(model.value)))
 const noneOn = computed(() => enabled.value.size === 0)
+// The rows follow from the value alone: sources that are on in their order,
+// then the ones that are off in the fixed order, so Discard and reloads agree.
+const rows = computed(() => initialRows(model.value))
 
-// An outside change (reload, discard) rebuilds the rows; our own edits already
-// produce the matching value, so they are left alone.
-watch(model, (v) => {
-  const mine = rows.value.filter(k => enabled.value.has(k)).join(',')
-  if (mine !== usableOn(v).join(',')) rows.value = initialRows(v)
-})
-
-function emitRows(next: string[], on: Set<string>) {
-  rows.value = next
-  model.value = next.filter(k => on.has(k)).join(',') || ARTWORK_ORDER_NONE
+function emitOn(on: string[]) {
+  model.value = on.join(',') || ARTWORK_ORDER_NONE
 }
 
 function toggle(key: string) {
   if (noAccount(key)) return
-  const on = new Set(enabled.value)
-  if (on.has(key)) on.delete(key)
-  else on.add(key)
-  emitRows(rows.value, on)
+  const on = usableOn(model.value)
+  // Switched on: end of the enabled rows; switched off: down to the off rows.
+  emitOn(on.includes(key) ? on.filter(k => k !== key) : [...on, key])
 }
 
-// The row a move swaps with: the next one in that direction that isn't
-// locked, so locked rows stay where they are (-1: nothing to swap with).
+// The row a move swaps with: the next enabled row in that direction (-1: none;
+// a row that is off can't be moved).
 function swapTarget(index: number, dir: -1 | 1): number {
-  for (let j = index + dir; j >= 0 && j < rows.value.length; j += dir) {
-    if (!noAccount(rows.value[j]!)) return j
-  }
-  return -1
+  if (!enabled.value.has(rows.value[index]!)) return -1
+  const j = index + dir
+  return j >= 0 && j < rows.value.length && enabled.value.has(rows.value[j]!) ? j : -1
 }
 
 const listEl = ref<HTMLElement | null>(null)
@@ -77,10 +70,11 @@ function move(index: number, dir: -1 | 1) {
   const key = rows.value[index]!
   const to = swapTarget(index, dir)
   if (to < 0 || noAccount(key)) return
-  const next = [...rows.value]
-  next[index] = next[to]!
-  next[to] = key
-  emitRows(next, enabled.value)
+  const next = rows.value.filter(k => enabled.value.has(k))
+  const i = next.indexOf(key)
+  next[i] = next[i + dir]!
+  next[i + dir] = key
+  emitOn(next)
   // The moved row is re-inserted in the DOM, which drops focus: put it back
   // on the same arrow, or on the other one once this end is reached.
   void nextTick(() => {

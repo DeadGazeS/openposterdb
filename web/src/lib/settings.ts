@@ -100,6 +100,8 @@ export interface RenderSettings {
   artwork_order?: string
   /** Put the title's original language before English in the language order. */
   original_lang_first?: boolean
+  /** When Kitsu/MAL (no language tag) answer: first round only when ranked first (default), every round, or last round only. */
+  kitsu_mal_round?: 'top' | 'all' | 'last'
   /** Add the title logo on textless posters. */
   title_logo?: boolean
   title_logo_position?: 'auto' | 'top' | 'center' | 'bottom'
