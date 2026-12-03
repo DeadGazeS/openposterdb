@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -657,7 +658,7 @@ func resolveWithFallback(ctx context.Context, cache *services.MemCache, idType s
 	if err == nil {
 		return resolved, nil
 	}
-	if r := resolveIMDbViaAnimeTable(ctx, cache, idValue, clients); r != nil {
+	if r := resolveIMDbViaAnimeTable(ctx, cache, idValue, clients, useKitsu, useMAL); r != nil {
 		return r, nil
 	}
 	return nil, err
@@ -665,29 +666,47 @@ func resolveWithFallback(ctx context.Context, cache *services.MemCache, idType s
 
 // resolveIMDbViaAnimeTable is the last resort for an IMDb id ("tt…") that
 // TMDB doesn't know — common for some anime movies (e.g. tt19861160, Sailor
-// Moon Cosmos): the offline anime list maps it back to a Kitsu entry, whose
-// artwork is used (it's the only artwork there is, whatever the "Use Kitsu
-// artwork" setting says). The returned copy carries the IMDb id so
+// Moon Cosmos): the offline anime list maps it back to a Kitsu and/or MAL
+// entry, whose artwork is used (it's the only artwork there is, whatever the
+// "Use Kitsu / MAL artwork" settings say; an enabled source is asked first,
+// the other one when it fails). The returned copy carries the IMDb id so
 // ratingsTargetFor can still fetch ratings by IMDb id. nil when the id isn't
-// in the table or Kitsu can't resolve it.
-func resolveIMDbViaAnimeTable(ctx context.Context, cache *services.MemCache, idValue string, clients services.IDClients) *services.ResolvedID {
-	if !strings.HasPrefix(idValue, "tt") || clients.Mappings == nil || clients.Kitsu == nil {
+// in the table or neither source can resolve it.
+func resolveIMDbViaAnimeTable(ctx context.Context, cache *services.MemCache, idValue string, clients services.IDClients, useKitsu, useMAL bool) *services.ResolvedID {
+	if !strings.HasPrefix(idValue, "tt") || clients.Mappings == nil {
 		return nil
 	}
-	kitsuID := clients.Mappings.KitsuByIMDb(idValue)
-	if kitsuID == nil {
-		return nil
+	type candidate struct {
+		idType  services.IDType
+		id      *uint64
+		enabled bool
 	}
-	r, err := services.ResolveIDCachedCtx(ctx, cache, services.IDTypeKitsu, strconv.FormatUint(*kitsuID, 10), clients)
-	if err != nil || r == nil {
-		slog.Info("imdb id not on TMDB; anime-table kitsu entry failed to resolve", "imdb_id", idValue, "kitsu_id", *kitsuID, "error", err)
-		return nil
+	var cands []candidate
+	if clients.Kitsu != nil {
+		if id := clients.Mappings.KitsuByIMDb(idValue); id != nil {
+			cands = append(cands, candidate{services.IDTypeKitsu, id, useKitsu})
+		}
 	}
-	slog.Info("imdb id not on TMDB; serving its anime entry from Kitsu", "imdb_id", idValue, "kitsu_id", *kitsuID)
-	out := *r // r may be the memcached resolver result — never mutate it
-	imdb := idValue
-	out.IMDbID = &imdb
-	return &out
+	if clients.AniList != nil {
+		if id := clients.Mappings.MALByIMDb(idValue); id != nil {
+			cands = append(cands, candidate{services.IDTypeMAL, id, useMAL})
+		}
+	}
+	// Enabled sources first; the sort is stable, so Kitsu stays before MAL.
+	sort.SliceStable(cands, func(i, j int) bool { return cands[i].enabled && !cands[j].enabled })
+	for _, c := range cands {
+		r, err := services.ResolveIDCachedCtx(ctx, cache, c.idType, strconv.FormatUint(*c.id, 10), clients)
+		if err != nil || r == nil {
+			slog.Info("imdb id not on TMDB; anime-table entry failed to resolve", "imdb_id", idValue, "source", c.idType.String(), "id", *c.id, "error", err)
+			continue
+		}
+		slog.Info("imdb id not on TMDB; serving its anime entry", "imdb_id", idValue, "source", c.idType.String(), "id", *c.id)
+		out := *r // r may be the memcached resolver result — never mutate it
+		imdb := idValue
+		out.IMDbID = &imdb
+		return &out
+	}
+	return nil
 }
 
 // renderTimeout bounds a coalesced or background render, which runs detached

@@ -77,6 +77,7 @@ type APIKeySettings struct {
 	// existed) derives it from ImageSource / UseKitsu / UseMAL / AnimeArtwork.
 	ArtworkOrder      string `json:"artwork_order"`
 	OriginalLangFirst bool   `json:"original_lang_first"`
+	KitsuMALRound     string `json:"kitsu_mal_round"`
 	TitleLogo         bool   `json:"title_logo"`
 	TitleLogoPosition string `json:"title_logo_position"`
 	TitleLogoSize     int32  `json:"title_logo_size"`
@@ -372,6 +373,7 @@ func effectiveFromPerKey(ctx context.Context, db *sql.DB, apiKeyID int64, perKey
 			AnimeArtwork:           ParseAnimeArtwork(perKey.AnimeArtwork),
 			ArtworkOrder:           perKey.EffectiveArtworkOrder(),
 			OriginalLangFirst:      perKey.OriginalLangFirst,
+			KitsuMALRound:          ParseKitsuMALRound(perKey.KitsuMALRound),
 			TitleLogo:              perKey.TitleLogo,
 			TitleLogoPosition:      ParseTitleLogoPosition(perKey.TitleLogoPosition),
 			TitleLogoSize:          ClampTitleLogoSize(perKey.TitleLogoSize),

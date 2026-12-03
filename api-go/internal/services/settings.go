@@ -165,6 +165,12 @@ type RenderSettings struct {
 	// the poster and logo language order.
 	OriginalLangFirst bool `json:"original_lang_first"`
 
+	// KitsuMALRound says when Kitsu and MAL answer, as their posters carry no
+	// language tag: KitsuMALTop (default) in every language round when only
+	// Kitsu/MAL are ranked above them, else in the last round; KitsuMALAll in
+	// every round, wherever ranked; KitsuMALLast only in the last round.
+	KitsuMALRound string `json:"kitsu_mal_round"`
+
 	// LangRound is set by the artwork walk on a copy of the settings: when not
 	// empty, sources return only an image tagged with exactly that language.
 	// Never stored and not part of any cache key.
@@ -190,6 +196,7 @@ func DefaultRenderSettings() RenderSettings {
 		ImageSource:            ImageSourceTMDB,
 		Lang:                   "en",
 		Textless:               false,
+		KitsuMALRound:          KitsuMALTop,
 		RatingsLimit:           3,
 		RatingsOrder:           "mal,imdb,lb,rt,mc,rta,tmdb,trakt,mdblist,ebert",
 		RatingsExclude:         "",
@@ -339,6 +346,7 @@ func ParseGlobalRenderSettings(globals map[string]string) RenderSettings {
 		Colors:                 parseSourceColors(globals),
 		ArtworkOrder:           defaults.ArtworkOrder,
 		OriginalLangFirst:      boolOr(globals, "original_lang_first", defaults.OriginalLangFirst),
+		KitsuMALRound:          ParseKitsuMALRound(stringOr(globals, "kitsu_mal_round", defaults.KitsuMALRound)),
 		TitleLogo:              boolOr(globals, "title_logo", defaults.TitleLogo),
 		TitleLogoPosition:      ParseTitleLogoPosition(stringOr(globals, "title_logo_position", defaults.TitleLogoPosition)),
 		TitleLogoSize:          ClampTitleLogoSize(int32Or(globals, "title_logo_size", defaults.TitleLogoSize)),
@@ -680,6 +688,7 @@ func SettingsResponseMap(s *RenderSettings) map[string]any {
 		"anime_artwork":            string(ParseAnimeArtwork(string(s.AnimeArtwork))),
 		"artwork_order":            s.ArtworkOrderValue(),
 		"original_lang_first":      s.OriginalLangFirst,
+		"kitsu_mal_round":          ParseKitsuMALRound(s.KitsuMALRound),
 		"title_logo":               s.TitleLogo,
 		"title_logo_position":      ParseTitleLogoPosition(s.TitleLogoPosition),
 		"title_logo_size":          ClampTitleLogoSize(s.TitleLogoSize),

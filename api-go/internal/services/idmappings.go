@@ -788,6 +788,20 @@ func (m *IDMappings) KitsuByIMDb(imdbID string) *uint64 {
 	return nil
 }
 
+// MALByIMDb is KitsuByIMDb for the MAL id.
+func (m *IDMappings) MALByIMDb(imdbID string) *uint64 {
+	idx := m.animeIdx()
+	if idx == nil {
+		return nil
+	}
+	for _, i := range idx.byIMDb[imdbID] {
+		if k := idx.entries[i].MAL; k != 0 {
+			return &k
+		}
+	}
+	return nil
+}
+
 func (m *IDMappings) animeIdx() *animeIndex {
 	if m == nil {
 		return nil

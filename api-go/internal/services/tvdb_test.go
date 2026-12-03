@@ -281,3 +281,45 @@ func TestResolveTVDB_FallsBackToTVDBClient(t *testing.T) {
 		t.Errorf("unknown everywhere: err = %v, want not found", err)
 	}
 }
+
+// An IMDb id TMDB doesn't know (but TheTVDB does, e.g. tt5815286) is served
+// from TheTVDB instead of failing "not found on TMDB": the id comes from the
+// offline lists when they have it, else from /search/remoteid.
+func TestResolveIMDB_FallsBackToTVDB(t *testing.T) {
+	tvdb, _ := newFakeTVDB(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/search/remoteid/tt3333333"):
+			w.Write([]byte(`{"data":[{"movie":{"id":4242}}]}`))
+		case r.URL.Path == "/series/4242/extended":
+			w.WriteHeader(http.StatusNotFound)
+		case r.URL.Path == "/movies/4242/extended":
+			w.Write([]byte(`{"data":{"id":4242,"name":"Lonely Film","year":"2020","first_release":{"date":"2020-05-01"},"remoteIds":[],"artworks":[]}}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+	tmdb := NewTmdbClient("k", &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		return jsonResponse(200, `{"movie_results":[],"tv_results":[],"tv_episode_results":[]}`), nil
+	})})
+	clients := IDClients{TMDB: tmdb, TVDB: tvdb}
+
+	r, err := ResolveIDCtx(t.Context(), IDTypeIMDB, "tt3333333", clients)
+	if err != nil {
+		t.Fatalf("resolve: %v", err)
+	}
+	if r.TVDBID == nil || *r.TVDBID != 4242 || r.MediaType != MediaTypeMovie || r.TMDbID != 0 {
+		t.Fatalf("got %+v, want TVDB movie 4242 without a TMDB id", r)
+	}
+	if r.IMDbID == nil || *r.IMDbID != "tt3333333" {
+		t.Errorf("IMDbID = %v, want the requested tt3333333", r.IMDbID)
+	}
+
+	// TVDB doesn't know it either: the /find answer stands.
+	if _, err := ResolveIDCtx(t.Context(), IDTypeIMDB, "tt4444444", clients); !isIDNotFound(err) {
+		t.Errorf("unknown everywhere: err = %v, want not found", err)
+	}
+	// No TVDB client (no key): unchanged.
+	if _, err := ResolveIDCtx(t.Context(), IDTypeIMDB, "tt3333333", IDClients{TMDB: tmdb}); !isIDNotFound(err) {
+		t.Errorf("no TVDB: err = %v, want not found", err)
+	}
+}

@@ -241,6 +241,15 @@ func ResolveIDCtx(ctx context.Context, idType IDType, idValue string, clients ID
 			return backfillSeriesTVDB(r, clients.Mappings), nil
 		}
 		r, err := resolveIMDBCtx(ctx, idValue, clients.TMDB)
+		if err != nil && isIDNotFound(err) {
+			if viaTVDB, tvdbErr := resolveIMDBViaTVDBCtx(ctx, idValue, clients); tvdbErr != nil {
+				if !isIDNotFound(tvdbErr) {
+					return nil, tvdbErr // transient: not cached as a miss
+				}
+			} else if viaTVDB != nil {
+				return viaTVDB, nil
+			}
+		}
 		return backfillSeriesTVDB(r, clients.Mappings), err
 	case IDTypeTMDB:
 		r, err := resolveTMDBCtx(ctx, idValue, clients.TMDB)
@@ -447,7 +456,7 @@ func resolveIMDBCtx(ctx context.Context, imdbID string, tmdb *TmdbClient) (*Reso
 		}, nil
 	}
 
-	return nil, apperr.NewIDNotFound(fmt.Sprintf("%s (not found on TMDB)", imdbID))
+	return nil, apperr.NewIDNotFound(fmt.Sprintf("%s (not found on TMDB, TheTVDB or the anime list)", imdbID))
 }
 
 func resolveTMDBCtx(ctx context.Context, idValue string, tmdb *TmdbClient) (*ResolvedID, error) {
@@ -648,6 +657,57 @@ func resolveTVDBWithFallbacksCtx(ctx context.Context, idValue string, clients ID
 	return viaTVDB, nil
 }
 
+// resolveIMDBViaTVDBCtx serves an IMDb id TMDB doesn't know from TheTVDB
+// (the offline lists often carry its TVDB id; else /search/remoteid asks).
+// (nil, nil) when there is no TVDB client, the id is an episode, or TVDB has
+// no such title; the error when TVDB failed.
+func resolveIMDBViaTVDBCtx(ctx context.Context, imdbID string, clients IDClients) (*ResolvedID, error) {
+	if clients.TVDB == nil || !strings.HasPrefix(imdbID, "tt") {
+		return nil, nil
+	}
+	for _, kind := range []MediaType{MediaTypeMovie, MediaTypeTV} {
+		var id uint64
+		if clients.Mappings != nil {
+			if e, ok := clients.Mappings.Lookup(kind, IDTypeIMDB, imdbID); ok {
+				id = e.TVDB
+			}
+		}
+		if id == 0 {
+			var err error
+			if id, err = clients.TVDB.RemoteIDCtx(ctx, imdbID, kind); err != nil {
+				return nil, err
+			}
+		}
+		if id == 0 {
+			continue
+		}
+		var rec *TVDBRecord
+		var err error
+		if kind == MediaTypeMovie {
+			rec, err = clients.TVDB.MovieCtx(ctx, id)
+		} else {
+			rec, err = clients.TVDB.SeriesCtx(ctx, id)
+		}
+		if err != nil {
+			if isIDNotFound(err) {
+				continue
+			}
+			return nil, err
+		}
+		r, err := resolvedFromTVDBRecord(ctx, rec, id, clients)
+		if err != nil {
+			return nil, err
+		}
+		if r.IMDbID == nil {
+			imdb := imdbID
+			r.IMDbID = &imdb
+		}
+		slog.Info("imdb id not on TMDB; served from TVDB", "imdb_id", imdbID, "tvdb_id", id, "kind", kind.String())
+		return r, nil
+	}
+	return nil, nil
+}
+
 // resolveMappedCtx resolves a title of the given kind through the TMDB (else
 // IMDb) id the mapping lists or TVDB cross-link it to. nil when that fails.
 func resolveMappedCtx(ctx context.Context, tmdb *TmdbClient, kind MediaType, e IDMap) *ResolvedID {
@@ -683,6 +743,12 @@ func resolveViaTVDBRecordCtx(ctx context.Context, tvdbNum uint64, clients IDClie
 	if err != nil {
 		return nil, err
 	}
+	return resolvedFromTVDBRecord(ctx, rec, tvdbNum, clients)
+}
+
+// resolvedFromTVDBRecord is the ResolvedID of a fetched TVDB record: the
+// title TMDB knows through its cross-link, else the record on its own.
+func resolvedFromTVDBRecord(ctx context.Context, rec *TVDBRecord, tvdbNum uint64, clients IDClients) (*ResolvedID, error) {
 	kind := MediaTypeTV
 	if rec.IsMovie {
 		kind = MediaTypeMovie

@@ -204,6 +204,7 @@ func SettingsCacheSuffixWithRatings(settings *RenderSettings, kind string, image
 	// nothing. Language order and the title logo only add a token when on.
 	result += ArtworkOrderCacheSuffix(settings, kind)
 	result += OriginalLangCacheSuffix(settings, kind)
+	result += KitsuMALCacheSuffix(settings, kind)
 	result += TitleLogoCacheSuffix(settings, kind)
 	return result
 }

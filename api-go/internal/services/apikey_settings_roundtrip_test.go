@@ -115,6 +115,7 @@ func effectiveProbe() RenderSettings {
 	s.AnimeArtwork = AnimeArtworkMAL
 	s.ArtworkOrder = "m,k,t,v"
 	s.OriginalLangFirst = true
+	s.KitsuMALRound = KitsuMALAll
 	s.TitleLogo, s.TitleLogoPosition, s.TitleLogoSize = true, TitleLogoCenter, 60
 	s.TitleLogoKitsuMAL = true
 	return s

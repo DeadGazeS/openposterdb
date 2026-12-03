@@ -285,6 +285,37 @@ func OriginalLangCacheSuffix(s *RenderSettings, kind string) string {
 	return ""
 }
 
+// Kitsu/MAL round options (RenderSettings.KitsuMALRound).
+const (
+	KitsuMALTop  = "top"
+	KitsuMALAll  = "all"
+	KitsuMALLast = "last"
+)
+
+// ParseKitsuMALRound maps anything unknown (and "") to the default, KitsuMALTop.
+func ParseKitsuMALRound(s string) string {
+	switch strings.ToLower(s) {
+	case KitsuMALAll, KitsuMALLast:
+		return strings.ToLower(s)
+	}
+	return KitsuMALTop
+}
+
+// KitsuMALCacheSuffix adds a token only for the non-default options, and only
+// for kinds with language rounds, so existing keys stay valid.
+func KitsuMALCacheSuffix(s *RenderSettings, kind string) string {
+	if kind != "poster" && kind != "logo" {
+		return ""
+	}
+	switch ParseKitsuMALRound(s.KitsuMALRound) {
+	case KitsuMALAll:
+		return ".kmra"
+	case KitsuMALLast:
+		return ".kmrl"
+	}
+	return ""
+}
+
 func TitleLogoCacheSuffix(s *RenderSettings, kind string) string {
 	if !s.TitleLogoActive(kind) {
 		return ""

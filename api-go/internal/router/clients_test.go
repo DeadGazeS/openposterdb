@@ -8,13 +8,18 @@ import (
 )
 
 // A failed read of the free-key flag is our failure (500), not "disabled"
-// (403 on images, 401/403 on isValid).
+// (403 on images, 401/403 on isValid). The image route answers with an error
+// image (X-Error-Status 500), or a plain 500 with ?errorImage=0.
 func TestFreeKeyFlag_DBError_500(t *testing.T) {
 	r, s := phase5Router(t, nil)
 	s.DB.Close()
-	for _, p := range []string{"/t0-free-rpdb/imdb/poster-default/tt0111161.jpg", "/t0-free-rpdb/isValid"} {
+	const img = "/t0-free-rpdb/imdb/poster-default/tt0111161.jpg"
+	if rec := serve(r, "GET", img, "", nil); rec.Code != 200 || rec.Header().Get("X-Error-Status") != "500" {
+		t.Errorf("%s: got %d X-Error-Status %q, want an error image with 500", img, rec.Code, rec.Header().Get("X-Error-Status"))
+	}
+	for _, p := range []string{img + "?errorImage=0", "/t0-free-rpdb/isValid"} {
 		if rec := serve(r, "GET", p, "", nil); rec.Code != 500 {
-			t.Errorf("%s: got %d %s, want 500", p, rec.Code, rec.Body.String())
+			t.Errorf("%s: got %d, want 500", p, rec.Code)
 		}
 	}
 }

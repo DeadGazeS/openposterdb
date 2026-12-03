@@ -41,6 +41,7 @@ type ImageQuery struct {
 	// Artwork sources and language order, title logo on textless posters.
 	ArtworkOrder      *string `json:"artwork_order"`
 	OriginalLangFirst *bool   `json:"original_lang_first"`
+	KitsuMALRound     *string `json:"kitsu_mal_round"`
 	TitleLogo         *bool   `json:"title_logo"`
 	TitleLogoPosition *string `json:"title_logo_position"`
 	TitleLogoSize     *int32  `json:"title_logo_size"`
@@ -65,7 +66,7 @@ func (q *ImageQuery) HasOverrides() bool {
 		q.Layout != nil || q.ImageSource != nil || q.Textless != nil ||
 		q.Blur != nil || q.Fit != nil ||
 		q.EdgeInsetX != nil || q.EdgeInsetY != nil ||
-		q.ArtworkOrder != nil || q.OriginalLangFirst != nil ||
+		q.ArtworkOrder != nil || q.OriginalLangFirst != nil || q.KitsuMALRound != nil ||
 		q.TitleLogo != nil || q.TitleLogoPosition != nil || q.TitleLogoSize != nil || q.TitleLogoKitsuMAL != nil
 }
 
@@ -272,6 +273,9 @@ func applyQueryOverrides(settings *services.RenderSettings, query *ImageQuery, k
 	if query.OriginalLangFirst != nil {
 		s.OriginalLangFirst = *query.OriginalLangFirst
 	}
+	if query.KitsuMALRound != nil {
+		s.KitsuMALRound = services.ParseKitsuMALRound(*query.KitsuMALRound)
+	}
 	if kind == "poster" {
 		if query.TitleLogo != nil {
 			s.TitleLogo = *query.TitleLogo
@@ -419,6 +423,9 @@ func parseImageQuery(r *http.Request) *ImageQuery {
 	if v := q.Get("original_lang_first"); v != "" {
 		b := v == "true" || v == "1"
 		query.OriginalLangFirst = &b
+	}
+	if v := q.Get("kitsu_mal_round"); v != "" {
+		query.KitsuMALRound = &v
 	}
 	if v := q.Get("title_logo"); v != "" {
 		b := v == "true" || v == "1"

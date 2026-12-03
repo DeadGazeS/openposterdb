@@ -105,7 +105,10 @@ func (p ServeParams) fetchBaseArtworkEx(resolved *services.ResolvedID, imageSize
 		if !textlessOnly {
 			for _, code := range rounds {
 				rp := p.withLangRound(code)
-				for _, src := range sources {
+				for i, src := range sources {
+					if !p.answersInLangRound(sources, i) {
+						continue
+					}
 					if b, _ := ask(rp, src, false); b != nil {
 						return artworkResult{Bytes: b, Source: src}, nil
 					}
@@ -188,6 +191,27 @@ func (p ServeParams) languageRounds(resolved *services.ResolvedID) []string {
 	return rounds
 }
 
+// answersInLangRound reports whether sources[i] is asked in the language
+// rounds. Kitsu/MAL have no language tag, so the KitsuMALRound setting decides:
+// by default only while no TMDB/Fanart.tv/TheTVDB is ranked above them.
+func (p ServeParams) answersInLangRound(sources []string, i int) bool {
+	if sources[i] != services.ArtworkKitsu && sources[i] != services.ArtworkMAL {
+		return true
+	}
+	switch services.ParseKitsuMALRound(p.Settings.KitsuMALRound) {
+	case services.KitsuMALAll:
+		return true
+	case services.KitsuMALLast:
+		return false
+	}
+	for _, s := range sources[:i] {
+		if s != services.ArtworkKitsu && s != services.ArtworkMAL {
+			return false
+		}
+	}
+	return true
+}
+
 // originalLanguage is the title's original language. A title resolved only
 // through Kitsu/MAL has none of its own; the TMDB/IMDb equivalent it was
 // cross-referenced to (RatingsTarget) knows it, so every id form of a title
@@ -226,11 +250,9 @@ func (p ServeParams) artworkTarget(resolved *services.ResolvedID) *services.Reso
 func (p ServeParams) artworkFromSource(src string, resolved, target *services.ResolvedID, imageSize services.ImageSize, textlessOnly bool) (b []byte, verdict string, err error) {
 	switch src {
 	case services.ArtworkKitsu, services.ArtworkMAL:
-		// No language tag: their art carries the title's original language, so
-		// they answer in that round (or in the last one, when it is unknown).
-		if p.Settings.LangRound != "" && services.LangBase(p.Settings.LangRound) != services.LangBase(originalLanguage(resolved)) {
-			return nil, "", nil
-		}
+		// No language tag: which language rounds they join is the
+		// KitsuMALRound setting (answersInLangRound); they always answer in
+		// the last round.
 		// Kitsu/MAL don't tag text: in the textless pass their poster is
 		// "unknown" and takes part at its list position, unless the text check
 		// found text on it.

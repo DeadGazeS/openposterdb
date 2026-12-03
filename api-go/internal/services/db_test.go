@@ -460,6 +460,8 @@ func TestArtworkOrder_CacheSuffix(t *testing.T) {
 		{func(s *RenderSettings) { s.ArtworkOrder = "k,m,t,f,v" }, ".aokmtfv"},
 		{func(s *RenderSettings) { s.ArtworkOrder = "t" }, ".aot"},
 		{func(s *RenderSettings) { s.OriginalLangFirst = true }, ".olf"},
+		{func(s *RenderSettings) { s.KitsuMALRound = KitsuMALAll }, ".kmra"},
+		{func(s *RenderSettings) { s.KitsuMALRound = KitsuMALLast }, ".kmrl"},
 		{func(s *RenderSettings) { s.Textless, s.TitleLogo = true, true }, ".tla70"},
 	}
 	for _, c := range cases {

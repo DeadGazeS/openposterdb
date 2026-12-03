@@ -578,3 +578,60 @@ func animeURL(p ServeParams, src string, r *services.ResolvedID) string {
 	u, _ := p.animeArtworkURL(src, r)
 	return u
 }
+
+// An IMDb id TMDB doesn't know is served from its anime-list entry: a MAL-only
+// entry (no Kitsu id) as well as a Kitsu one, and with both ids the source
+// that is switched on is asked first (Kitsu when both or neither are on).
+func TestIMDbNotOnTMDB_FallsBackToMALEntry(t *testing.T) {
+	httpClient := &http.Client{Transport: animeTableStub{}}
+	mappings := services.NewIDMappings(httpClient, "")
+	if err := mappings.LoadAnimeList([]byte(`[
+ {"mal_id":5114,"imdb_id":"tt8888888","type":"MOVIE"},
+ {"kitsu_id":6000,"mal_id":5114,"imdb_id":"tt9999999","type":"MOVIE"}
+]`)); err != nil {
+		t.Fatalf("anime list load: %v", err)
+	}
+	clients := services.IDClients{
+		TMDB:     services.NewTmdbClient("test-key", httpClient),
+		Kitsu:    services.NewKitsuClient(httpClient),
+		AniList:  services.NewAniListClient(httpClient),
+		Mappings: mappings,
+	}
+	for _, tc := range []struct {
+		imdb             string
+		useKitsu, useMAL bool
+		want             string
+	}{
+		{"tt8888888", true, true, "mal"}, // MAL-only entry
+		{"tt9999999", false, true, "mal"},
+		{"tt9999999", true, false, "kitsu"},
+		{"tt9999999", true, true, "kitsu"},
+		{"tt9999999", false, false, "kitsu"},
+	} {
+		r, err := resolveWithFallback(context.Background(), nil, services.IDTypeIMDB, tc.imdb, clients, tc.useKitsu, tc.useMAL)
+		if err != nil {
+			t.Fatalf("%s kitsu=%v mal=%v: %v", tc.imdb, tc.useKitsu, tc.useMAL, err)
+		}
+		if r.SourceProvider != tc.want {
+			t.Errorf("%s kitsu=%v mal=%v: provider %q, want %q", tc.imdb, tc.useKitsu, tc.useMAL, r.SourceProvider, tc.want)
+		}
+		if r.IMDbID == nil || *r.IMDbID != tc.imdb {
+			t.Errorf("%s: IMDbID = %v, want the requested id", tc.imdb, r.IMDbID)
+		}
+	}
+}
+
+// animeTableStub: TMDB knows neither IMDb id; Kitsu knows 6000, AniList MAL 5114.
+type animeTableStub struct{}
+
+func (animeTableStub) RoundTrip(req *http.Request) (*http.Response, error) {
+	switch {
+	case strings.Contains(req.URL.Path, "/find/"):
+		return jsonResp(`{"movie_results":[],"tv_results":[],"tv_episode_results":[]}`), nil
+	case req.URL.Host == "kitsu.io" && strings.HasSuffix(req.URL.Path, "/anime/6000"):
+		return jsonResp(`{"data":{"id":"6000","type":"anime","attributes":{"slug":"y","canonicalTitle":"Y","subtype":"movie","posterImage":{"original":"https://kitsu.test/y.jpg"},"coverImage":{"original":null}}},"included":[]}`), nil
+	case req.URL.Host == "graphql.anilist.co":
+		return jsonResp(`{"data":{"Media":{"id":5114,"idMal":5114,"format":"MOVIE","title":{"romaji":"X"},"coverImage":{"extraLarge":"https://anilist.test/cover.jpg"},"externalLinks":[]}}}`), nil
+	}
+	return jsonResp(`{}`), nil
+}
