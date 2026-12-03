@@ -190,3 +190,84 @@ def test_general_box_without_letters_is_not_text(url):
 def test_general_small_title_is_read(url):
     status, out = post(url, general(poster("FAIRY TAIL", size=18)))
     assert status == 200 and out["verdict"] == "text" and out["title_match"] >= 90, out
+
+
+def test_busy_answers_503_before_reading_the_body(url, monkeypatch):
+    # Every slot taken: the next request is refused at once, so concurrent
+    # requests can't each hold a body and a decoded image in memory.
+    full = threading.BoundedSemaphore(1)
+    full.acquire()
+    monkeypatch.setattr(server, "SLOTS", full)
+    status, resp = post(url, body(poster()))
+    assert status == 503 and resp.get("busy") is True
+
+
+def test_handler_has_a_socket_timeout():
+    # Without one, a client that sends Content-Length and then nothing holds a slot forever.
+    assert server.Handler.timeout == 15
+
+
+def test_stalled_client_frees_its_slot(url, monkeypatch):
+    import socket
+    import time
+
+    monkeypatch.setattr(server.Handler, "timeout", 0.5)
+    monkeypatch.setattr(server, "SLOTS", threading.BoundedSemaphore(1))
+    host, port = url.removeprefix("http://").split(":")
+    stalled = socket.create_connection((host, int(port)))
+    try:
+        stalled.sendall(b"POST /check HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\n"
+                        b"Content-Length: 100000\r\n\r\n")
+        time.sleep(1.5)  # the read times out after 0.5 s and the slot is released
+        status, out = post(url, body(poster()))
+        assert status == 200 and out["verdict"] == "clean", out
+    finally:
+        stalled.close()
+
+
+def test_failed_requests_free_their_slots(url, monkeypatch):
+    import engine as engine_mod
+    import http.client
+
+    monkeypatch.setattr(server, "SLOTS", threading.BoundedSemaphore(2))
+    host, port = url.removeprefix("http://").split(":")
+
+    def raw(headers, payload=b""):
+        c = http.client.HTTPConnection(host, int(port), timeout=10)
+        c.putrequest("POST", "/check")
+        for k, v in headers.items():
+            c.putheader(k, v)
+        c.endheaders()
+        if payload:
+            c.send(payload)
+        status = c.getresponse().status
+        c.close()
+        return status
+
+    for _ in range(3):
+        assert post(url, {"image": "!!!"})[0] == 400
+        assert raw({"Content-Length": "5"}, b"{bad}") == 400
+        assert raw({"Content-Length": str(server.MAX_BODY + 1)}) == 413
+        assert post(url, body(b"not an image"))[0] == 422
+        assert post(url, body(poster()[:2000]))[0] == 422
+    with monkeypatch.context() as m:
+        m.setattr(engine_mod, "MAX_SECONDS", 0.0)
+        for _ in range(3):
+            assert post(url, body(poster("FAIRY TAIL", size=14)))[0] == 503
+    with monkeypatch.context() as m:
+        m.setattr(server.engine, "check", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom")))
+        for _ in range(3):
+            assert post(url, body(poster()))[0] == 500
+    status, out = post(url, body(poster()))
+    assert status == 200 and out["verdict"] == "clean", out
+
+
+def test_reading_models_preloaded():
+    # Loading a reader inside a check would count against its time cap.
+    import check
+    import engine as engine_mod
+
+    e = Engine()
+    assert {"ch", "latin"} <= set(e.loaded)
+    # warm.py bakes every model of check.MODEL_LANGS: the preloaded ones are among them.
+    assert set(engine_mod.PRELOAD_READERS) <= set(check.MODEL_LANGS)

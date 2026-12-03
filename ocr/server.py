@@ -3,6 +3,7 @@ import base64
 import json
 import logging
 import os
+import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from PIL import Image, UnidentifiedImageError
@@ -12,11 +13,19 @@ from engine import BadImage, Engine, TimeCap
 
 log = logging.getLogger("ocr")
 MAX_BODY = 32 << 20  # a base64 poster is a few MB
+# Checks that may hold a body and a decoded image at once. The app sends one
+# job at a time; the slots bound memory if anything else connects.
+SLOTS = threading.BoundedSemaphore(2)
 
 engine = None
 
 
 class Handler(BaseHTTPRequestHandler):
+    # Socket timeout (seconds) for every read and write. A client that sends
+    # Content-Length and then stalls would otherwise hold a slot forever: the
+    # read raises instead, and do_POST's finally frees the slot.
+    timeout = 15
+
     def _send(self, status, body):
         raw = json.dumps(body).encode()
         self.send_response(status)
@@ -35,6 +44,17 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if self.path != "/check":
             return self._send(404, {"error": "not found"})
+        slots = SLOTS
+        if not slots.acquire(blocking=False):
+            # The body is left unread: close the connection after answering.
+            self.close_connection = True
+            return self._send(503, {"error": "busy", "busy": True})
+        try:
+            self._check()
+        finally:
+            slots.release()
+
+    def _check(self):
         try:
             n = int(self.headers.get("Content-Length", "0"))
             if n <= 0 or n > MAX_BODY:

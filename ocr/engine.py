@@ -26,6 +26,9 @@ GENERAL_SIDES = (640, 320)
 # "general": how many of the largest boxes (all passes, overlaps merged) are read.
 GENERAL_READ = 20
 ANIMETEXT_CONF = 0.2
+# Reading models loaded at start (check.MODEL_LANGS keys): ch covers zh/ja/en,
+# latin the other Western languages, so almost every check uses one of them.
+PRELOAD_READERS = ("ch", "latin")
 # Time budget per check, waiting for the lock included (OCR_MAX_SECONDS). It
 # stays below the app's 10 s request timeout, so the service gives up before the
 # app does instead of working on for a client that has left.
@@ -115,7 +118,9 @@ class Engine:
         # Loaded here, not by the first "general" check: that load would count
         # against the check's time cap (OCR_MAX_SECONDS) on a slow CPU.
         self._det_small = _rapid(small=True)
-        self._readers = {}
+        # The common reading models too, for the same reason; others still load
+        # on first use. warm.py bakes every reading model into the image.
+        self._readers = {name: _rapid(name) for name in PRELOAD_READERS}
         self._yolo = None
         self.animetext = False
         if animetext_dir:
