@@ -12,18 +12,35 @@ poster's area) and from how well the title was read:
 
 Titles are matched against each read text (one box) on its own; short Latin
 titles only as whole words, generic parts ("Season 2", "The Movie") not at all.
+
+Two profiles. "anime" (the default, Kitsu/MAL posters) is the rule above.
+"general" (other posters, e.g. TheTVDB's) detects at 1280, 640 and 320 px (large
+stylised titles only show up as text at the small sizes) and lets a big box
+count only when letters were read in it (decide_general): on live-action
+posters the detector also boxes faces, smoke and rings. Trial (TVDB, 222
+posters): titles judged text 158 -> 160 of 167, no-text posters judged text
+7 -> 0 of 41.
 """
 import re
 import unicodedata
 
 # Bump when thresholds, matching rules or models change: the app checks older results again.
-CHECK_VERSION = "2"
+# "3": opencv-python 4.11 replaced opencv-python-headless 4.10; resizing can move box
+# sizes near the thresholds, so the anime verdicts of "2" are checked again once.
+CHECK_VERSION = "3"
+# The same for the "general" profile; its own value, so a change to one profile
+# doesn't make the app check the other profile's posters again.
+GENERAL_VERSION = "g1"
+PROFILES = ("anime", "general")
 
 TEXT_BOX_PCT = 2.0
 CLEAN_BOX_PCT = 0.2
 TITLE_MATCH = 90.0
 PARTIAL_MATCH = 60.0
 MIN_READ_SCORE = 0.3
+# "general": a big box needs a read text of >= CONFIRM_LETTERS letters at >= CONFIRM_SCORE.
+CONFIRM_LETTERS = 3
+CONFIRM_SCORE = 0.5
 
 # Reading models (PP-OCRv5 mobile) and the languages each covers. "ch" reads
 # Chinese, Japanese and English; "latin" 30+ Latin-script languages.
@@ -166,3 +183,30 @@ def decide(max_box_pct, match, small_box_pct=0.0):
     if max_box_pct <= CLEAN_BOX_PCT and small_box_pct <= CLEAN_BOX_PCT and match < PARTIAL_MATCH:
         return "clean"
     return "textless"
+
+
+def decide_general(max_box_pct, match, confirmed):
+    """The "general" profile. confirmed: a box >= TEXT_BOX_PCT had readable
+    letters in it (readable). max_box_pct is the largest box of every pass."""
+    if match >= TITLE_MATCH or confirmed:
+        return "text"
+    if max_box_pct <= CLEAN_BOX_PCT and match < PARTIAL_MATCH:
+        return "clean"
+    return "textless"
+
+
+def readable(text, score):
+    """A read text that proves a box holds lettering: >= CONFIRM_LETTERS letters
+    (any script; digits don't count) read with >= CONFIRM_SCORE."""
+    return score >= CONFIRM_SCORE and sum(c.isalpha() for c in text) >= CONFIRM_LETTERS
+
+
+def profile_of(raw):
+    """The request's profile: missing or empty is "anime"; None for an unknown one."""
+    if not raw:
+        return "anime"
+    return raw if raw in PROFILES else None
+
+
+def version_for(profile):
+    return GENERAL_VERSION if profile == "general" else CHECK_VERSION

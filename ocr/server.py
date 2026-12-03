@@ -8,7 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from PIL import Image, UnidentifiedImageError
 
 import check
-from engine import Engine, TimeCap
+from engine import BadImage, Engine, TimeCap
 
 log = logging.getLogger("ocr")
 MAX_BODY = 32 << 20  # a base64 poster is a few MB
@@ -29,7 +29,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.path != "/health":
             return self._send(404, {"error": "not found"})
         self._send(200, {"ok": True, "animetext": engine.animetext, "models_loaded": engine.loaded,
-                         "version": check.CHECK_VERSION})
+                         "version": check.CHECK_VERSION,
+                         "versions": {p: check.version_for(p) for p in check.PROFILES}})
 
     def do_POST(self):
         if self.path != "/check":
@@ -40,14 +41,18 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(413 if n > MAX_BODY else 400, {"error": "bad body size"})
             req = json.loads(self.rfile.read(n))
             data = base64.b64decode(req["image"], validate=True)
-            langs = [str(x) for x in req.get("langs", [])][:8]
-            titles = [str(x) for x in req.get("titles", [])][:40]
+            # null counts as empty: a title without known names is a box-only check.
+            langs = [str(x) for x in req.get("langs") or []][:8]
+            titles = [str(x) for x in req.get("titles") or []][:40]
+            profile = check.profile_of(req.get("profile"))
+            if profile is None:
+                raise ValueError("unknown profile")
         except (ValueError, KeyError, TypeError):
-            return self._send(400, {"error": "expected JSON {image: base64, langs: [], titles: []}"})
+            return self._send(400, {"error": "expected JSON {image: base64, langs: [], titles: [], profile: anime|general}"})
         try:
-            self._send(200, engine.check(data, langs, titles))
-        except (UnidentifiedImageError, Image.DecompressionBombError) as e:
-            # Not an image, or one with an absurd pixel count: the same bytes
+            self._send(200, engine.check(data, langs, titles, profile=profile))
+        except (UnidentifiedImageError, Image.DecompressionBombError, BadImage) as e:
+            # Not an image, a cut-off one, or one with an absurd pixel count: the same bytes
             # fail again, so 422 (the app waits a day before it asks again).
             log.info("poster refused: %s", e)
             self._send(422, {"error": "not a usable image"})

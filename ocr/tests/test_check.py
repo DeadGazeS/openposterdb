@@ -112,3 +112,30 @@ def test_animetext_switch():
     assert not server.animetext_enabled({"OCR_ANIMETEXT_ENABLED": ""})
     assert not server.animetext_enabled({"OCR_ANIMETEXT": "1"})  # the old name is gone
     assert not server.animetext_enabled({})
+
+
+def test_decide_general_reads_before_trusting_a_big_box():
+    # A big box counts only when letters were read in it (faces, smoke, rings: no letters).
+    assert check.decide_general(8.0, 0, confirmed=False) == "textless"
+    assert check.decide_general(8.0, 0, confirmed=True) == "text"
+    assert check.decide_general(0.5, 95, confirmed=False) == "text"     # the title was read
+    assert check.decide_general(0.1, 0, confirmed=False) == "clean"
+    assert check.decide_general(0.1, 70, confirmed=False) == "textless"  # partial title: no logo
+    assert check.decide_general(0.3, 0, confirmed=False) == "textless"
+
+
+def test_readable_needs_three_letters_at_half_confidence():
+    assert check.readable("ROME", 0.9)
+    assert check.readable("Furge", 0.6)           # a misread script logo still counts
+    assert not check.readable("ROME", 0.4)        # too unsure
+    assert not check.readable("1634", 0.9)        # digits only
+    assert not check.readable("ne", 0.9)          # two letters
+    assert check.readable("将軍の", 0.8)            # CJK letters count
+
+
+def test_profiles_have_their_own_version():
+    assert check.version_for("anime") == check.CHECK_VERSION
+    assert check.version_for("general") == check.GENERAL_VERSION != check.CHECK_VERSION
+    assert check.profile_of(None) == "anime" and check.profile_of("") == "anime"
+    assert check.profile_of("general") == "general"
+    assert check.profile_of("bogus") is None

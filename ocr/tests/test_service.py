@@ -75,6 +75,17 @@ def test_bad_requests(url):
     assert post(url, {"image": base64.b64encode(b"not an image").decode()})[0] == 422
 
 
+def test_truncated_image_is_refused_not_failed(url):
+    # A cut-off file fails the same way every time: 422 (retry in a day), not 500.
+    assert post(url, body(poster()[:2000]))[0] == 422
+
+
+def test_null_titles_is_a_box_only_check(url):
+    # Go sends null for a title without known names.
+    status, out = post(url, {"image": base64.b64encode(poster()).decode(), "langs": None, "titles": None})
+    assert status == 200 and out["verdict"] == "clean", out
+
+
 def test_huge_image_is_refused_not_failed(url, monkeypatch):
     # A pixel count above Pillow's bomb limit is the poster's fault: 422, not 500.
     monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 1000)
@@ -134,3 +145,48 @@ def test_small_title_is_read(url):
     assert status == 200, out
     assert any(m.startswith("rec-") for m in out["models"]), out
     assert out["verdict"] == "text" and out["title_match"] >= 90, out
+
+
+def general(img, titles=("FAIRY TAIL",)):
+    return {**body(img, titles), "profile": "general"}
+
+
+def test_health_lists_profile_versions(url):
+    with urllib.request.urlopen(url + "/health") as r:
+        h = json.load(r)
+    assert h["versions"] == {"anime": "3", "general": "g1"}, h
+
+
+def test_unknown_profile_is_refused(url):
+    assert post(url, {**body(poster()), "profile": "bogus"})[0] == 400
+
+
+def test_general_clean_poster(url):
+    status, out = post(url, general(poster()))
+    assert status == 200 and out["verdict"] == "clean" and out["profile"] == "general", out
+    assert out["version"] == "g1"
+    assert "det-v5-mobile@320" in out["models"], out
+
+
+def test_general_big_title_is_read_before_it_counts(url):
+    # Letters this big make a box >= 2 %: "text" only because they were read.
+    status, out = post(url, general(poster("FAIRY TAIL", size=120)))
+    assert status == 200 and out["verdict"] == "text", out
+    assert out["confirmed"] or out["title_match"] >= 90, out
+
+
+def test_general_box_without_letters_is_not_text(url):
+    # A big bright shape: the detector may box it, but nothing in it reads as letters.
+    img = Image.new("RGB", (600, 900), (30, 40, 90))
+    d = ImageDraw.Draw(img)
+    for i in range(12):
+        d.ellipse([100 + i * 10, 200 + i * 10, 500 - i * 10, 600 - i * 10], outline=(250, 250, 250), width=3)
+    buf = io.BytesIO()
+    img.save(buf, "PNG")
+    status, out = post(url, general(buf.getvalue(), titles=()))
+    assert status == 200 and out["verdict"] != "text", out
+
+
+def test_general_small_title_is_read(url):
+    status, out = post(url, general(poster("FAIRY TAIL", size=18)))
+    assert status == 200 and out["verdict"] == "text" and out["title_match"] >= 90, out
