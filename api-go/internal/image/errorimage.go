@@ -207,7 +207,14 @@ func ErrorImageMessage(err error) string {
 	return "Internal error"
 }
 
+// capitalize upper-cases the first letter of a sentence. A message that starts
+// with an id (tt0000000, kitsu/1: a first word with a digit or slash) keeps it
+// as written.
 func capitalize(s string) string {
+	first, _, _ := strings.Cut(s, " ")
+	if strings.ContainsAny(first, "0123456789/") {
+		return s
+	}
 	r, n := utf8.DecodeRuneInString(s)
 	if r == utf8.RuneError {
 		return s

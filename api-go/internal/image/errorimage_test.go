@@ -126,6 +126,9 @@ func TestErrorImageMessage(t *testing.T) {
 		{apperr.NewOther("sql: secret detail"), "Internal error"},
 		{errors.New("boom"), "Internal error"},
 		{fmt.Errorf("wrap: %w", apperr.NewIDNotFound("x not found")), "X not found"},
+		// A message that starts with an id keeps it as written.
+		{apperr.NewIDNotFound("tt0000000 (not found on TMDB)"), "tt0000000 (not found on TMDB)"},
+		{apperr.NewIDNotFound("kitsu/1 not found"), "kitsu/1 not found"},
 	}
 	for _, c := range cases {
 		if got := ErrorImageMessage(c.err); got != c.want {
