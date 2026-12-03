@@ -78,7 +78,7 @@ Suffix order comes from `SettingsCacheSuffixWithRatings` (`internal/services/cac
 | Blur (episode) | `.blur` | `.blur` | Episode spoiler blur; only when enabled |
 | Image size | `.z{size}` | `.zm`, `.zl` | `s` = small, `m` = medium (default), `l` = large, `vl` = very-large |
 | Colors | `.col{token}` | `.colab12cd34` | 8-char hash of the per-source color overrides; only when any override is set |
-| Artwork order | `.ao{letters}` | `.aokmtfv`, `.aotv` | Artwork source list (`k` Kitsu, `m` MAL, `t` TMDB, `f` Fanart.tv, `v` TheTVDB); none for the default `t,f,v` and for `f,t,v` (the variant marker already tells those apart) |
+| Artwork order | `.ao{letters}`, `.aonone` | `.aokmtfv`, `.aotv`, `.aonone` | Artwork source list (`k` Kitsu, `m` MAL, `t` TMDB, `f` Fanart.tv, `v` TheTVDB); none for the default `t,f,v` and for `f,t,v` (the variant marker already tells those apart). Logos leave `k`/`m` out (no logos there), episodes have no token (TMDB only); `.aonone` (every source off) on every kind, episodes included |
 | Original language first | `.olf` | `.olf` | Posters and logos: the title's original language before English; only when on |
 | Title logo | `.tl{pos}{size}[k]` | `.tla70`, `.tlb55k` | Title logo on textless posters: position `a`uto / `t`op / `c`enter / `b`ottom, size 40–90; `k` = also on Kitsu/MAL posters; only when *Prefer textless* and the title logo are on |
 
@@ -120,7 +120,7 @@ Settings are stored as short single-character or two-character codes:
 
 | Setting | Values | Meaning |
 |---|---|---|
-| `artwork_order` | `k`, `m`, `t`, `f`, `v`, comma-separated | Artwork source list in order; unlisted sources are off (default `t,f,v`) |
+| `artwork_order` | `k`, `m`, `t`, `f`, `v`, comma-separated, or `none` | Artwork source list in order; unlisted sources are off, `none` is every source off (default `t,f,v`). A save drops sources without a key |
 | `image_source` | `t`, `f` | TMDB, Fanart.tv (legacy; read to derive `artwork_order` from older settings and requests) |
 | `badge_style` | `d`, `lr`, `rl`, `tb`, `bt` | Default (logo left), logo left, value left, logo top, value top |
 | `label_style` | `t`, `i`, `o`, `h` | Text, Icon, Official, High Res |
