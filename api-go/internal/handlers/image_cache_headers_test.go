@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -75,14 +76,47 @@ func TestWriteImage_ETagAnd304(t *testing.T) {
 	}
 }
 
-// A declined render answers 503 with Retry-After and a readable message.
+// A declined render is an error image (200, no-store) that keeps Retry-After.
 func TestWriteServeError_BusySetsRetryAfter(t *testing.T) {
 	rec := httptest.NewRecorder()
-	writeServeError(rec, apperr.NewBusy("server busy rendering images, retry shortly", 5))
-	if rec.Code != http.StatusServiceUnavailable || rec.Header().Get("Retry-After") != "5" {
+	writeServeError(rec, "poster", nil, apperr.NewBusy("server busy rendering images, retry shortly", 5))
+	if rec.Code != http.StatusOK || rec.Header().Get("Retry-After") != "5" {
 		t.Fatalf("got %d Retry-After %q", rec.Code, rec.Header().Get("Retry-After"))
 	}
-	if !strings.Contains(rec.Body.String(), "busy") {
-		t.Errorf("body %q", rec.Body.String())
+	if rec.Header().Get("Content-Type") != "image/jpeg" || rec.Header().Get("Cache-Control") != "no-store" {
+		t.Errorf("headers %v", rec.Header())
+	}
+}
+
+// Failures other than a bad request answer with an image, never cached.
+func TestWriteServeError_ErrorImage(t *testing.T) {
+	cases := []struct {
+		name, kind, ctype string
+		err               error
+	}{
+		{"not found poster", "poster", "image/jpeg", apperr.NewIDNotFound("no poster artwork available for this title")},
+		{"not found backdrop", "backdrop", "image/jpeg", apperr.NewIDNotFound("x")},
+		{"episode", "episode", "image/jpeg", apperr.NewIDNotFound("x")},
+		{"logo", "logo", "image/png", apperr.NewIDNotFound("x")},
+		{"own error", "poster", "image/jpeg", apperr.NewOther("db exploded: secret")},
+		{"plain error", "poster", "image/jpeg", errors.New("boom")},
+	}
+	for _, c := range cases {
+		rec := httptest.NewRecorder()
+		writeServeError(rec, c.kind, nil, c.err)
+		if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != c.ctype ||
+			rec.Header().Get("Cache-Control") != "no-store" || rec.Body.Len() == 0 {
+			t.Errorf("%s: %d %q %q, %d bytes", c.name, rec.Code, rec.Header().Get("Content-Type"),
+				rec.Header().Get("Cache-Control"), rec.Body.Len())
+		}
+	}
+}
+
+// A bad request stays a plain JSON error.
+func TestWriteServeError_BadRequestStaysJSON(t *testing.T) {
+	rec := httptest.NewRecorder()
+	writeServeError(rec, "poster", nil, apperr.NewBadRequest("not an episode"))
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "not an episode") {
+		t.Errorf("got %d %q", rec.Code, rec.Body.String())
 	}
 }

@@ -11,8 +11,8 @@ import (
 	"openposterdb/internal/services"
 )
 
-// A failed settings read is our failure: 500, not a render with default
-// settings served with a one-hour max-age.
+// A failed settings read is our failure: an error image (no-store), not a
+// render with default settings served with a one-hour max-age.
 func TestHandleImage_SettingsReadError_500(t *testing.T) {
 	// Free key: the globals read fails.
 	db := newHandlersTestDB(t)
@@ -22,8 +22,9 @@ func TestHandleImage_SettingsReadError_500(t *testing.T) {
 	mux.Handle("/{apiKey}/{rest...}", HandleImage(func() ImageDeps { return deps }, func() (bool, error) { return true, nil }))
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/"+freeAPIKey+"/imdb/poster-default/tt0111161.jpg", nil))
-	if rec.Code != 500 || strings.Contains(rec.Header().Get("Cache-Control"), "max-age") {
-		t.Errorf("free key: got %d (Cache-Control %q) %s, want 500", rec.Code, rec.Header().Get("Cache-Control"), rec.Body.String())
+	assertErrorImage(t, rec, "free key")
+	if strings.Contains(rec.Header().Get("Cache-Control"), "max-age") {
+		t.Errorf("free key: cacheable answer %q", rec.Header().Get("Cache-Control"))
 	}
 
 	// Per-key: the key is found, its settings read fails.
@@ -38,12 +39,10 @@ func TestHandleImage_SettingsReadError_500(t *testing.T) {
 	mux.Handle("/{apiKey}/{rest...}", HandleImage(func() ImageDeps { return deps }, func() (bool, error) { return false, nil }))
 	path := "/" + raw + "/imdb/poster-default/tt0111161.jpg"
 
-	// No stored settings is not an error: on to the TMDB check (503 here).
+	// No stored settings is not an error: on to the TMDB check (error image here).
 	rec = httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
-	if rec.Code != 503 {
-		t.Fatalf("no stored settings: got %d %s, want 503 (TMDB not configured)", rec.Code, rec.Body.String())
-	}
+	assertErrorImage(t, rec, "no stored settings (TMDB not configured)")
 
 	if _, err := db.Exec(`ALTER TABLE api_key_settings RENAME TO aks_gone`); err != nil {
 		t.Fatal(err)
@@ -53,9 +52,7 @@ func TestHandleImage_SettingsReadError_500(t *testing.T) {
 	}
 	rec = httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
-	if rec.Code != 500 || !bytes.Contains(rec.Body.Bytes(), []byte("Internal server error")) {
-		t.Errorf("per-key read failed: got %d %s, want 500 Internal server error", rec.Code, rec.Body.String())
-	}
+	assertErrorImage(t, rec, "per-key read failed")
 }
 
 // A disabled free key is a 403 with the same message on isValid as on the

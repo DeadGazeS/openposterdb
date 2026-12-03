@@ -712,8 +712,9 @@ func TestHandleImage_KitsuMALClientsWired(t *testing.T) {
 		req.SetPathValue("rest", rest)
 		rec := httptest.NewRecorder()
 		h(rec, req)
-		if strings.Contains(rec.Body.String(), "not configured") || rec.Code != http.StatusNotFound {
-			t.Errorf("%s: got %d %s, want 404 from the Kitsu/AniList lookup", path, rec.Code, rec.Body.String())
+		reason := rec.Header().Get("X-Error-Reason")
+		if rec.Code != http.StatusOK || reason == "" || strings.Contains(reason, "not configured") || reason == "Internal error" {
+			t.Errorf("%s: got %d reason %q, want an error image from the Kitsu/AniList lookup", path, rec.Code, reason)
 		}
 	}
 }

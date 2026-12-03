@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"openposterdb/internal/errors"
@@ -142,6 +143,19 @@ func HandleImage(deps func() ImageDeps, isFreeAPIKeyEnabled FreeKeyCheck) http.H
 			return
 		}
 
+		// A bad ?imageSize= is a 400 once the key is known good, before the
+		// settings read: a failing read must not turn it into an error image.
+		badSize := func() bool {
+			if query.ImageSize == nil {
+				return false
+			}
+			if _, err := services.ValidateImageSize(*query.ImageSize, kind); err != nil {
+				httpx.WriteError(w, 400, err.Error())
+				return true
+			}
+			return false
+		}
+
 		var settings *services.RenderSettings
 		var keyID int64 // recorded as the image's last requester
 		// Cached lookups (services/settingscache.go): invalidated by every
@@ -149,10 +163,13 @@ func HandleImage(deps func() ImageDeps, isFreeAPIKeyEnabled FreeKeyCheck) http.H
 		// failed settings read is a 500, never a render with the defaults.
 		if apiKey == freeAPIKey {
 			keyID = services.FreeKeyID
+			if badSize() {
+				return
+			}
 			s, err := services.GlobalRenderSettingsCachedErrCtx(r.Context(), d.DB)
 			if err != nil {
 				slog.Error("image: global settings read failed", "error", err)
-				httpx.WriteError(w, 500, "Internal server error")
+				writeServeError(w, kind, query.ImageSize, errors.NewOther("settings read failed"))
 				return
 			}
 			settings = &s
@@ -161,7 +178,7 @@ func HandleImage(deps func() ImageDeps, isFreeAPIKeyEnabled FreeKeyCheck) http.H
 			k, err := services.FindAPIKeyByHashCachedCtx(r.Context(), d.DB, keyHash)
 			if err != nil {
 				slog.Error("image: api key lookup failed", "error", err)
-				httpx.WriteAppError(w, err)
+				writeServeError(w, kind, query.ImageSize, err)
 				return
 			}
 			if k == nil {
@@ -170,26 +187,22 @@ func HandleImage(deps func() ImageDeps, isFreeAPIKeyEnabled FreeKeyCheck) http.H
 			}
 			recordKey(d.LastUsed, k.ID)
 			keyID = k.ID
+			if badSize() {
+				return
+			}
 			s, err := services.EffectiveRenderSettingsCachedErrCtx(r.Context(), d.DB, k.ID)
 			if err != nil {
 				slog.Error("image: key settings read failed", "api_key_id", k.ID, "error", err)
-				httpx.WriteError(w, 500, "Internal server error")
+				writeServeError(w, kind, query.ImageSize, errors.NewOther("settings read failed"))
 				return
 			}
 			settings = &s
 		}
 
-		if query.ImageSize != nil {
-			if _, err := services.ValidateImageSize(*query.ImageSize, kind); err != nil {
-				httpx.WriteError(w, 400, err.Error())
-				return
-			}
-		}
-
 		// After the key and request checks, so an unknown key is a 401 and a
 		// bad request a 400 whether or not provider keys are configured.
 		if d.TMDB == nil {
-			httpx.WriteError(w, 503, "TMDB API key not configured — image generation unavailable")
+			writeServeError(w, kind, query.ImageSize, errors.NewOther("TMDB API key not configured — image generation unavailable"))
 			return
 		}
 
@@ -217,7 +230,7 @@ func HandleImage(deps func() ImageDeps, isFreeAPIKeyEnabled FreeKeyCheck) http.H
 				params.Served = &served
 				params.APIKeyID = keyID
 				if _, _, err := image.ServeImage(params); err != nil {
-					writeServeError(w, err)
+					writeServeError(w, kind, query.ImageSize, err)
 					return
 				}
 				size := ""
@@ -247,7 +260,7 @@ func HandleImage(deps func() ImageDeps, isFreeAPIKeyEnabled FreeKeyCheck) http.H
 		params.APIKeyID = keyID
 		bytes, contentType, err := image.ServeImage(params)
 		if err != nil {
-			writeServeError(w, err)
+			writeServeError(w, kind, query.ImageSize, err)
 			return
 		}
 		writeImage(w, r, bytes, contentType, directImageCacheControl)
@@ -387,13 +400,41 @@ func (d ImageDeps) serveParams(ctx context.Context, idType, idValue, kind string
 	}
 }
 
-// writeServeError answers a failed image request. 4xx messages are passed
-// through; 5xx details (upstream response bodies, panics) stay in the log and
-// the client gets a generic message.
-func writeServeError(w http.ResponseWriter, err error) {
+// writeServeError answers a failed image request. A bad request (400) stays a
+// plain JSON error; every other failure (no artwork, title not found, provider
+// down or slow, own error) is an image that states the reason, status 200 and
+// "no-store" (see image.ErrorImage). 5xx details (upstream response bodies,
+// panics) stay in the log; the image only carries a generic reason.
+func writeServeError(w http.ResponseWriter, kind string, imageSize *string, err error) {
 	var appErr *errors.AppError
-	if !stderrors.As(err, &appErr) || appErr.Status >= 500 {
+	isApp := stderrors.As(err, &appErr)
+	if !isApp || appErr.Status >= 500 {
 		slog.Warn("image request failed", "error", err)
 	}
-	httpx.WriteAppError(w, err)
+	// The caller's own mistakes stay JSON: a bad request, a missing or
+	// refused key, too many requests.
+	if isApp {
+		switch appErr.Status {
+		case http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden, http.StatusTooManyRequests:
+			httpx.WriteAppError(w, err)
+			return
+		}
+	}
+	size := services.ImageSizeMedium
+	if imageSize != nil {
+		size = services.ParseImageSize(*imageSize)
+	}
+	reason := image.ErrorImageMessage(err)
+	body, contentType := image.ErrorImage(kind, reason, size)
+	if body == nil {
+		httpx.WriteAppError(w, err)
+		return
+	}
+	if isApp && appErr.RetryAfter > 0 {
+		w.Header().Set("Retry-After", strconv.Itoa(appErr.RetryAfter))
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("X-Error-Reason", reason) // the text on the image, for curl and tests
+	w.Write(body)
 }
