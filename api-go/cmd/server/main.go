@@ -118,6 +118,14 @@ func main() {
 		imdbRatings.Start(context.Background())
 	}
 
+	// IMDb's episode dataset (opt-in, same licence): episode IMDb ids TMDB
+	// doesn't know resolve through it. Kept on disk, not in memory.
+	if cfg.IMDbEpisodeDataset {
+		imdbEpisodes := services.NewIMDbEpisodes(&http.Client{Timeout: 10 * time.Minute, Transport: transport}, filepath.Join(cfg.DBDir, "mappings", "imdb-episodes.bin"))
+		services.SetIMDbEpisodeDataset(imdbEpisodes)
+		imdbEpisodes.Start(context.Background())
+	}
+
 	if cfg.PublicMetaDBRatings {
 		services.SetPublicMetaDB(services.NewPublicMetaDBClient(httpClient))
 	}

@@ -40,7 +40,7 @@ Pull artwork from TMDB (or optionally Fanart.tv and TheTVDB) and combine it with
 - Aggregates ratings from the MDBList, OMDb, Trakt, and TMDB APIs across all ten rating sources: IMDb, Rotten Tomatoes (critics and audience), Metacritic, TMDB, Trakt, Letterboxd, MyAnimeList, MDBList, and Roger Ebert.
 - Configurable **rating order and per-source exclusion** — reorder with the arrows, hide a source with the eye toggle. The number of ratings shown is driven by the layout grid.
 - Ratings are cached so repeated requests are fast and don't hammer the providers.
-- **Optional keyless sources** (off by default): IMDb's ratings dataset as the first IMDb source (`IMDB_RATINGS_DATASET=true`, personal / non-commercial use only) and [PublicMetaDB](https://publicmetadb.com) to fill missing Rotten Tomatoes, Metacritic, Letterboxd and Roger Ebert ratings (`PUBLICMETADB_RATINGS=true`). See [Configuration](docs/configuration.md#api-keys).
+- **Optional keyless sources** (off by default): IMDb's ratings dataset as the first IMDb source (`IMDB_RATINGS_DATASET=true`) and its episode dataset to resolve episode IMDb ids TMDB doesn't know (`IMDB_EPISODE_DATASET=true`), both personal / non-commercial use only, and [PublicMetaDB](https://publicmetadb.com) to fill missing Rotten Tomatoes, Metacritic, Letterboxd and Roger Ebert ratings (`PUBLICMETADB_RATINGS=true`). See [Configuration](docs/configuration.md#api-keys).
 
 ### Configuration & keys
 - **Per-key settings** — override the artwork source list, language, textless / title logo, and badge settings for each API key.

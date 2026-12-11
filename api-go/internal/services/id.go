@@ -262,6 +262,22 @@ func ResolveIDCtx(ctx context.Context, idType IDType, idValue string, clients ID
 		}
 		r, err := resolveIMDBCtx(ctx, idValue, clients.TMDB)
 		if err != nil && isIDNotFound(err) {
+			// An episode's own IMDb id TMDB doesn't know: IMDb's episode
+			// dataset (opt-in) names its show and numbers, counted as IMDb
+			// does, so TMDB is asked first, then TheTVDB.
+			if epID, ok := imdbEpisodeID(idValue); ok {
+				epClients := clients
+				epClients.EpisodeNumbering, epClients.SeasonsRenumbered = EpisodeNumberingTMDB, false
+				ep, epErr := resolveEpisodeCtx(ctx, IDTypeIMDB, strings.TrimPrefix(epID, "episode-"), epID, epClients)
+				if epErr == nil {
+					own := idValue
+					ep.IMDbID = &own
+					return ep, nil
+				}
+				if !isIDNotFound(epErr) {
+					return nil, epErr
+				}
+			}
 			if viaTVDB, tvdbErr := resolveIMDBViaTVDBCtx(ctx, idValue, clients); tvdbErr != nil {
 				if !isIDNotFound(tvdbErr) {
 					return nil, tvdbErr // transient: not cached as a miss

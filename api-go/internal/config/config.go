@@ -32,6 +32,9 @@ type Config struct {
 	// IMDbRatingsDataset enables IMDb's ratings dataset (non-commercial
 	// use only, hence opt-in) as the first IMDb rating source.
 	IMDbRatingsDataset bool
+	// IMDbEpisodeDataset enables IMDb's episode dataset (non-commercial use
+	// only, hence opt-in): episode IMDb ids TMDB doesn't know resolve.
+	IMDbEpisodeDataset bool
 	// PublicMetaDBRatings enables the keyless PublicMetaDB fallback for
 	// RT / Metacritic / Letterboxd / Roger Ebert (opt-in: it sends TMDB
 	// ids to a third-party service).
@@ -97,6 +100,7 @@ func FromEnv() (*Config, error) {
 		OCRURL:              ocrURL(),
 		FanartClientKey:     optionalSecret("FANART_CLIENT_KEY"),
 		IMDbRatingsDataset:  envBool("IMDB_RATINGS_DATASET"),
+		IMDbEpisodeDataset:  envBool("IMDB_EPISODE_DATASET"),
 		PublicMetaDBRatings: envBool("PUBLICMETADB_RATINGS"),
 		CacheDir:            envOrDefault("CACHE_DIR", "./cache"),
 		DBDir:               envOrDefault("DB_DIR", "./db"),
