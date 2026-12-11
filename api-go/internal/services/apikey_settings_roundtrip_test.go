@@ -118,6 +118,8 @@ func effectiveProbe() RenderSettings {
 	s.KitsuMALRound = KitsuMALAll
 	s.TitleLogo, s.TitleLogoPosition, s.TitleLogoSize = true, TitleLogoCenter, 60
 	s.TitleLogoKitsuMAL = true
+	s.EpisodeNumbering = "tvdb-dvd"
+	s.SeasonsRenumbered = true
 	return s
 }
 

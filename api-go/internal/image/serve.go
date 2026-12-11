@@ -400,7 +400,7 @@ func (p ServeParams) idCacheWarm() bool {
 	if eff, err := services.EffectiveIDType(p.IDType, p.IDValue); err == nil {
 		idType = eff
 	}
-	if _, warm := p.Caches.IDs.Peek(idType + "/" + p.IDValue); warm {
+	if _, warm := p.Caches.IDs.Peek(services.IDCacheKey(idType, p.IDValue, p.idClients())); warm {
 		return true
 	}
 	var entry services.AnimeIDs
@@ -728,9 +728,14 @@ func (p ServeParams) resolveTitle(idType services.IDType) (*services.ResolvedID,
 	}
 
 	if p.Kind != "episode" && resolved.MediaType == services.MediaTypeEpisode {
-		if resolved.Episode != nil {
-			seriesID := services.FormatTMDbIDValue(resolved.Episode.ShowTMDbID, services.MediaTypeTV, nil)
-			resolved, err = services.ResolveIDCachedCtx(p.Context, p.Caches.IDs, services.IDTypeTMDB, seriesID, p.idClients())
+		if ep := resolved.Episode; ep != nil {
+			// The show: by its TMDB id, or its TheTVDB id when TMDB doesn't
+			// know it.
+			showType, showID := services.IDTypeTMDB, services.FormatTMDbIDValue(ep.ShowTMDbID, services.MediaTypeTV, nil)
+			if ep.ShowTMDbID == 0 && ep.ShowTVDBID != 0 {
+				showType, showID = services.IDTypeTVDB, strconv.FormatUint(ep.ShowTVDBID, 10)
+			}
+			resolved, err = services.ResolveIDCachedCtx(p.Context, p.Caches.IDs, showType, showID, p.idClients())
 			if err != nil {
 				return nil, err
 			}
@@ -1007,6 +1012,11 @@ func (p ServeParams) withTitleIdentity(resolved *services.ResolvedID) *services.
 	out := *resolved
 	if resolved.SourceProvider == "" {
 		switch {
+		case resolved.Episode != nil && !resolved.Episode.InTMDB && resolved.Episode.ShowTVDBID != 0:
+			// An episode only TheTVDB has: its TMDB numbers would name
+			// another (or no) episode.
+			ep := resolved.Episode
+			out.TitleKey = fmt.Sprintf("tvdb:episode-%d-S%dE%d", ep.ShowTVDBID, ep.TVDBSeason, ep.TVDBEpisode)
 		case resolved.TMDbID != 0 || resolved.Episode != nil:
 			out.TitleKey = "tmdb:" + services.FormatTMDbIDValue(resolved.TMDbID, resolved.MediaType, resolved.Episode)
 		case resolved.TVDBID != nil:
@@ -1045,7 +1055,12 @@ func (p ServeParams) withTitleIdentity(resolved *services.ResolvedID) *services.
 
 // idClients bundles the resolver clients of this request.
 func (p ServeParams) idClients() services.IDClients {
-	return services.IDClients{TMDB: p.TMDB, Kitsu: p.Kitsu, AniList: p.AniList, Mappings: p.Mappings, TVDB: p.TVDB}
+	c := services.IDClients{TMDB: p.TMDB, Kitsu: p.Kitsu, AniList: p.AniList, Mappings: p.Mappings, TVDB: p.TVDB}
+	if p.Settings != nil {
+		c.EpisodeNumbering = p.Settings.EpisodeNumbering
+		c.SeasonsRenumbered = p.Settings.SeasonsRenumbered
+	}
+	return c
 }
 
 // derefUint returns *v, or 0 for nil, so optional ids log as numbers
@@ -1082,6 +1097,11 @@ func (p ServeParams) prepareRender(resolved *services.ResolvedID) (badges []serv
 	if target != nil && target.TMDbID == 0 && target.Episode == nil && (target.IMDbID == nil || *target.IMDbID == "") {
 		target = nil
 	}
+	// Likewise an episode TMDB doesn't have and no IMDb id names: its
+	// ratings key (show/season/episode on TMDB) would be shared by all such.
+	if target != nil && target.Episode != nil && !target.Episode.InTMDB && (target.IMDbID == nil || *target.IMDbID == "") {
+		target = nil
+	}
 	if limit > 0 && target != nil {
 		// Shadowed on purpose: the ratings query below reads the
 		// cross-referenced title; the outer resolved (artwork, release
@@ -1102,7 +1122,7 @@ func (p ServeParams) prepareRender(resolved *services.ResolvedID) (badges []serv
 
 		var epShowID uint64
 		var epSeason, epEpisode uint32
-		if resolved.Episode != nil {
+		if resolved.Episode != nil && resolved.Episode.InTMDB {
 			epShowID = resolved.Episode.ShowTMDbID
 			epSeason = resolved.Episode.SeasonNumber
 			epEpisode = resolved.Episode.EpisodeNumber

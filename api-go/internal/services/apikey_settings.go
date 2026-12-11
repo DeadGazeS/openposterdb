@@ -83,6 +83,9 @@ type APIKeySettings struct {
 	TitleLogoSize     int32  `json:"title_logo_size"`
 	// TitleLogoKitsuMAL: see RenderSettings.
 	TitleLogoKitsuMAL bool `json:"title_logo_kitsu_mal"`
+	// Episode numbering: see RenderSettings.
+	EpisodeNumbering  string `json:"episode_numbering"`
+	SeasonsRenumbered bool   `json:"episode_seasons_renumbered"`
 }
 
 // EffectiveArtworkOrder is the stored artwork order, or the one the legacy
@@ -378,6 +381,8 @@ func effectiveFromPerKey(ctx context.Context, db *sql.DB, apiKeyID int64, perKey
 			TitleLogoPosition:      ParseTitleLogoPosition(perKey.TitleLogoPosition),
 			TitleLogoSize:          ClampTitleLogoSize(perKey.TitleLogoSize),
 			TitleLogoKitsuMAL:      perKey.TitleLogoKitsuMAL,
+			EpisodeNumbering:       ParseEpisodeNumbering(perKey.EpisodeNumbering),
+			SeasonsRenumbered:      perKey.SeasonsRenumbered,
 			EpisodeRatingsLimit:    perKey.EpisodeRatingsLimit,
 			EpisodeBadgeStyle:      ParseBadgeStyleOr(perKey.EpisodeBadgeStyle, defaults.EpisodeBadgeStyle),
 			EpisodeLabelStyle:      ParseLabelStyle(perKey.EpisodeLabelStyle),

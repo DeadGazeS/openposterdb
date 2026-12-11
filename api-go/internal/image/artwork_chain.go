@@ -38,7 +38,8 @@ func (p ServeParams) fetchBaseArtwork(resolved *services.ResolvedID, imageSize s
 // and returns the first image a source has, plus whether it is a textless
 // poster (the title logo goes on those only) and which source it came from.
 //
-//   - Episodes always come from TMDB: no other source has episode stills.
+//   - Episodes walk the order too, with the sources that have episode images
+//     (TMDB, TheTVDB, Kitsu): see episodeArtwork.
 //   - Kitsu and MAL carry posters and backdrops only, and only for anime. A
 //     title requested by kitsu:/mal: id has their art directly; any other id
 //     reaches them through the offline anime list.
@@ -53,20 +54,7 @@ func (p ServeParams) fetchBaseArtwork(resolved *services.ResolvedID, imageSize s
 // step is returned. (nil, false, nil) never happens: no artwork is a 404.
 func (p ServeParams) fetchBaseArtworkEx(resolved *services.ResolvedID, imageSize services.ImageSize) (artworkResult, error) {
 	if p.Kind == "episode" {
-		// Episode stills only come from TMDB, whatever the order; only
-		// "every source off" stops them.
-		if len(p.Settings.ArtworkSources()) == 0 {
-			return artworkResult{}, errNoArtworkSource()
-		}
-		b, err := fetchTmdbArtworkCtx(p.Context, p.TMDB, p.CacheDir, p.ExternalCacheOnly, p.ImageStaleSecs, resolved, p.Kind, p.Settings, imageSize)
-		if err != nil {
-			return artworkResult{}, err
-		}
-		if b == nil {
-			slog.Warn("no artwork available", "kind", p.Kind, "id", p.IDType+"/"+p.IDValue)
-			return artworkResult{}, apperr.NewIDNotFound("no episode artwork available for this title")
-		}
-		return artworkResult{Bytes: b, Source: services.ArtworkTMDB}, nil
+		return p.episodeArtwork(resolved, imageSize)
 	}
 
 	target := p.artworkTarget(resolved)

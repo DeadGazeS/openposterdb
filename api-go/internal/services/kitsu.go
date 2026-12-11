@@ -9,6 +9,7 @@ import (
 	"net/http"
 	neturl "net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	apperr "openposterdb/internal/errors"
@@ -450,4 +451,69 @@ func nonEmptyPtr(s string) *string {
 		return nil
 	}
 	return &s
+}
+
+// EpisodeThumbnailCtx returns the thumbnail URL of episode number n of a
+// Kitsu anime ("" when Kitsu has none). Cached; an outage is an error.
+func (c *KitsuClient) EpisodeThumbnailCtx(ctx context.Context, animeID uint64, n uint32) (string, error) {
+	if c == nil || animeID == 0 || n == 0 {
+		return "", nil
+	}
+	key := fmt.Sprintf("episode/%d/%d", animeID, n)
+	if c.cache != nil {
+		if v, ok := c.cache.Get(key); ok {
+			return v.(string), nil
+		}
+	}
+	url := fmt.Sprintf("%s/anime/%d/episodes?filter[number]=%d&fields[episodes]=number,thumbnail", kitsuAPIBase, animeID, n)
+	start := time.Now()
+	resp, err := SendWithRetryCtx(ctx, &KitsuRetry, func() (*http.Response, error) {
+		req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("Accept", "application/vnd.api+json")
+		req.Header.Set("User-Agent", kitsuUserAgent)
+		return c.HTTP.Do(req)
+	})
+	logSlow("Kitsu episodes", time.Since(start).Milliseconds())
+	if err != nil {
+		return "", apperr.NewAPIError(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, maxUpstreamJSON))
+	if resp.StatusCode == http.StatusNotFound {
+		if c.cache != nil {
+			c.cache.Set(key, "", 1)
+		}
+		return "", nil
+	}
+	if resp.StatusCode != http.StatusOK {
+		return "", apperr.NewUpstreamStatus(fmt.Sprintf("Kitsu returned %d: %s", resp.StatusCode, errSnippet(body)), resp.StatusCode)
+	}
+	var out struct {
+		Data []struct {
+			Attributes struct {
+				Number    *uint32 `json:"number"`
+				Thumbnail *struct {
+					Original *string `json:"original"`
+				} `json:"thumbnail"`
+			} `json:"attributes"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(body, &out); err != nil {
+		return "", apperr.NewAPIError(err)
+	}
+	thumb := ""
+	for _, d := range out.Data {
+		a := d.Attributes
+		if a.Number != nil && *a.Number == n && a.Thumbnail != nil && a.Thumbnail.Original != nil {
+			thumb = strings.TrimSpace(*a.Thumbnail.Original)
+			break
+		}
+	}
+	if c.cache != nil {
+		c.cache.Set(key, thumb, 1)
+	}
+	return thumb, nil
 }

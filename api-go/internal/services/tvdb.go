@@ -124,6 +124,16 @@ type TVDBRecord struct {
 	IMDbID           string
 	TMDbID           uint64
 	Artworks         []TVDBArtwork
+	// Seasons are the series' seasons (number and order type); empty for
+	// movies.
+	Seasons []TVDBSeason
+}
+
+// TVDBSeason is one season of a series' extended record. Type is the season
+// order it belongs to ("official" for the aired order, "dvd", "absolute", …).
+type TVDBSeason struct {
+	Number uint32
+	Type   string
 }
 
 type tvdbExtended struct {
@@ -134,7 +144,13 @@ type tvdbExtended struct {
 	Year             string         `json:"year"`
 	RemoteIDs        []tvdbRemoteID `json:"remoteIds"`
 	Artworks         []TVDBArtwork  `json:"artworks"`
-	FirstRelease     *struct {
+	Seasons          []struct {
+		Number int `json:"number"`
+		Type   *struct {
+			Type string `json:"type"`
+		} `json:"type"`
+	} `json:"seasons"`
+	FirstRelease *struct {
 		Date string `json:"date"`
 	} `json:"first_release"`
 }
@@ -146,6 +162,12 @@ func (e *tvdbExtended) record(isMovie bool) *TVDBRecord {
 		Name:             strings.TrimSpace(e.Name),
 		OriginalLanguage: e.OriginalLanguage,
 		Artworks:         e.Artworks,
+	}
+	for _, se := range e.Seasons {
+		if se.Number < 0 || se.Type == nil {
+			continue
+		}
+		r.Seasons = append(r.Seasons, TVDBSeason{Number: uint32(se.Number), Type: strings.ToLower(se.Type.Type)})
 	}
 	switch {
 	case e.FirstAired != "":

@@ -92,10 +92,22 @@ const (
 )
 
 type EpisodeInfo struct {
+	// ShowTMDbID / SeasonNumber / EpisodeNumber name the episode on TMDB
+	// when InTMDB; otherwise SeasonNumber / EpisodeNumber are the requested
+	// numbers and ShowTMDbID the show's TMDB id (0 unknown).
 	ShowTMDbID    uint64
 	SeasonNumber  uint32
 	EpisodeNumber uint32
 	StillPath     *string
+	InTMDB        bool
+	ShowIMDbID    string
+	// TheTVDB's copy: its show, episode id, numbers (aired order) and image
+	// (absolute URL). ShowTVDBID may be known without the episode.
+	ShowTVDBID    uint64
+	TVDBEpisodeID uint64
+	TVDBSeason    uint32
+	TVDBEpisode   uint32
+	TVDBImage     string
 }
 
 // ResolvedID carries everything the image-rendering pipeline needs after
@@ -146,6 +158,11 @@ type IDClients struct {
 	AniList  *AniListClient
 	Mappings *IDMappings
 	TVDB     *TVDBClient
+	// EpisodeNumbering / SeasonsRenumbered: how an episode id's numbers are
+	// counted (RenderSettings.EpisodeNumbering / SeasonsRenumbered).
+	// Part of an episode id's cache key (IDCacheKey).
+	EpisodeNumbering  string
+	SeasonsRenumbered bool
 }
 
 func FormatTMDbIDValue(tmdbID uint64, mediaType MediaType, episode *EpisodeInfo) string {
@@ -235,6 +252,9 @@ type findResult struct {
 }
 
 func ResolveIDCtx(ctx context.Context, idType IDType, idValue string, clients IDClients) (*ResolvedID, error) {
+	if rest, ok := strings.CutPrefix(idValue, "episode-"); ok && (idType == IDTypeIMDB || idType == IDTypeTMDB || idType == IDTypeTVDB) {
+		return resolveEpisodeCtx(ctx, idType, rest, idValue, clients)
+	}
 	switch idType {
 	case IDTypeIMDB:
 		if r := resolveIMDBViaListsCtx(ctx, idValue, clients); r != nil {
@@ -294,7 +314,7 @@ func ResolveIDCachedCtx(ctx context.Context, cache *MemCache, idType IDType, idV
 	if cache == nil {
 		return ResolveIDCtx(ctx, idType, idValue, clients)
 	}
-	key := idType.String() + "/" + idValue
+	key := IDCacheKey(idType.String(), idValue, clients)
 	flightKey := fmt.Sprintf("%p|%s", cache, key)
 	if v, ok := cache.Get(key); ok {
 		switch e := v.(type) {
@@ -406,7 +426,7 @@ func ResolveIDCached(cache *MemCache, idType IDType, idValue string, clients IDC
 
 func resolveIMDBCtx(ctx context.Context, imdbID string, tmdb *TmdbClient) (*ResolvedID, error) {
 	if rest, ok := strings.CutPrefix(imdbID, "episode-"); ok {
-		return resolveIMDBEpisodeCtx(ctx, rest, imdbID, tmdb)
+		return resolveEpisodeCtx(ctx, IDTypeIMDB, rest, imdbID, IDClients{TMDB: tmdb})
 	}
 
 	var result findResult
@@ -461,7 +481,7 @@ func resolveIMDBCtx(ctx context.Context, imdbID string, tmdb *TmdbClient) (*Reso
 
 func resolveTMDBCtx(ctx context.Context, idValue string, tmdb *TmdbClient) (*ResolvedID, error) {
 	if rest, ok := strings.CutPrefix(idValue, "episode-"); ok {
-		return resolveTMDBEpisodeCtx(ctx, rest, idValue, tmdb)
+		return resolveEpisodeCtx(ctx, IDTypeTMDB, rest, idValue, IDClients{TMDB: tmdb})
 	}
 
 	var mediaType MediaType
@@ -552,7 +572,7 @@ func resolveTMDBCtx(ctx context.Context, idValue string, tmdb *TmdbClient) (*Res
 
 func resolveTVDBCtx(ctx context.Context, tvdbIDVal string, tmdb *TmdbClient) (*ResolvedID, error) {
 	if rest, ok := strings.CutPrefix(tvdbIDVal, "episode-"); ok {
-		return resolveTVDBEpisodeCtx(ctx, rest, tvdbIDVal, tmdb)
+		return resolveEpisodeCtx(ctx, IDTypeTVDB, rest, tvdbIDVal, IDClients{TMDB: tmdb})
 	}
 
 	var result findResult
@@ -895,48 +915,10 @@ func resolveEpisodeDetailsCtx(ctx context.Context, tmdb *TmdbClient, showID uint
 			SeasonNumber:  season,
 			EpisodeNumber: episode,
 			StillPath:     stillPath,
+			InTMDB:        true,
+			TVDBEpisodeID: derefUint64(tvdbID),
 		},
 	}, nil
-}
-
-func resolveIMDBEpisodeCtx(ctx context.Context, rest, fullID string, tmdb *TmdbClient) (*ResolvedID, error) {
-	seriesIMDbID, season, episode := parseEpisodeExternal(rest, fullID)
-	if seriesIMDbID == "" {
-		return nil, apperr.NewInvalidIDType(fullID)
-	}
-
-	var result findResult
-	if err := tmdb.GetCtx(ctx, "/find/"+neturl.PathEscape(seriesIMDbID), map[string]string{"external_source": "imdb_id"}, &result); err != nil {
-		return nil, err
-	}
-
-	if len(result.TVResults) == 0 {
-		return nil, apperr.NewIDNotFound(fmt.Sprintf("%s (not found as a TV series on TMDB)", seriesIMDbID))
-	}
-
-	return resolveEpisodeDetailsCtx(ctx, tmdb, result.TVResults[0].ID, season, episode, nil, nil)
-}
-
-func resolveTMDBEpisodeCtx(ctx context.Context, rest, fullID string, tmdb *TmdbClient) (*ResolvedID, error) {
-	upper := strings.ToUpper(rest)
-	idx := strings.Index(upper, "-S")
-	if idx < 0 {
-		return nil, apperr.NewInvalidIDType(fullID)
-	}
-	idStr := rest[:idx]
-	if idStr == "" {
-		return nil, apperr.NewInvalidIDType(fullID)
-	}
-	showID, err := strconv.ParseUint(idStr, 10, 64)
-	if err != nil {
-		return nil, apperr.NewInvalidIDType(fullID)
-	}
-
-	season, episode, ok := parseSeasonEpisode(upper[idx+2:])
-	if !ok {
-		return nil, apperr.NewInvalidIDType(fullID)
-	}
-	return resolveEpisodeDetailsCtx(ctx, tmdb, showID, season, episode, nil, nil)
 }
 
 // Upper bounds for season/episode numbers in an episode id; anything larger
@@ -958,24 +940,6 @@ func parseSeasonEpisode(se string) (uint32, uint32, bool) {
 		return 0, 0, false
 	}
 	return uint32(season), uint32(episode), true
-}
-
-func resolveTVDBEpisodeCtx(ctx context.Context, rest, fullID string, tmdb *TmdbClient) (*ResolvedID, error) {
-	seriesTVDBID, season, episode := parseEpisodeExternal(rest, fullID)
-	if seriesTVDBID == "" {
-		return nil, apperr.NewInvalidIDType(fullID)
-	}
-
-	var result findResult
-	if err := tmdb.GetCtx(ctx, "/find/"+neturl.PathEscape(seriesTVDBID), map[string]string{"external_source": "tvdb_id"}, &result); err != nil {
-		return nil, err
-	}
-
-	if len(result.TVResults) == 0 {
-		return nil, apperr.NewIDNotFound(fmt.Sprintf("%s (not found as a TV series on TMDB via TVDB lookup)", seriesTVDBID))
-	}
-
-	return resolveEpisodeDetailsCtx(ctx, tmdb, result.TVResults[0].ID, season, episode, nil, nil)
 }
 
 func parseEpisodeExternal(rest, idValue string) (string, uint32, uint32) {
@@ -1208,4 +1172,11 @@ func titleOf(primary, fallback *string) *string {
 		}
 	}
 	return nil
+}
+
+func derefUint64(v *uint64) uint64 {
+	if v == nil {
+		return 0
+	}
+	return *v
 }

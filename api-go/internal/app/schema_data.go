@@ -542,6 +542,14 @@ var Migrations = []Migration{
 		ExpectedError: "duplicate column",
 	},
 	{
+		SQL:           "ALTER TABLE api_key_settings ADD COLUMN episode_numbering TEXT NOT NULL DEFAULT 'tmdb'",
+		ExpectedError: "duplicate column",
+	},
+	{
+		SQL:           "ALTER TABLE api_key_settings ADD COLUMN episode_seasons_renumbered INTEGER NOT NULL DEFAULT 0",
+		ExpectedError: "duplicate column",
+	},
+	{
 		// image_meta.last_key_id: the API key that requested the image last
 		// (api_keys.id; -1 the public free key, 0 unknown / not recorded).
 		SQL:           "ALTER TABLE image_meta ADD COLUMN last_key_id INTEGER NOT NULL DEFAULT 0",

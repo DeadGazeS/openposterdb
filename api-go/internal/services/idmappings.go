@@ -74,6 +74,13 @@ type AnimeIDs struct {
 	// SharedIMDb: other entries list the same IMDb id (seasons of one show,
 	// or a film carrying its franchise show's id).
 	SharedIMDb bool
+	// TVDBSeason / TMDBSeason: the season of the TVDB / TMDB show this entry
+	// is (0 unknown); TVDBOffset / TMDBOffset: how many episodes of that
+	// season come before the entry's first one.
+	TVDBSeason, TMDBSeason uint32
+	TVDBOffset, TMDBOffset uint32
+	HasTVDBSeason          bool
+	HasTMDBSeason          bool
 }
 
 // IDMappings holds the offline indexes. Safe for concurrent use; lookups
@@ -587,6 +594,8 @@ type animeIndex struct {
 	byMAL   map[uint64]int32
 	byKitsu map[uint64]int32
 	byIMDb  map[string][]int32
+	byTVDB  map[uint64][]int32
+	byTMDB  map[uint64][]int32 // tv entries only
 }
 
 var animeSeriesLike = map[string]bool{"tv": true, "ova": true, "ona": true, "special": true}
@@ -662,6 +671,22 @@ type fribbEntry struct {
 	TMDBType string   `json:"themoviedb_type"`
 	TVDB     fribbIDs `json:"tvdb_id"`
 	Type     string   `json:"type"`
+	Season   *struct {
+		TVDB *int64 `json:"tvdb"`
+		TMDB *int64 `json:"tmdb"`
+	} `json:"season"`
+	EpisodeOffset *struct {
+		TVDB *int64 `json:"tvdb"`
+		TMDB *int64 `json:"tmdb"`
+	} `json:"episode_offset"`
+}
+
+// nonNeg turns a Fribb season/offset number into a uint32 (nil or negative: 0, false).
+func nonNeg(v *int64) (uint32, bool) {
+	if v == nil || *v < 0 || *v > 1<<31 {
+		return 0, false
+	}
+	return uint32(*v), true
 }
 
 func parseFribb(data []byte) (*animeIndex, error) {
@@ -674,6 +699,8 @@ func parseFribb(data []byte) (*animeIndex, error) {
 		byMAL:   map[uint64]int32{},
 		byKitsu: map[uint64]int32{},
 		byIMDb:  map[string][]int32{},
+		byTVDB:  map[uint64][]int32{},
+		byTMDB:  map[uint64][]int32{},
 	}
 	for _, e := range raw {
 		var imdbs []string
@@ -697,6 +724,14 @@ func parseFribb(data []byte) (*animeIndex, error) {
 				a.TMDBType = t
 			}
 		}
+		if e.Season != nil {
+			a.TVDBSeason, a.HasTVDBSeason = nonNeg(e.Season.TVDB)
+			a.TMDBSeason, a.HasTMDBSeason = nonNeg(e.Season.TMDB)
+		}
+		if e.EpisodeOffset != nil {
+			a.TVDBOffset, _ = nonNeg(e.EpisodeOffset.TVDB)
+			a.TMDBOffset, _ = nonNeg(e.EpisodeOffset.TMDB)
+		}
 		if a.MAL == 0 && a.Kitsu == 0 && a.IMDb == "" && a.TMDB == 0 {
 			continue
 		}
@@ -714,6 +749,12 @@ func parseFribb(data []byte) (*animeIndex, error) {
 		}
 		for _, id := range imdbs {
 			idx.byIMDb[id] = append(idx.byIMDb[id], i)
+		}
+		if a.TVDB != 0 {
+			idx.byTVDB[a.TVDB] = append(idx.byTVDB[a.TVDB], i)
+		}
+		if a.TMDB != 0 && a.TMDBType != "movie" {
+			idx.byTMDB[a.TMDB] = append(idx.byTMDB[a.TMDB], i)
 		}
 	}
 	if len(idx.entries) == 0 {
@@ -874,4 +915,54 @@ func (m *IDMappings) AnimeByIMDb(imdbID string) (AnimeIDs, bool) {
 		return a, true
 	}
 	return AnimeIDs{}, false
+}
+
+// AnimeEpisode is an anime-list entry plus the episode number within it.
+type AnimeEpisode struct {
+	Entry   AnimeIDs
+	Episode uint32
+}
+
+// AnimeEpisodeByTVDB finds the anime-list entry a TheTVDB episode (series,
+// season, episode number in the aired order) belongs to, from the entries'
+// season and episode offset: the entry of that season with the largest offset
+// below the episode. ok false when the list has no entry with that season.
+func (m *IDMappings) AnimeEpisodeByTVDB(seriesID uint64, season, episode uint32) (AnimeEpisode, bool) {
+	idx := m.animeIdx()
+	if idx == nil || seriesID == 0 || episode == 0 {
+		return AnimeEpisode{}, false
+	}
+	return pickAnimeEpisode(idx, idx.byTVDB[seriesID], season, episode, func(a *AnimeIDs) (uint32, uint32, bool) {
+		return a.TVDBSeason, a.TVDBOffset, a.HasTVDBSeason
+	})
+}
+
+// AnimeEpisodeByTMDB is AnimeEpisodeByTVDB for a TMDB show's numbering.
+func (m *IDMappings) AnimeEpisodeByTMDB(showID uint64, season, episode uint32) (AnimeEpisode, bool) {
+	idx := m.animeIdx()
+	if idx == nil || showID == 0 || episode == 0 {
+		return AnimeEpisode{}, false
+	}
+	return pickAnimeEpisode(idx, idx.byTMDB[showID], season, episode, func(a *AnimeIDs) (uint32, uint32, bool) {
+		return a.TMDBSeason, a.TMDBOffset, a.HasTMDBSeason
+	})
+}
+
+func pickAnimeEpisode(idx *animeIndex, cands []int32, season, episode uint32, field func(*AnimeIDs) (uint32, uint32, bool)) (AnimeEpisode, bool) {
+	best := -1
+	var bestOffset uint32
+	for _, i := range cands {
+		a := &idx.entries[i]
+		s, off, ok := field(a)
+		if !ok || s != season || off >= episode || !animeSeriesLike[a.Type] {
+			continue
+		}
+		if best < 0 || off > bestOffset {
+			best, bestOffset = int(i), off
+		}
+	}
+	if best < 0 {
+		return AnimeEpisode{}, false
+	}
+	return AnimeEpisode{Entry: idx.entries[best], Episode: episode - bestOffset}, true
 }

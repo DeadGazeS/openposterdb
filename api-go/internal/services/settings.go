@@ -186,6 +186,13 @@ type RenderSettings struct {
 	// text check found clean (they carry no text tag of their own).
 	TitleLogoKitsuMAL bool `json:"title_logo_kitsu_mal"`
 
+	// EpisodeNumbering says how the season/episode numbers of an episode id
+	// are counted: "tmdb" (default) or "tvdb-<order>" (ParseEpisodeNumbering).
+	// SeasonsRenumbered: the requested season of a show whose TheTVDB
+	// seasons are years is always the season's position (MapTVDBSeason).
+	EpisodeNumbering  string `json:"episode_numbering"`
+	SeasonsRenumbered bool   `json:"episode_seasons_renumbered"`
+
 	// Colors holds per-rating-source color overrides. Only non-default colors
 	// are stored; empty means "use the source default".
 	Colors map[string]SourceColorSet `json:"colors"`
@@ -197,6 +204,7 @@ func DefaultRenderSettings() RenderSettings {
 		Lang:                   "en",
 		Textless:               false,
 		KitsuMALRound:          KitsuMALTop,
+		EpisodeNumbering:       EpisodeNumberingTMDB,
 		RatingsLimit:           3,
 		RatingsOrder:           "mal,imdb,lb,rt,mc,rta,tmdb,trakt,mdblist,ebert",
 		RatingsExclude:         "",
@@ -351,6 +359,8 @@ func ParseGlobalRenderSettings(globals map[string]string) RenderSettings {
 		TitleLogoPosition:      ParseTitleLogoPosition(stringOr(globals, "title_logo_position", defaults.TitleLogoPosition)),
 		TitleLogoSize:          ClampTitleLogoSize(int32Or(globals, "title_logo_size", defaults.TitleLogoSize)),
 		TitleLogoKitsuMAL:      boolOr(globals, "title_logo_kitsu_mal", defaults.TitleLogoKitsuMAL),
+		EpisodeNumbering:       ParseEpisodeNumbering(stringOr(globals, "episode_numbering", defaults.EpisodeNumbering)),
+		SeasonsRenumbered:      boolOr(globals, "episode_seasons_renumbered", defaults.SeasonsRenumbered),
 	}
 	if v, ok := globals["artwork_order"]; ok && NormalizeArtworkOrder(v) != "" {
 		s.ArtworkOrder = NormalizeArtworkOrder(v)
@@ -693,6 +703,7 @@ func SettingsResponseMap(s *RenderSettings) map[string]any {
 		"title_logo_position":      ParseTitleLogoPosition(s.TitleLogoPosition),
 		"title_logo_size":          ClampTitleLogoSize(s.TitleLogoSize),
 		"title_logo_kitsu_mal":     s.TitleLogoKitsuMAL,
+		"episode_numbering":        ParseEpisodeNumbering(s.EpisodeNumbering),
 		"poster_badge_shape":       string(s.PosterBadgeShape),
 		"logo_badge_shape":         string(s.LogoBadgeShape),
 		"backdrop_badge_shape":     string(s.BackdropBadgeShape),
@@ -703,6 +714,7 @@ func SettingsResponseMap(s *RenderSettings) map[string]any {
 		"episode_badge_alpha":      int32(s.EpisodeBadgeAlpha),
 		"colors":                   EffectiveSourceColors(s),
 	}
+	m["episode_seasons_renumbered"] = s.SeasonsRenumbered
 	return m
 }
 

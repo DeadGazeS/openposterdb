@@ -206,6 +206,7 @@ func SettingsCacheSuffixWithRatings(settings *RenderSettings, kind string, image
 	result += OriginalLangCacheSuffix(settings, kind)
 	result += KitsuMALCacheSuffix(settings, kind)
 	result += TitleLogoCacheSuffix(settings, kind)
+	result += EpisodeNumberingCacheSuffix(settings, kind)
 	return result
 }
 

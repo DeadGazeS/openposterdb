@@ -873,7 +873,7 @@ const minRatingVotes = 10
 func fetchTmdbRatingCtx(ctx context.Context, tmdb *TmdbClient, tmdbID uint64, mediaType string, showID uint64, season, episode uint32) (*RatingBadge, error) {
 	// No TMDB id (an IMDb-only title TMDB doesn't know, e.g. some anime
 	// movies): /movie/0 would just 404 — the other providers use the IMDb id.
-	if tmdbID == 0 && mediaType != "episode" {
+	if (tmdbID == 0 && mediaType != "episode") || (mediaType == "episode" && showID == 0) {
 		return nil, nil
 	}
 	path := fmt.Sprintf("/%s/%d", mediaType, tmdbID)

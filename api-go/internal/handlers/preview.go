@@ -214,7 +214,7 @@ func (p *PreviewHandler) fetchDemoRatings(idValue string) []services.RatingBadge
 	}
 	var showID uint64
 	var season, episode uint32
-	if resolved.Episode != nil {
+	if resolved.Episode != nil && resolved.Episode.InTMDB {
 		showID = resolved.Episode.ShowTMDbID
 		season = resolved.Episode.SeasonNumber
 		episode = resolved.Episode.EpisodeNumber

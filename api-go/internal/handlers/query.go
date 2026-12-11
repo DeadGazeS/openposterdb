@@ -47,6 +47,10 @@ type ImageQuery struct {
 	TitleLogoSize     *int32  `json:"title_logo_size"`
 	TitleLogoKitsuMAL *bool   `json:"title_logo_kitsu_mal"`
 
+	// Episode numbering (episode ids).
+	EpisodeNumbering         *string `json:"episode_numbering"`
+	SeasonsRenumbered *bool   `json:"episode_seasons_renumbered"`
+
 	// Legacy (Rust-era) aliases, mapped onto the current settings:
 	// position / split / badge_direction → layout (LayoutFromLegacy),
 	// badge_background d|k|t|n → badge alpha, badge_size xs..xl → percent.
@@ -67,7 +71,8 @@ func (q *ImageQuery) HasOverrides() bool {
 		q.Blur != nil || q.Fit != nil ||
 		q.EdgeInsetX != nil || q.EdgeInsetY != nil ||
 		q.ArtworkOrder != nil || q.OriginalLangFirst != nil || q.KitsuMALRound != nil ||
-		q.TitleLogo != nil || q.TitleLogoPosition != nil || q.TitleLogoSize != nil || q.TitleLogoKitsuMAL != nil
+		q.TitleLogo != nil || q.TitleLogoPosition != nil || q.TitleLogoSize != nil || q.TitleLogoKitsuMAL != nil ||
+		q.EpisodeNumbering != nil || q.SeasonsRenumbered != nil
 }
 
 // kindRenderRefs points at the per-kind RenderSettings fields a query override
@@ -276,6 +281,12 @@ func applyQueryOverrides(settings *services.RenderSettings, query *ImageQuery, k
 	if query.KitsuMALRound != nil {
 		s.KitsuMALRound = services.ParseKitsuMALRound(*query.KitsuMALRound)
 	}
+	if query.EpisodeNumbering != nil {
+		s.EpisodeNumbering = services.ParseEpisodeNumbering(*query.EpisodeNumbering)
+	}
+	if query.SeasonsRenumbered != nil {
+		s.SeasonsRenumbered = *query.SeasonsRenumbered
+	}
 	if kind == "poster" {
 		if query.TitleLogo != nil {
 			s.TitleLogo = *query.TitleLogo
@@ -426,6 +437,13 @@ func parseImageQuery(r *http.Request) *ImageQuery {
 	}
 	if v := q.Get("kitsu_mal_round"); v != "" {
 		query.KitsuMALRound = &v
+	}
+	if v := q.Get("episode_numbering"); v != "" {
+		query.EpisodeNumbering = &v
+	}
+	if v := q.Get("episode_seasons_renumbered"); v != "" {
+		b := v == "true" || v == "1"
+		query.SeasonsRenumbered = &b
 	}
 	if v := q.Get("title_logo"); v != "" {
 		b := v == "true" || v == "1"

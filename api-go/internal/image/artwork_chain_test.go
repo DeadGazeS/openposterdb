@@ -144,17 +144,6 @@ func TestFetchBaseArtwork_OriginalLanguageFirst(t *testing.T) {
 	}
 }
 
-// Episodes always come from TMDB, whatever the order says.
-func TestFetchBaseArtwork_EpisodeAlwaysTMDB(t *testing.T) {
-	stub := &orderStub{tmdbImages: `{}`, fanartLang: "en"}
-	p := orderParams(t, stub, "f,v")
-	p.Kind = "episode"
-	still := "/still.jpg"
-	r := &services.ResolvedID{TMDbID: 1, MediaType: services.MediaTypeEpisode, Episode: &services.EpisodeInfo{StillPath: &still}}
-	if b, err := p.fetchBaseArtwork(r, services.ImageSizeMedium); err != nil || string(b) != "tmdb:/t/p/w780/still.jpg" {
-		t.Fatalf("got %q %v, want the TMDB still", b, err)
-	}
-}
 
 // The language decides before the source order: the preferred language is
 // asked of every source, then English and the original language (in the
