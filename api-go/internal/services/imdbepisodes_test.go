@@ -1,9 +1,11 @@
 package services
 
 import (
+	"encoding/binary"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -54,6 +56,54 @@ func TestIMDbEpisodes_LoadAndLookup(t *testing.T) {
 	again := NewIMDbEpisodes(nil, d.Path)
 	if err := again.open(); err != nil || again.Size() != 2 {
 		t.Fatalf("reopen: %v size %d", err, again.Size())
+	}
+}
+
+// A newer dataset replaces the open file and lookups answer from it. The
+// file is closed before it is replaced: Windows refuses to replace an open
+// file (Linux allows it, so there this passes either way).
+func TestIMDbEpisodes_RefreshReplacesOpenFile(t *testing.T) {
+	version := "1"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("ETag", `"`+version+`"`)
+		if version == "1" {
+			w.Write(gz(t, imdbEpisodeTSV))
+			return
+		}
+		w.Write(gz(t, "tconst\tparentTconst\tseasonNumber\tepisodeNumber\ntt0000300\ttt0081961\t39\t2\n"))
+	}))
+	t.Cleanup(srv.Close)
+	d := NewIMDbEpisodes(srv.Client(), filepath.Join(t.TempDir(), "imdb-episodes.bin"))
+	d.URL = srv.URL
+	if err := d.Refresh(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	version = "2"
+	if err := d.Refresh(t.Context()); err != nil {
+		t.Fatalf("refresh over the open file: %v", err)
+	}
+	if e, ok := d.Lookup("tt0000300"); !ok || e.Season != 39 || e.Episode != 2 || d.Size() != 1 {
+		t.Fatalf("after refresh: %+v %v size %d, want S39E2 of 1", e, ok, d.Size())
+	}
+	if _, ok := d.Lookup("tt0000100"); ok {
+		t.Error("an episode of the old file is still found")
+	}
+}
+
+// Rows are sorted by episode id even when the dataset is not (IMDb sorts its
+// ids as text: tt10000000 before tt1000001).
+func TestParseIMDbEpisodes_SortsNumerically(t *testing.T) {
+	rows, err := parseIMDbEpisodes(strings.NewReader("tconst\tparentTconst\tseasonNumber\tepisodeNumber\n" +
+		"tt10000000\ttt0000001\t1\t1\ntt1000001\ttt0000001\t1\t2\ntt0000005\ttt0000001\t1\t3\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []uint32
+	for i := 0; i < len(rows); i += imdbEpisodeRowLen {
+		got = append(got, binary.LittleEndian.Uint32(rows[i:]))
+	}
+	if len(got) != 3 || got[0] != 5 || got[1] != 1000001 || got[2] != 10000000 {
+		t.Fatalf("ids %v, want 5, 1000001, 10000000", got)
 	}
 }
 

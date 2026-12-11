@@ -58,7 +58,7 @@ func (p ServeParams) tvdbEpisodeArtwork(resolved *services.ResolvedID) ([]byte, 
 	}
 	url := resolved.Episode.TVDBImage
 	if url == "" && resolved.Episode.InTMDB {
-		ep, err := services.MatchTVDBEpisodeCtx(p.Context, p.TVDB, p.Mappings, resolved, p.Settings.SeasonsRenumbered)
+		ep, err := services.MatchTVDBEpisodeCtx(p.Context, p.TVDB, p.Mappings, resolved)
 		if err != nil {
 			slog.Info("TVDB episode match failed", "id", p.IDType+"/"+p.IDValue, "error", err)
 			return nil, err

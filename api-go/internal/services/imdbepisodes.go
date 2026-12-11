@@ -12,7 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -181,10 +181,11 @@ func (d *IMDbEpisodes) Refresh(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := writeIMDbEpisodes(d.Path, rows, resp.Header.Get("ETag")); err != nil {
+	tmp, err := writeIMDbEpisodes(d.Path, rows, resp.Header.Get("ETag"))
+	if err != nil {
 		return err
 	}
-	if err := d.open(); err != nil {
+	if err := d.replace(tmp); err != nil {
 		return err
 	}
 	slog.Info("IMDb episode dataset loaded", "episodes", len(rows)/imdbEpisodeRowLen)
@@ -197,7 +198,9 @@ func (d *IMDbEpisodes) Refresh(ctx context.Context) error {
 func parseIMDbEpisodes(rd io.Reader) ([]byte, error) {
 	sc := bufio.NewScanner(rd)
 	sc.Buffer(make([]byte, 64*1024), 1<<20)
-	rows := make([]byte, 0, 10_000_000*imdbEpisodeRowLen)
+	// Room for 16 M episodes (IMDb lists about 9 M): growing past the
+	// capacity copies the rows, and memory never touched isn't used.
+	rows := make([]byte, 0, 16_000_000*imdbEpisodeRowLen)
 	var row [imdbEpisodeRowLen]byte
 	le := binary.LittleEndian
 	sorted, last := true, uint32(0)
@@ -230,33 +233,32 @@ func parseIMDbEpisodes(rd io.Reader) ([]byte, error) {
 		return nil, errors.New("IMDb episode dataset has no usable rows")
 	}
 	if !sorted {
-		n := len(rows) / imdbEpisodeRowLen
-		idx := make([]int32, n)
-		for i := range idx {
-			idx[i] = int32(i)
-		}
-		slices.SortFunc(idx, func(a, b int32) int {
-			x, y := le.Uint32(rows[int(a)*imdbEpisodeRowLen:]), le.Uint32(rows[int(b)*imdbEpisodeRowLen:])
-			switch {
-			case x < y:
-				return -1
-			case x > y:
-				return 1
-			}
-			return 0
-		})
-		out := make([]byte, len(rows))
-		for i, j := range idx {
-			copy(out[i*imdbEpisodeRowLen:], rows[int(j)*imdbEpisodeRowLen:int(j+1)*imdbEpisodeRowLen])
-		}
-		rows = out
+		// In place: a sorted copy would double the memory.
+		sort.Sort(imdbEpisodeRows(rows))
 	}
 	return rows, nil
 }
 
-func writeIMDbEpisodes(path string, rows []byte, etag string) error {
+// imdbEpisodeRows sorts 12-byte rows by episode id, in place.
+type imdbEpisodeRows []byte
+
+func (r imdbEpisodeRows) Len() int { return len(r) / imdbEpisodeRowLen }
+func (r imdbEpisodeRows) Less(i, j int) bool {
+	return binary.LittleEndian.Uint32(r[i*imdbEpisodeRowLen:]) < binary.LittleEndian.Uint32(r[j*imdbEpisodeRowLen:])
+}
+func (r imdbEpisodeRows) Swap(i, j int) {
+	var tmp [imdbEpisodeRowLen]byte
+	a, b := r[i*imdbEpisodeRowLen:(i+1)*imdbEpisodeRowLen], r[j*imdbEpisodeRowLen:(j+1)*imdbEpisodeRowLen]
+	copy(tmp[:], a)
+	copy(a, b)
+	copy(b, tmp[:])
+}
+
+// writeIMDbEpisodes writes the sorted file next to path and returns the
+// written file's name; replace swaps it in.
+func writeIMDbEpisodes(path string, rows []byte, etag string) (string, error) {
 	if path == "" {
-		return errors.New("no IMDb episode file path")
+		return "", errors.New("no IMDb episode file path")
 	}
 	hdr := make([]byte, imdbEpisodesHeaderLen, imdbEpisodesHeaderLen+len(etag))
 	copy(hdr, imdbEpisodesMagic)
@@ -268,61 +270,94 @@ func writeIMDbEpisodes(path string, rows []byte, etag string) error {
 	// Written in two parts: one buffer of header and rows would copy the
 	// ~100 MB of rows once more.
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
+		return "", err
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".tmp-"+filepath.Base(path)+"-*")
 	if err != nil {
-		return err
+		return "", err
 	}
 	_, err1 := tmp.Write(hdr)
 	_, err2 := tmp.Write(rows)
 	err3 := tmp.Close()
 	if err := errors.Join(err1, err2, err3); err != nil {
 		os.Remove(tmp.Name())
-		return err
+		return "", err
 	}
-	if err := os.Rename(tmp.Name(), path); err != nil {
-		os.Remove(tmp.Name())
-		return err
-	}
-	return nil
+	return tmp.Name(), nil
 }
 
-// open (re)opens the sorted file and swaps it in.
-func (d *IMDbEpisodes) open() error {
-	if d.Path == "" {
-		return os.ErrNotExist
-	}
-	f, err := os.Open(d.Path)
+// openIMDbEpisodesFile opens a sorted file and checks its header and size.
+func openIMDbEpisodesFile(path string) (f *os.File, count int, off int64, etag string, err error) {
+	f, err = os.Open(path)
 	if err != nil {
-		return err
+		return nil, 0, 0, "", err
 	}
 	bad := errors.New("not an IMDb episode file of this version")
 	var hdr [imdbEpisodesHeaderLen]byte
 	if _, err := f.ReadAt(hdr[:], 0); err != nil || string(hdr[:4]) != imdbEpisodesMagic {
 		f.Close()
-		return bad
+		return nil, 0, 0, "", bad
 	}
 	le := binary.LittleEndian
 	count, etagLen := int(le.Uint32(hdr[8:])), int(le.Uint32(hdr[12:]))
 	st, err := f.Stat()
 	if err != nil || le.Uint32(hdr[4:]) != imdbEpisodesVersion || st.Size() != int64(imdbEpisodesHeaderLen+etagLen+count*imdbEpisodeRowLen) {
 		f.Close()
-		return bad
+		return nil, 0, 0, "", bad
 	}
-	etag := make([]byte, etagLen)
-	if _, err := f.ReadAt(etag, imdbEpisodesHeaderLen); err != nil {
+	tag := make([]byte, etagLen)
+	if _, err := f.ReadAt(tag, imdbEpisodesHeaderLen); err != nil {
 		f.Close()
-		return bad
+		return nil, 0, 0, "", bad
+	}
+	return f, count, int64(imdbEpisodesHeaderLen + etagLen), string(tag), nil
+}
+
+// open opens the sorted file at startup.
+func (d *IMDbEpisodes) open() error {
+	if d.Path == "" {
+		return os.ErrNotExist
+	}
+	f, count, off, etag, err := openIMDbEpisodesFile(d.Path)
+	if err != nil {
+		return err
 	}
 	d.mu.Lock()
 	old := d.file
-	d.file, d.count, d.off, d.etag = f, count, int64(imdbEpisodesHeaderLen+etagLen), string(etag)
+	d.file, d.count, d.off, d.etag = f, count, off, etag
 	d.mu.Unlock()
 	if old != nil {
 		old.Close()
 	}
 	return nil
+}
+
+// replace swaps a newly written file in for the open one. The open file is
+// closed first, since Windows refuses to replace an open file; lookups wait
+// for the lock meanwhile. A failed rename keeps the old file.
+func (d *IMDbEpisodes) replace(tmp string) error {
+	check, _, _, _, err := openIMDbEpisodesFile(tmp)
+	if err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	check.Close()
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.file != nil {
+		d.file.Close()
+		d.file, d.count = nil, 0
+	}
+	renameErr := os.Rename(tmp, d.Path)
+	if renameErr != nil {
+		os.Remove(tmp)
+	}
+	f, count, off, etag, err := openIMDbEpisodesFile(d.Path)
+	if err != nil {
+		return errors.Join(renameErr, err)
+	}
+	d.file, d.count, d.off, d.etag = f, count, off, etag
+	return renameErr
 }
 
 // imdbEpisodeID turns a bare episode IMDb id the dataset knows into the

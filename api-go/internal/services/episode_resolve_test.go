@@ -249,7 +249,7 @@ func TestMatchTVDBEpisode(t *testing.T) {
 		{&ResolvedID{ReleaseDate: date("2020-01-01"), Title: name("other"), Episode: &EpisodeInfo{ShowTVDBID: 77}}, 0},
 	}
 	for i, c := range cases {
-		e, err := MatchTVDBEpisodeCtx(t.Context(), tvdb, nil, c.r, false)
+		e, err := MatchTVDBEpisodeCtx(t.Context(), tvdb, nil, c.r)
 		if err != nil {
 			t.Fatalf("%d: %v", i, err)
 		}

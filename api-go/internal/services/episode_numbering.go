@@ -38,6 +38,12 @@ func TVDBEpisodeOrder(numbering string) (order string, ok bool) {
 	return order, ok
 }
 
+// TVDBAiredOrder reports whether a TheTVDB order counts as aired (TheTVDB's
+// "default" order is its "official" season type).
+func TVDBAiredOrder(order string) bool {
+	return order == "" || order == "default" || order == "official"
+}
+
 // EpisodeNumberingCacheSuffix is the rendered-image cache token of the two
 // episode numbering settings; the defaults add nothing, so existing keys stay.
 func EpisodeNumberingCacheSuffix(s *RenderSettings, kind string) string {
@@ -45,27 +51,29 @@ func EpisodeNumberingCacheSuffix(s *RenderSettings, kind string) string {
 		return ""
 	}
 	out := ""
-	if n := ParseEpisodeNumbering(s.EpisodeNumbering); n != EpisodeNumberingTMDB {
+	n := ParseEpisodeNumbering(s.EpisodeNumbering)
+	if n != EpisodeNumberingTMDB {
 		out += ".en" + n
-	}
-	if s.SeasonsRenumbered {
-		out += ".esr"
+		if s.SeasonsRenumbered {
+			out += ".esr"
+		}
 	}
 	return out
 }
 
 // episodeIDCacheSuffix keys an episode id's resolution by the numbering it
 // was resolved under: the same id names another episode under another one.
+// Joined with '@', which a title purge (MemCache.DeleteTitle) also removes.
 func episodeIDCacheSuffix(idValue string, clients IDClients) string {
 	if !strings.HasPrefix(idValue, "episode-") {
 		return ""
 	}
 	out := ""
 	if n := ParseEpisodeNumbering(clients.EpisodeNumbering); n != EpisodeNumberingTMDB {
-		out += "|" + n
-	}
-	if clients.SeasonsRenumbered {
-		out += "|r"
+		out += "@" + n
+		if clients.SeasonsRenumbered {
+			out += "@r"
+		}
 	}
 	return out
 }
@@ -128,4 +136,16 @@ func MapTVDBSeason(seasons []uint32, requested uint32, renumbered bool) (season 
 	}
 	s, ok := byPosition()
 	return s, ok, false
+}
+
+// EffectiveEpisodeNumbering is the numbering a request is resolved under:
+// TheTVDB numbering needs a TheTVDB key (without one, TMDB's), and "seasons
+// are renumbered" describes TheTVDB's seasons, so it counts only under
+// TheTVDB numbering.
+func EffectiveEpisodeNumbering(numbering string, renumbered, tvdbKey bool) (string, bool) {
+	n := ParseEpisodeNumbering(numbering)
+	if !tvdbKey {
+		n = EpisodeNumberingTMDB
+	}
+	return n, renumbered && n != EpisodeNumberingTMDB
 }

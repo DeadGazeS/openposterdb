@@ -168,7 +168,7 @@ func resolveEpisodeCtx(ctx context.Context, idType IDType, rest, fullID string, 
 		if ep == nil {
 			return nil, nil
 		}
-		return show.fromTVDBEpisode(ep, season, episode)
+		return show.fromTVDBEpisode(ep, order, season, episode)
 	}
 
 	steps := []func() (*ResolvedID, error){viaTMDB, viaTVDB}
@@ -196,18 +196,36 @@ func (s *episodeShow) fillEpisode(r *ResolvedID) {
 	r.Episode.ShowIMDbID = s.imdb
 }
 
-// fromTVDBEpisode builds the result of an episode TheTVDB has, matched to
-// TMDB's copy when there is one (its still, ids and numbers for ratings).
-func (s *episodeShow) fromTVDBEpisode(ep *TVDBEpisode, reqSeason, reqEpisode uint32) (*ResolvedID, error) {
+// fromTVDBEpisode builds the result of an episode TheTVDB has, found in the
+// given order, matched to TMDB's copy when there is one (its still, ids and
+// numbers for ratings). TMDB failing during the match keeps TheTVDB's
+// episode, marked degraded so it is redone once TMDB is back.
+func (s *episodeShow) fromTVDBEpisode(ep *TVDBEpisode, order string, reqSeason, reqEpisode uint32) (*ResolvedID, error) {
+	// The kept TheTVDB numbers are the aired ones (the anime list and the
+	// title key count in aired order); another order's list numbers the
+	// episode its own way, the episode's record in aired order.
+	aired := ep
+	if !TVDBAiredOrder(order) {
+		rec, err := s.clients.TVDB.EpisodeCtx(s.ctx, ep.ID)
+		switch {
+		case err == nil:
+			aired = rec
+		case isIDNotFound(err):
+			aired = nil
+		default:
+			return nil, err
+		}
+	}
 	info := &EpisodeInfo{
 		SeasonNumber:  reqSeason,
 		EpisodeNumber: reqEpisode,
 		ShowTVDBID:    s.tvdb,
 		ShowIMDbID:    s.imdb,
 		TVDBEpisodeID: ep.ID,
-		TVDBSeason:    ep.SeasonNumber,
-		TVDBEpisode:   ep.Number,
 		TVDBImage:     ep.ImageURL(),
+	}
+	if aired != nil {
+		info.TVDBSeason, info.TVDBEpisode = aired.SeasonNumber, aired.Number
 	}
 	epID := ep.ID
 	r := &ResolvedID{
@@ -217,12 +235,19 @@ func (s *episodeShow) fromTVDBEpisode(ep *TVDBEpisode, reqSeason, reqEpisode uin
 		Episode:   info,
 	}
 	if ep.Aired != "" {
-		aired := ep.Aired
-		r.ReleaseDate = &aired
+		airedDate := ep.Aired
+		r.ReleaseDate = &airedDate
 	}
-	if tm, err := s.matchTMDB(ep, reqSeason, reqEpisode); err != nil {
-		return nil, err
-	} else if tm != nil && tm.Episode != nil {
+	var tm *ResolvedID
+	if aired != nil {
+		var err error
+		if tm, err = s.matchTMDB(aired); err != nil {
+			slog.Info("tmdb match of a TheTVDB episode failed, TheTVDB's kept", "tvdb_episode", ep.ID, "error", err)
+			r.Degraded = true
+			tm = nil
+		}
+	}
+	if tm != nil && tm.Episode != nil {
 		info.InTMDB = true
 		info.ShowTMDbID = tm.Episode.ShowTMDbID
 		info.SeasonNumber = tm.Episode.SeasonNumber
@@ -243,52 +268,149 @@ func (s *episodeShow) fromTVDBEpisode(ep *TVDBEpisode, reqSeason, reqEpisode uin
 	return r, nil
 }
 
-// matchTMDB finds TMDB's copy of a TheTVDB episode: the anime list's season
-// and offsets, then the same numbers (TheTVDB's, then the requested ones).
-// A candidate counts only when its air date doesn't contradict TheTVDB's.
-// nil when TMDB has none.
-func (s *episodeShow) matchTMDB(ep *TVDBEpisode, reqSeason, reqEpisode uint32) (*ResolvedID, error) {
+// matchTMDB finds TMDB's copy of a TheTVDB episode (aired numbers), first
+// hit wins: TMDB's link to the TheTVDB episode, the air date, the anime
+// list's season and offsets (the air date must not contradict), the same
+// numbers (both air dates known and equal). nil when TMDB has no match; an
+// error when TMDB failed.
+func (s *episodeShow) matchTMDB(ep *TVDBEpisode) (*ResolvedID, error) {
 	tmdbClient := s.clients.TMDB
 	if tmdbClient == nil {
 		return nil, nil
 	}
 	show := s.tmdbID()
 	if show == 0 {
-		return nil, nil
+		return nil, s.tmdbErr
 	}
-	type cand struct{ season, episode uint32 }
-	var cands []cand
-	if a, ok := s.clients.Mappings.AnimeEpisodeByTVDB(s.tvdb, ep.SeasonNumber, ep.Number); ok && a.Entry.HasTMDBSeason && a.Entry.TMDB == show {
-		cands = append(cands, cand{a.Entry.TMDBSeason, a.Episode + a.Entry.TMDBOffset})
-	}
-	cands = append(cands, cand{ep.SeasonNumber, ep.Number}, cand{reqSeason, reqEpisode})
-	seen := map[cand]bool{}
-	for _, c := range cands {
-		if seen[c] || c.episode == 0 {
-			continue
+	details := func(season, episode uint32) (*ResolvedID, error) {
+		if episode == 0 {
+			return nil, nil
 		}
-		seen[c] = true
-		r, err := resolveEpisodeDetailsCtx(s.ctx, tmdbClient, show, c.season, c.episode, nil, nil)
-		if err != nil {
-			if isIDNotFound(err) {
-				continue
-			}
+		r, err := resolveEpisodeDetailsCtx(s.ctx, tmdbClient, show, season, episode, nil, nil)
+		if err != nil && isIDNotFound(err) {
+			return nil, nil
+		}
+		return r, err
+	}
+	sameDay := func(r *ResolvedID) bool {
+		return ep.Aired != "" && r.ReleaseDate != nil && *r.ReleaseDate == ep.Aired
+	}
+
+	// 1. TMDB's link to the TheTVDB episode.
+	if ep.ID != 0 {
+		var found findResult
+		err := tmdbClient.GetCtx(s.ctx, "/find/"+strconv.FormatUint(ep.ID, 10), map[string]string{"external_source": "tvdb_id"}, &found)
+		if err != nil && !isIDNotFound(err) {
 			return nil, err
 		}
-		if ep.Aired != "" && r.ReleaseDate != nil && *r.ReleaseDate != "" && *r.ReleaseDate != ep.Aired {
-			continue
+		for _, f := range found.TVEpisodeResults {
+			if f.ShowID != show {
+				continue
+			}
+			if r, err := details(f.SeasonNumber, f.EpisodeNumber); err != nil || r != nil {
+				return r, err
+			}
 		}
+	}
+	// 2. The air date.
+	if ep.Aired != "" {
+		season, episode, err := s.tmdbEpisodeOnDate(show, ep)
+		if err != nil {
+			return nil, err
+		}
+		if r, err := details(season, episode); err != nil || r != nil {
+			return r, err
+		}
+	}
+	// 3. The anime list's season and offsets.
+	if a, ok := s.clients.Mappings.AnimeEpisodeByTVDB(s.tvdb, ep.SeasonNumber, ep.Number); ok && a.Entry.HasTMDBSeason && a.Entry.TMDB == show {
+		r, err := details(a.Entry.TMDBSeason, a.Episode+a.Entry.TMDBOffset)
+		if err != nil {
+			return nil, err
+		}
+		if r != nil && (ep.Aired == "" || r.ReleaseDate == nil || *r.ReleaseDate == "" || *r.ReleaseDate == ep.Aired) {
+			return r, nil
+		}
+	}
+	// 4. The same numbers.
+	r, err := details(ep.SeasonNumber, ep.Number)
+	if err != nil {
+		return nil, err
+	}
+	if r != nil && sameDay(r) {
 		return r, nil
 	}
 	return nil, nil
 }
 
+// tmdbEpisodeOnDate finds the TMDB episode aired on a TheTVDB episode's air
+// date, in the TMDB season running then (the last one started by that day;
+// specials for a special). Several on that day: the one with the same name,
+// else none. 0, 0 when there is none.
+func (s *episodeShow) tmdbEpisodeOnDate(show uint64, ep *TVDBEpisode) (uint32, uint32, error) {
+	d, err := getTVDetailsCtx(s.ctx, s.clients.TMDB, show)
+	if err != nil {
+		if isIDNotFound(err) {
+			return 0, 0, nil
+		}
+		return 0, 0, err
+	}
+	season, found := uint32(0), ep.SeasonNumber == 0
+	if !found {
+		latest := ""
+		for _, sn := range d.Seasons {
+			if sn.SeasonNumber == 0 || sn.AirDate == "" || sn.AirDate > ep.Aired || sn.AirDate < latest {
+				continue
+			}
+			season, latest, found = sn.SeasonNumber, sn.AirDate, true
+		}
+	}
+	if !found {
+		return 0, 0, nil
+	}
+	var list struct {
+		Episodes []struct {
+			EpisodeNumber uint32 `json:"episode_number"`
+			AirDate       string `json:"air_date"`
+			Name          string `json:"name"`
+		} `json:"episodes"`
+	}
+	if err := s.clients.TMDB.GetCtx(s.ctx, fmt.Sprintf("/tv/%d/season/%d", show, season), nil, &list); err != nil {
+		if isIDNotFound(err) {
+			return 0, 0, nil
+		}
+		return 0, 0, err
+	}
+	var hits []uint32
+	byName := uint32(0)
+	name := strings.ToLower(strings.TrimSpace(ep.Name))
+	for _, e := range list.Episodes {
+		if e.AirDate != ep.Aired {
+			continue
+		}
+		hits = append(hits, e.EpisodeNumber)
+		if name != "" && strings.ToLower(strings.TrimSpace(e.Name)) == name {
+			byName = e.EpisodeNumber
+		}
+	}
+	switch {
+	case len(hits) == 1:
+		return season, hits[0], nil
+	case byName != 0:
+		return season, byName, nil
+	case len(hits) > 1:
+		slog.Info("tmdb episode match: several episodes on one air date, none by name", "tmdb_id", show, "air_date", ep.Aired)
+	}
+	return 0, 0, nil
+}
+
 // MatchTVDBEpisodeCtx finds TheTVDB's copy of an episode resolved through
 // TMDB, in this order: TMDB's link to it, the air date (unique, or the one
 // with the same name), the anime list's season and offsets, the same numbers
-// in the aired order (when the air dates don't contradict). nil when there is
-// no match: a guess is worse than no image.
-func MatchTVDBEpisodeCtx(ctx context.Context, tvdb *TVDBClient, m *IDMappings, r *ResolvedID, renumbered bool) (*TVDBEpisode, error) {
+// in the aired order (both air dates known and equal; TMDB's season number
+// read as TheTVDB's, else as its position). nil when there is no match: a
+// guess is worse than no image.
+func MatchTVDBEpisodeCtx(ctx context.Context, tvdb *TVDBClient, m *IDMappings, r *ResolvedID) (*TVDBEpisode, error) {
 	ep := r.Episode
 	if tvdb == nil || ep == nil {
 		return nil, nil
@@ -359,14 +481,14 @@ func MatchTVDBEpisodeCtx(ctx context.Context, tvdb *TVDBClient, m *IDMappings, r
 			return e, nil
 		}
 	}
-	e, err := tvdb.TVDBEpisodeCtx(ctx, show, "default", ep.SeasonNumber, ep.EpisodeNumber, renumbered)
+	e, err := tvdb.TVDBEpisodeCtx(ctx, show, "default", ep.SeasonNumber, ep.EpisodeNumber, false)
 	if err != nil {
 		if isIDNotFound(err) {
 			return nil, nil
 		}
 		return nil, err
 	}
-	if e != nil && airDate != "" && e.Aired != "" && e.Aired != airDate {
+	if e == nil || airDate == "" || e.Aired != airDate {
 		return nil, nil
 	}
 	return e, nil

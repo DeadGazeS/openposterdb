@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	neturl "net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -67,7 +68,9 @@ func (r *TVDBRecord) SeasonNumbers(order string) []uint32 {
 // EpisodesCtx lists a series' episodes in an order (TheTVDB's season types:
 // default, official, dvd, absolute, …) filtered by season and episode number
 // (0 = any) or air date ("" = any; YYYY-MM-DD). Cached like the records; a
-// series TheTVDB doesn't know is an IDNotFound.
+// series TheTVDB doesn't know is an IDNotFound. The episodes are a copy of
+// the cached list, like those of EpisodeCtx and TVDBEpisodeCtx: a caller
+// changing one never changes the cache.
 func (c *TVDBClient) EpisodesCtx(ctx context.Context, seriesID uint64, order string, season, episode uint32, airDate string) ([]TVDBEpisode, error) {
 	if c == nil {
 		return nil, apperr.NewOther("TVDB client not configured")
@@ -89,7 +92,7 @@ func (c *TVDBClient) EpisodesCtx(ctx context.Context, seriesID uint64, order str
 	key := "episodes" + path
 	if v, ok := c.records.Get(key); ok {
 		if eps, ok := v.([]TVDBEpisode); ok {
-			return eps, nil
+			return slices.Clone(eps), nil
 		}
 		return nil, apperr.NewIDNotFound("TVDB " + path)
 	}
@@ -112,7 +115,7 @@ func (c *TVDBClient) EpisodesCtx(ctx context.Context, seriesID uint64, order str
 		eps = []TVDBEpisode{}
 	}
 	c.records.Set(key, eps, 1)
-	return eps, nil
+	return slices.Clone(eps), nil
 }
 
 // EpisodeCtx returns the episode record /episodes/{id} (cached).
@@ -123,7 +126,8 @@ func (c *TVDBClient) EpisodeCtx(ctx context.Context, id uint64) (*TVDBEpisode, e
 	key := fmt.Sprintf("episode/%d", id)
 	if v, ok := c.records.Get(key); ok {
 		if e, ok := v.(*TVDBEpisode); ok {
-			return e, nil
+			cp := *e
+			return &cp, nil
 		}
 		return nil, apperr.NewIDNotFound("TVDB " + key)
 	}
@@ -141,7 +145,8 @@ func (c *TVDBClient) EpisodeCtx(ctx context.Context, id uint64) (*TVDBEpisode, e
 		return nil, apperr.NewIDNotFound("TVDB " + key)
 	}
 	c.records.Set(key, out.Data, 1)
-	return out.Data, nil
+	cp := *out.Data
+	return &cp, nil
 }
 
 // TVDBEpisodeCtx finds one episode of a series by its number in an order,

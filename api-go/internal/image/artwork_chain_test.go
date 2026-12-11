@@ -144,7 +144,6 @@ func TestFetchBaseArtwork_OriginalLanguageFirst(t *testing.T) {
 	}
 }
 
-
 // The language decides before the source order: the preferred language is
 // asked of every source, then English and the original language (in the
 // checkbox's order), and only then each source's own fallbacks.

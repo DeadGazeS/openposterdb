@@ -229,6 +229,21 @@ func (c *MemCache) DeleteTitle(key string) {
 	}
 }
 
+// PeekTitle returns the values of one title's entries (the keys DeleteTitle
+// removes), without touching their recency.
+func (c *MemCache) PeekTitle(key string) []any {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var out []any
+	now := time.Now()
+	for k, e := range c.entries {
+		if (k == key || strings.HasPrefix(k, key) && (k[len(key)] == '_' || k[len(key)] == '@')) && !c.expired(e, now) {
+			out = append(out, e.value)
+		}
+	}
+	return out
+}
+
 // Clear removes all entries.
 func (c *MemCache) Clear() {
 	c.mu.Lock()

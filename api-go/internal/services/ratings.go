@@ -758,9 +758,13 @@ var (
 
 // ratingsCacheKey is "tmdbID/mediaType" or "showID/episode/SsEe" (matching
 // the Rust ratings_cache). Titles without a TMDB id (IMDb-only targets) are
-// keyed by IMDb id — they all used to share "0/movie".
+// keyed by IMDb id — they all used to share "0/movie" — and so are episodes
+// TMDB doesn't have (they used to share "0/episode/S0E0").
 func ratingsCacheKey(q RatingsQuery) string {
 	if q.MediaType == "episode" {
+		if q.EpisodeShowTMDbID == 0 && q.IMDbID != nil && *q.IMDbID != "" {
+			return "imdb:" + *q.IMDbID + "/episode"
+		}
 		return fmt.Sprintf("%d/episode/S%dE%d", q.EpisodeShowTMDbID, q.EpisodeSeason, q.EpisodeEpisode)
 	}
 	if q.ResolvedTMDbID == 0 && q.IMDbID != nil && *q.IMDbID != "" {
@@ -957,7 +961,9 @@ func InvalidateTitleRatings(ids, ratings *MemCache, idType, idValue string) {
 		return
 	}
 	var targets []*ResolvedID
-	if v, ok := ids.Get(idType + "/" + idValue); ok {
+	// Every resolution of the id: an episode id is cached once per numbering
+	// (IDCacheKey).
+	for _, v := range ids.PeekTitle(idType + "/" + idValue) {
 		if e, ok := v.(idEntry); ok && e.resolved != nil {
 			targets = append(targets, e.resolved, e.resolved.RatingsTarget)
 		}
@@ -975,7 +981,13 @@ func InvalidateTitleRatings(ids, ratings *MemCache, idType, idValue string) {
 			ratings.Delete(ratingsCacheKey(RatingsQuery{ResolvedTMDbID: r.TMDbID, MediaType: mt, IMDbID: r.IMDbID}))
 		}
 		if ep := r.Episode; ep != nil {
-			ratings.Delete(ratingsCacheKey(RatingsQuery{MediaType: "episode", EpisodeShowTMDbID: ep.ShowTMDbID, EpisodeSeason: ep.SeasonNumber, EpisodeEpisode: ep.EpisodeNumber}))
+			// Same query as the render's (prepareRender): TMDB's numbers only
+			// for an episode TMDB has, else the IMDb id.
+			q := RatingsQuery{MediaType: "episode", IMDbID: r.IMDbID}
+			if ep.InTMDB {
+				q.EpisodeShowTMDbID, q.EpisodeSeason, q.EpisodeEpisode = ep.ShowTMDbID, ep.SeasonNumber, ep.EpisodeNumber
+			}
+			ratings.Delete(ratingsCacheKey(q))
 		}
 	}
 }

@@ -840,6 +840,10 @@ func ServeImage(p ServeParams) ([]byte, string, error) {
 	// the cache key on each invocation), so this guards both.
 	settingsCopy := *p.Settings
 	p.Settings = &settingsCopy
+	// The numbering the episode is resolved under, before the cache key:
+	// TheTVDB numbering needs a TheTVDB key, "renumbered" TheTVDB numbering.
+	p.Settings.EpisodeNumbering, p.Settings.SeasonsRenumbered = services.EffectiveEpisodeNumbering(
+		p.Settings.EpisodeNumbering, p.Settings.SeasonsRenumbered, p.TVDB != nil)
 
 	// Resolve badge direction/style defaults before cache key construction.
 	switch p.Kind {
@@ -1096,8 +1100,8 @@ func (p ServeParams) withTitleIdentity(resolved *services.ResolvedID) *services.
 func (p ServeParams) idClients() services.IDClients {
 	c := services.IDClients{TMDB: p.TMDB, Kitsu: p.Kitsu, AniList: p.AniList, Mappings: p.Mappings, TVDB: p.TVDB}
 	if p.Settings != nil {
-		c.EpisodeNumbering = p.Settings.EpisodeNumbering
-		c.SeasonsRenumbered = p.Settings.SeasonsRenumbered
+		c.EpisodeNumbering, c.SeasonsRenumbered = services.EffectiveEpisodeNumbering(
+			p.Settings.EpisodeNumbering, p.Settings.SeasonsRenumbered, p.TVDB != nil)
 	}
 	return c
 }

@@ -48,7 +48,7 @@ type ImageQuery struct {
 	TitleLogoKitsuMAL *bool   `json:"title_logo_kitsu_mal"`
 
 	// Episode numbering (episode ids).
-	EpisodeNumbering         *string `json:"episode_numbering"`
+	EpisodeNumbering  *string `json:"episode_numbering"`
 	SeasonsRenumbered *bool   `json:"episode_seasons_renumbered"`
 
 	// Legacy (Rust-era) aliases, mapped onto the current settings:

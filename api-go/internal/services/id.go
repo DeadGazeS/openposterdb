@@ -205,7 +205,11 @@ type tvDetails struct {
 	OriginalLanguage string  `json:"original_language"`
 	FirstAir         *string `json:"first_air_date"`
 	Name             *string `json:"name"`
-	ExternalIDs      *struct {
+	Seasons          []struct {
+		SeasonNumber uint32 `json:"season_number"`
+		AirDate      string `json:"air_date"`
+	} `json:"seasons"`
+	ExternalIDs *struct {
 		IMDbID *string `json:"imdb_id"`
 		TVDBID *uint64 `json:"tvdb_id"`
 	} `json:"external_ids"`
