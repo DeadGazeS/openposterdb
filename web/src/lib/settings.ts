@@ -102,6 +102,10 @@ export interface RenderSettings {
   original_lang_first?: boolean
   /** When Kitsu/MAL (no language tag) answer: first round only when ranked first (default), every round, or last round only. */
   kitsu_mal_round?: 'top' | 'all' | 'last'
+  /** How episode ids' season/episode numbers are counted: tmdb (default) or tvdb-<order>. */
+  episode_numbering?: string
+  /** TheTVDB year seasons: the requested season is always the season's position. */
+  episode_seasons_renumbered?: boolean
   /** Add the title logo on textless posters. */
   title_logo?: boolean
   title_logo_position?: 'auto' | 'top' | 'center' | 'bottom'

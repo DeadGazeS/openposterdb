@@ -112,7 +112,7 @@ function position(key: string): number {
           <TooltipContent class="max-w-sm text-left space-y-1.5" data-testid="artwork-sources-info-content">
             <p>The first source that has an image is used; otherwise the next one is tried.</p>
             <p><strong>Kitsu and MAL are only used for anime.</strong> They only have posters and backdrops; for logos and episode images they are skipped. A title requested by <code>kitsu:</code> or <code>mal:</code> id can use them directly. A title requested by IMDb, TMDB or TVDB id can only use them if the anime mapping list links it to a Kitsu / MAL id. MAL images come from AniList.</p>
-            <p><strong>Episode images always come from TMDB.</strong> Fanart.tv, TheTVDB, Kitsu and MAL don't have them.</p>
+            <p><strong>Episode images come from TMDB, TheTVDB and Kitsu (anime)</strong>, in this order. Fanart.tv and MAL don't have them.</p>
             <p><strong>A source without a configured account is off.</strong> Saving leaves it out of the list; switch it on again once its key is set.</p>
           </TooltipContent>
         </Tooltip>

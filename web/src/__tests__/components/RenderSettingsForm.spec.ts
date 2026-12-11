@@ -495,6 +495,20 @@ describe('RenderSettingsForm', () => {
     expect(btn.attributes('aria-label')).toMatch(/^More about /)
   })
 
+  it('shows "Season numbers are renumbered" only with TheTVDB numbering and saves both', async () => {
+    let m = mountAndSave()
+    expect(m.wrapper.find('[data-testid="episode-numbering"]').exists()).toBe(true)
+    expect(m.wrapper.find('[data-testid="seasons-renumbered-checkbox"]').exists()).toBe(false)
+    await m.save()
+    expect(m.saveSettings).toHaveBeenCalledWith(expect.objectContaining({ episode_numbering: 'tmdb', episode_seasons_renumbered: false }))
+
+    m = mountAndSave({ episode_numbering: 'tvdb-dvd' })
+    await m.wrapper.find('[data-testid="seasons-renumbered-checkbox"]').setValue(true)
+    await flushPromises()
+    await m.save()
+    expect(m.saveSettings).toHaveBeenCalledWith(expect.objectContaining({ episode_numbering: 'tvdb-dvd', episode_seasons_renumbered: true }))
+  })
+
   it('saves the original-language option', async () => {
     const { wrapper, saveSettings, save } = mountAndSave()
     await wrapper.find('[data-testid="original-lang-first-checkbox"]').setValue(true)

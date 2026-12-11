@@ -259,7 +259,7 @@ watch(imageType, (newType) => {
   edgeInsetY.value = ''
   blur.value = 'default'
   // The artwork order is one global default shared by every type, so it
-  // persists across switches (episodes always come from TMDB and ignore it).
+  // persists across switches (episodes use only the sources with episode images).
   // Kitsu/MAL ids don't exist for logos and episodes: back to Auto.
   if (!idTypeChoices(newType).includes(idType.value)) idType.value = AUTO_ID_TYPE
 })

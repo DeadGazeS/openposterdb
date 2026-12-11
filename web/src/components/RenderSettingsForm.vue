@@ -142,6 +142,9 @@ const editEpisodeBadgeHeight = ref(props.settings.episode_badge_height ?? 100)
 const editEpisodeLogoSize = ref(props.settings.episode_logo_size ?? 100)
 const editEpisodeLayout = ref<ImageLayout>(parseLayout(props.settings.episode_layout, 'episode'))
 const editEpisodeBlur = ref(props.settings.episode_blur ?? false)
+const editEpisodeNumbering = ref<string>(props.settings.episode_numbering || 'tmdb')
+const editSeasonsRenumbered = ref(props.settings.episode_seasons_renumbered ?? false)
+const episodeNumberingIsTVDB = computed(() => editEpisodeNumbering.value.startsWith('tvdb-'))
 const editPosterBadgeShape = ref(props.settings.poster_badge_shape || 'r')
 const editLogoBadgeShape = ref(props.settings.logo_badge_shape || 'r')
 const editBackdropBadgeShape = ref(props.settings.backdrop_badge_shape || 'r')
@@ -199,6 +202,8 @@ function applySettings(s: RenderSettings) {
   editEpisodeBadgeHeight.value = s.episode_badge_height ?? 100
   editEpisodeLogoSize.value = s.episode_logo_size ?? 100
   editEpisodeBlur.value = s.episode_blur ?? false
+  editEpisodeNumbering.value = s.episode_numbering || 'tmdb'
+  editSeasonsRenumbered.value = s.episode_seasons_renumbered ?? false
   editPosterBadgeShape.value = s.poster_badge_shape || 'r'
   editLogoBadgeShape.value = s.logo_badge_shape || 'r'
   editBackdropBadgeShape.value = s.backdrop_badge_shape || 'r'
@@ -279,6 +284,8 @@ function editsSnapshot() {
     episode_logo_size: editEpisodeLogoSize.value,
     episode_layout: layoutToJSON(editEpisodeLayout.value),
     episode_blur: editEpisodeBlur.value,
+    episode_numbering: editEpisodeNumbering.value,
+    episode_seasons_renumbered: editSeasonsRenumbered.value,
     poster_badge_shape: editPosterBadgeShape.value,
     logo_badge_shape: editLogoBadgeShape.value,
     backdrop_badge_shape: editBackdropBadgeShape.value,
@@ -338,6 +345,8 @@ function settingsSnapshot(s: RenderSettings) {
     episode_logo_size: s.episode_logo_size ?? 100,
     episode_layout: layoutToJSON(parseLayout(s.episode_layout, 'episode')),
     episode_blur: s.episode_blur ?? false,
+    episode_numbering: s.episode_numbering || 'tmdb',
+    episode_seasons_renumbered: s.episode_seasons_renumbered ?? false,
     poster_badge_shape: s.poster_badge_shape || 'r',
     logo_badge_shape: s.logo_badge_shape || 'r',
     backdrop_badge_shape: s.backdrop_badge_shape || 'r',
@@ -451,6 +460,8 @@ async function save() {
       episode_logo_size: editEpisodeLogoSize.value,
       episode_layout: JSON.parse(JSON.stringify(editEpisodeLayout.value)),
       episode_blur: editEpisodeBlur.value,
+      episode_numbering: editEpisodeNumbering.value,
+      episode_seasons_renumbered: editSeasonsRenumbered.value,
       poster_badge_shape: editPosterBadgeShape.value,
       logo_badge_shape: editLogoBadgeShape.value,
       backdrop_badge_shape: editBackdropBadgeShape.value,
@@ -1175,6 +1186,42 @@ function toggleExclude(key: string, checked: boolean) {
           v-model:logo-size="editEpisodeLogoSize"
           v-model:blur="editEpisodeBlur"
         />
+        <div class="mt-4 space-y-3" data-testid="episode-numbering">
+          <div class="flex flex-wrap items-center gap-2">
+            <Label :for="inputId('episode-numbering')">Episode numbers are counted by</Label>
+            <Select v-model="editEpisodeNumbering">
+              <SelectTrigger :id="inputId('episode-numbering')" class="w-72" data-testid="episode-numbering-select">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="tmdb">TMDB</SelectItem>
+                <SelectItem value="tvdb-default">TheTVDB: Aired order</SelectItem>
+                <SelectItem value="tvdb-official">TheTVDB: Official order</SelectItem>
+                <SelectItem value="tvdb-dvd">TheTVDB: DVD order</SelectItem>
+                <SelectItem value="tvdb-absolute">TheTVDB: Absolute order</SelectItem>
+                <SelectItem value="tvdb-alternate">TheTVDB: Alternate order</SelectItem>
+                <SelectItem value="tvdb-regional">TheTVDB: Regional order</SelectItem>
+              </SelectContent>
+            </Select>
+            <InfoTip label="More about episode numbers" testid="episode-numbering-info">
+              <p>How the season and episode numbers in your requests are counted. Set this to the source your app or addon takes its episode list from.</p>
+              <p>An episode the chosen source doesn't have is looked up in the other one by the same numbers.</p>
+            </InfoTip>
+          </div>
+          <div v-if="episodeNumberingIsTVDB" class="flex items-center gap-2">
+            <Checkbox
+              :id="inputId('seasons-renumbered')"
+              :model-value="editSeasonsRenumbered"
+              data-testid="seasons-renumbered-checkbox"
+              @update:model-value="(v) => editSeasonsRenumbered = !!v"
+            />
+            <Label :for="inputId('seasons-renumbered')">Season numbers are renumbered</Label>
+            <InfoTip label="More about renumbered seasons" testid="seasons-renumbered-info">
+              <p><strong>Off:</strong> a season with exactly the requested number is used. If there is none, the season at that position is used (season 2 = the second season). Fits apps that send TheTVDB's season numbers unchanged, and most others.</p>
+              <p><strong>On:</strong> for shows whose seasons TheTVDB names by year (2015, 2016, …), the requested number is always the season's position: season 3 is the third season, whatever its name. Shows without year seasons are not affected. Turn this on if your app numbers year seasons 1, 2, 3, …</p>
+            </InfoTip>
+          </div>
+        </div>
       </TabsContent>
     </Tabs>
   </div>
