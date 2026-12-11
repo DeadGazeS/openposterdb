@@ -114,6 +114,15 @@ func HandleCDNImage(deps func() ImageDeps, registry CDNLookup) http.HandlerFunc 
 		if releaseDate == nil && d.DB != nil {
 			releaseDate, _ = services.ReadImageMetaCtx(r.Context(), d.DB, served.CacheKey)
 		}
-		writeImage(w, r, bytes, served.ContentType, cdnCacheControl(releaseDate, d.Config))
+		cacheControl := cdnCacheControl(releaseDate, d.Config)
+		// A render marked stale (made while a source was down, or due for a
+		// redo) is redone under the same /c/ URL: the edge must not keep it
+		// for the title's long lifetime.
+		if !d.Config.ExternalCacheOnly {
+			if marked, err := services.CacheIsStale(served.CachePath, 0); err == nil && marked {
+				cacheControl = cdnStaleCacheControl
+			}
+		}
+		writeImage(w, r, bytes, served.ContentType, cacheControl)
 	}
 }

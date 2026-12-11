@@ -250,3 +250,28 @@ func TestWithoutUnavailableArtwork(t *testing.T) {
 		}
 	}
 }
+
+// Without a TheTVDB key an episode's walk skips TheTVDB, so orders that
+// differ only there render alike and share the default key: a server
+// without a key (whose saved order drops TheTVDB) keeps its cached episodes.
+func TestArtworkOrderCacheSuffix_EpisodeWithoutTVDBKey(t *testing.T) {
+	for order, want := range map[string]string{
+		"t,f,v": "",
+		"t,f":   "",
+		"t":     "",
+		"v,t":   "",
+		"k,t":   ".aokt",
+		"k,t,v": ".aokt",
+		"v":     ".ao",
+	} {
+		s := RenderSettings{ArtworkOrder: order, TVDBUnavailable: true}
+		if got := ArtworkOrderCacheSuffix(&s, "episode"); got != want {
+			t.Errorf("%s: got %q, want %q", order, got, want)
+		}
+	}
+	// Other kinds are unchanged.
+	s := RenderSettings{ArtworkOrder: "t,f", TVDBUnavailable: true}
+	if got := ArtworkOrderCacheSuffix(&s, "poster"); got != ".aotf" {
+		t.Errorf("poster: got %q", got)
+	}
+}

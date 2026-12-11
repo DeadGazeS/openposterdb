@@ -26,8 +26,10 @@ type artworkResult struct {
 	TitleLogoSafe bool
 	// Source is the artwork source it came from: k, m, t, f or v.
 	Source string
-	// Degraded: a source ranked above Source failed (unreachable, 5xx,
-	// timeout) during the walk, so it may have had a better image.
+	// Degraded: a source failed (unreachable, 5xx, timeout) during the walk
+	// before Source was found: one ranked above it, or one that failed in an
+	// earlier round (textless pass, language round) and might have had a
+	// better image there.
 	Degraded bool
 }
 

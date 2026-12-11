@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"sort"
+	"strings"
 )
 
 // --- Cache key suffix construction ---
@@ -79,6 +80,12 @@ func layoutToken(l *ImageLayout) string {
 		fmt.Fprintf(h, "%s:%d:%d:%s;", side, slot.PerRow, slot.Rows, slot.Start)
 	}
 	fmt.Fprintf(h, "o:%s", l.FillOrder())
+	// Sides the stored order leaves out used to stay empty; they fill now, so
+	// such a layout gets a new token. Only when they hold badges: others
+	// render as before and keep theirs.
+	if u := l.unlistedFilledSides(); len(u) > 0 {
+		fmt.Fprintf(h, ";u:%s", strings.Join(u, ","))
+	}
 	if l.IsEven() {
 		fmt.Fprint(h, ";d:even") // only when set: existing tokens stay
 	}

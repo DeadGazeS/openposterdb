@@ -287,6 +287,11 @@ func HandleImage(deps func() ImageDeps, isFreeAPIKeyEnabled FreeKeyCheck) http.H
 // re-check cheap (304, no body).
 const directImageCacheControl = "public, max-age=3600, stale-while-revalidate=86400"
 
+// cdnStaleCacheControl is the lifetime of a /c/ URL whose render is marked
+// stale: as short as the redirect to it, so the redone render reaches the
+// edge soon.
+const cdnStaleCacheControl = "public, max-age=300"
+
 // cdnCacheControl is the lifetime of a /c/ URL, whose settings hash changes
 // with the settings: max-age follows the title's age
 // (services.ComputeCDNMaxAge: about a day for new releases, up to a year for

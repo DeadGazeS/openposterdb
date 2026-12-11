@@ -74,27 +74,23 @@ func (l *ImageLayout) SideCounts(n int) map[string]int {
 		}
 		return out
 	}
-	// Even: share what is left among the sides with room, the remainder to
-	// the first of them, until every badge has a place or every side is full.
+	// Even: one badge per side with room per pass, in fill order, until every
+	// badge has a place or every side is full. A full side drops out, so what
+	// it can't take is shared by the rest, and the first sides get the extras.
 	for n > 0 {
-		var open []string
+		placed := false
 		for _, side := range sides {
+			if n == 0 {
+				break
+			}
 			if out[side] < caps[side] {
-				open = append(open, side)
+				out[side]++
+				n--
+				placed = true
 			}
 		}
-		if len(open) == 0 {
+		if !placed {
 			break
-		}
-		share, extra := n/len(open), n%len(open)
-		for i, side := range open {
-			give := share
-			if i < extra {
-				give++
-			}
-			give = min(give, caps[side]-out[side])
-			out[side] += give
-			n -= give
 		}
 	}
 	for side, k := range out {
@@ -140,17 +136,50 @@ func (l *ImageLayout) IsEmpty() bool {
 	return l == nil || l.Total() == 0
 }
 
-// OrderOrDefault returns the fill order, falling back to the default.
+// OrderOrDefault returns the fill order, falling back to the default. Sides
+// the stored order leaves out come last, in default order: they count towards
+// Total, so they fill too.
 func (l *ImageLayout) OrderOrDefault() []string {
 	if l == nil || len(l.Order) == 0 {
 		return DefaultFillOrder
 	}
-	return l.Order
+	out := make([]string, 0, len(SideNames))
+	for _, s := range l.Order {
+		if containsString(SideNames, s) && !containsString(out, s) {
+			out = append(out, s)
+		}
+	}
+	for _, s := range DefaultFillOrder {
+		if !containsString(out, s) {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
-// FillOrder returns a valid order string (comma-separated side names).
+// unlistedFilledSides lists the sides holding badges that the stored order
+// leaves out (filled after the listed ones), in fill order.
+func (l *ImageLayout) unlistedFilledSides() []string {
+	if l == nil || len(l.Order) == 0 {
+		return nil
+	}
+	var out []string
+	for _, s := range l.OrderOrDefault() {
+		if !containsString(l.Order, s) && l.SideSlot(s).Count() > 0 {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// FillOrder is the stored order as a comma-separated string (the default
+// when none is stored), as the cache token has always hashed it; sides it
+// leaves out are not added (see unlistedFilledSides).
 func (l *ImageLayout) FillOrder() string {
-	return strings.Join(l.OrderOrDefault(), ",")
+	if l == nil || len(l.Order) == 0 {
+		return strings.Join(DefaultFillOrder, ",")
+	}
+	return strings.Join(l.Order, ",")
 }
 
 // SetFillOrder parses a comma-separated side order, keeping only valid sides.

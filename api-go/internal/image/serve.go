@@ -844,6 +844,8 @@ func ServeImage(p ServeParams) ([]byte, string, error) {
 	// TheTVDB numbering needs a TheTVDB key, "renumbered" TheTVDB numbering.
 	p.Settings.EpisodeNumbering, p.Settings.SeasonsRenumbered = services.EffectiveEpisodeNumbering(
 		p.Settings.EpisodeNumbering, p.Settings.SeasonsRenumbered, p.TVDB != nil)
+	// Without a TheTVDB key the episode walk skips it: the cache key too.
+	p.Settings.TVDBUnavailable = p.TVDB == nil
 
 	// Resolve badge direction/style defaults before cache key construction.
 	switch p.Kind {

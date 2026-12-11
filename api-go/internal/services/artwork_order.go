@@ -213,8 +213,9 @@ func (s *RenderSettings) FanartPrimary() bool {
 //
 // Only sources that can serve the kind count, so reordering the others leaves
 // those keys alone: Kitsu/MAL have no logos; episodes come from TMDB, TheTVDB
-// and Kitsu only (no Fanart.tv or MAL), and the default order adds nothing for
-// them either. Every source off ("none") is a token for every kind.
+// and Kitsu only (no Fanart.tv or MAL; TheTVDB only with a key), and the
+// default order adds nothing for them either. Every source off ("none") is a
+// token for every kind.
 func ArtworkOrderCacheSuffix(s *RenderSettings, kind string) string {
 	if isArtworkOrderNone(s.ArtworkOrder) {
 		return ".aonone"
@@ -223,11 +224,15 @@ func ArtworkOrderCacheSuffix(s *RenderSettings, kind string) string {
 	if kind == "episode" {
 		var ep []string
 		for _, o := range order {
-			if o == ArtworkTMDB || o == ArtworkTVDB || o == ArtworkKitsu {
+			if o == ArtworkTMDB || o == ArtworkKitsu || o == ArtworkTVDB && !s.TVDBUnavailable {
 				ep = append(ep, o)
 			}
 		}
-		if strings.Join(ep, ",") == ArtworkTMDB+","+ArtworkTVDB {
+		def := ArtworkTMDB + "," + ArtworkTVDB
+		if s.TVDBUnavailable {
+			def = ArtworkTMDB
+		}
+		if strings.Join(ep, ",") == def {
 			return ""
 		}
 		return ".ao" + strings.Join(ep, "")

@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -236,5 +238,51 @@ func TestImageRoute_RejectsInvalidIDForm(t *testing.T) {
 	}
 	if n := calls.Load(); n != 0 {
 		t.Fatalf("%d upstream calls for invalid ids", n)
+	}
+}
+
+// A render marked stale (made while a source was down, or due for a redo)
+// must not be kept by the edge for the title's long max-age: the /c/ URL
+// doesn't change when the render is redone.
+func TestCDNRoute_StaleMarkedRenderShortLived(t *testing.T) {
+	deps, apiKey := newCDNFlowDeps(t)
+	get := func() ImageDeps { return deps }
+	mux := http.NewServeMux()
+	mux.HandleFunc("/c/{hash}/{rest...}", HandleCDNImage(get, deps.CDNHashes))
+	mux.HandleFunc("/{apiKey}/{rest...}", HandleImage(get, func() (bool, error) { return false, nil }))
+
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/"+apiKey+"/imdb/poster-default/tt0111161.jpg", nil))
+	if rec.Code != http.StatusFound {
+		t.Fatalf("authed URL: got %d want 302", rec.Code)
+	}
+	waitBackgroundIdle(t)
+	loc := rec.Header().Get("Location")
+
+	fresh := httptest.NewRecorder()
+	mux.ServeHTTP(fresh, httptest.NewRequest(http.MethodGet, loc, nil))
+	if got := fresh.Header().Get("Cache-Control"); got == cdnStaleCacheControl {
+		t.Fatalf("a current render gets the long lifetime, Cache-Control = %q", got)
+	}
+
+	marked := 0
+	filepath.WalkDir(deps.Config.CacheDir, func(path string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() && strings.HasSuffix(path, ".jpg") {
+			if services.MarkCacheStale(path) == nil {
+				marked++
+			}
+		}
+		return nil
+	})
+	if marked == 0 {
+		t.Fatal("no cached render to mark")
+	}
+	stale := httptest.NewRecorder()
+	mux.ServeHTTP(stale, httptest.NewRequest(http.MethodGet, loc, nil))
+	if stale.Code != http.StatusOK {
+		t.Fatalf("CDN URL: got %d want 200", stale.Code)
+	}
+	if got := stale.Header().Get("Cache-Control"); got != cdnStaleCacheControl {
+		t.Errorf("stale-marked render: Cache-Control = %q, want %q", got, cdnStaleCacheControl)
 	}
 }

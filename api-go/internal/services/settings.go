@@ -176,6 +176,11 @@ type RenderSettings struct {
 	// Never stored and not part of any cache key.
 	LangRound string `json:"-"`
 
+	// TVDBUnavailable is set by ServeImage on its copy of the settings when
+	// the server has no TheTVDB key: the episode walk then skips TheTVDB, so
+	// the episode cache key leaves it out. Never stored.
+	TVDBUnavailable bool `json:"-"`
+
 	// TitleLogo adds the title's logo to a textless poster (Textless on).
 	// TitleLogoPosition is auto/top/center/bottom, TitleLogoSize the logo
 	// width as a percentage of the poster width (40-90).
