@@ -165,16 +165,39 @@ func TestArtworkOrderCacheSuffix_OnlySourcesTheKindCanUse(t *testing.T) {
 	if got := ArtworkOrderCacheSuffix(&s, "poster"); got != ".aokmtfv" {
 		t.Errorf("poster: %q", got)
 	}
-	// Kitsu/MAL serve no logos and episodes come from TMDB: same keys as t,f,v.
+	// Kitsu/MAL serve no logos: same key as t,f,v.
 	if got := ArtworkOrderCacheSuffix(&s, "logo"); got != "" {
 		t.Errorf("logo: %q", got)
 	}
-	if got := ArtworkOrderCacheSuffix(&s, "episode"); got != "" {
+	// Episodes come from TMDB, TheTVDB and Kitsu; Fanart.tv and MAL don't count.
+	if got := ArtworkOrderCacheSuffix(&s, "episode"); got != ".aoktv" {
 		t.Errorf("episode: %q", got)
 	}
 	s.ArtworkOrder = "k,v,t"
 	if got := ArtworkOrderCacheSuffix(&s, "logo"); got != ".aovt" {
 		t.Errorf("logo with another general order: %q", got)
+	}
+}
+
+// An episode's image depends on the order of TMDB, TheTVDB and Kitsu, so
+// orders that differ there must not share a cache entry. Orders that only
+// move Fanart.tv or MAL keep the default key (existing entries stay valid).
+func TestArtworkOrderCacheSuffix_EpisodeOrder(t *testing.T) {
+	for order, want := range map[string]string{
+		"t,f,v":   "",
+		"f,t,v":   "",
+		"t,v,f,m": "",
+		"v,t":     ".aovt",
+		"v,f,t":   ".aovt",
+		"t":       ".aot",
+		"v":       ".aov",
+		"k,t,v":   ".aoktv",
+		"m":       ".ao",
+	} {
+		s := RenderSettings{ArtworkOrder: order}
+		if got := ArtworkOrderCacheSuffix(&s, "episode"); got != want {
+			t.Errorf("%s: got %q, want %q", order, got, want)
+		}
 	}
 }
 
