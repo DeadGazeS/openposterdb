@@ -205,8 +205,10 @@ test.describe('settings', () => {
     // Track every poster preview request so we can assert the debounced refetch.
     const previewLayouts: (string | null)[] = []
     page.on('request', (req) => {
+      // Previews send their settings as a POST body.
       if (req.url().includes('/api/admin/preview/poster')) {
-        previewLayouts.push(new URL(req.url()).searchParams.get('layout'))
+        const body = req.postDataJSON() as Record<string, unknown> | null
+        previewLayouts.push(typeof body?.layout === 'string' ? body.layout : null)
       }
     })
 
@@ -253,27 +255,36 @@ test.describe('settings', () => {
     await expect(page.getByTestId('poster-label-style-select')).toContainText('Text')
   })
 
-  test('episode numbering and renumbered seasons persist after save and reload', async ({ page }) => {
+  // The e2e backend has no TheTVDB key: TheTVDB numbering is stored (here
+  // through the API) but can't be picked, and "renumbered" is saved off
+  // once TMDB numbering is chosen.
+  test('episode numbering without a TheTVDB key', async ({ page, request }) => {
+    const { token } = await (await request.post('/api/auth/login', {
+      data: { username: 'admin', password: 'testpassword123' },
+    })).json()
+    const auth = { Authorization: `Bearer ${token}` }
+    expect((await request.put('/api/admin/settings', {
+      headers: auth,
+      data: { episode_numbering: 'tvdb-dvd', episode_seasons_renumbered: true },
+    })).ok()).toBe(true)
+
     await goToImage(page)
-    await page.getByTestId('form-tab-episode').click()
-    await expect(page.getByTestId('seasons-renumbered-checkbox')).toHaveCount(0)
-
-    await selectOption(page, page.getByTestId('episode-numbering-select'), 'TheTVDB: DVD order')
-    await page.getByTestId('seasons-renumbered-checkbox').click()
-    await page.getByTestId('save-settings-button').click()
-    await expect(page.locator('text=Saved')).toBeVisible({ timeout: 5000 })
-
     await page.reload()
-    await expect(page.getByTestId('page-title')).toContainText('Image')
     await page.getByTestId('form-tab-episode').click()
     await expect(page.getByTestId('episode-numbering-select')).toContainText('TheTVDB: DVD order')
     await expect(page.getByTestId('seasons-renumbered-checkbox')).toHaveAttribute('data-state', 'checked')
+    await expect(page.getByTestId('episode-numbering-no-key')).toBeVisible()
 
-    // It describes TheTVDB's seasons: switching to TMDB turns it off.
-    await selectOption(page, page.getByTestId('episode-numbering-select'), 'TMDB')
+    await page.getByTestId('episode-numbering-select').click()
+    await expect(page.getByRole('option', { name: 'TheTVDB: Aired order', exact: true })).toBeDisabled()
+    await page.getByRole('option', { name: 'TMDB', exact: true }).click()
     await expect(page.getByTestId('seasons-renumbered-checkbox')).toHaveCount(0)
-    await selectOption(page, page.getByTestId('episode-numbering-select'), 'TheTVDB: DVD order')
-    await expect(page.getByTestId('seasons-renumbered-checkbox')).toHaveAttribute('data-state', 'unchecked')
+    await page.getByTestId('save-settings-button').click()
+    await expect(page.locator('text=Saved')).toBeVisible({ timeout: 5000 })
+
+    const saved = await (await request.get('/api/admin/settings', { headers: auth })).json()
+    expect(saved.episode_numbering).toBe('tmdb')
+    expect(saved.episode_seasons_renumbered).toBe(false)
   })
 
   test('layout fill order and even distribution persist after save and reload', async ({ page }) => {
