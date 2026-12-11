@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { parseLayout } from '@/lib/layout'
+import { fullFillOrder, parseLayout } from '@/lib/layout'
 
 describe('parseLayout', () => {
   // The server sends unused sides as Go zero values (start ""). Kept as-is,
@@ -38,5 +38,13 @@ describe('parseLayout', () => {
       'poster',
     )
     expect([l.top.start, l.right.start, l.bottom.start, l.left.start]).toEqual(['r', 'b', 'l', 't'])
+  })
+
+  it('keeps even distribution and completes a partial fill order', () => {
+    const l = parseLayout('{"bottom":{"per_row":3,"rows":1,"start":"c"},"order":["top"],"distribute":"even"}', 'poster')
+    expect(l.distribute).toBe('even')
+    expect(parseLayout('{"distribute":"zigzag"}', 'poster').distribute).toBeUndefined()
+    expect(fullFillOrder(['top', 'top', 'nope'])).toEqual(['top', 'bottom', 'left', 'right'])
+    expect(fullFillOrder(undefined)).toEqual(['bottom', 'top', 'left', 'right'])
   })
 })

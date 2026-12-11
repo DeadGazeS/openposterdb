@@ -10,6 +10,8 @@ export interface ImageLayout {
   bottom: SideSlot
   left: SideSlot
   order: string[]
+  /** How fewer badges than the sides hold are spread: in fill order (default) or evenly. */
+  distribute?: 'order' | 'even'
 }
 
 export const DEFAULT_FILL_ORDER = ['bottom', 'top', 'left', 'right']
@@ -66,7 +68,15 @@ function normalizeLayout(l: unknown, kind: string): ImageLayout {
     bottom: normalizeSlot(o.bottom, def.bottom, 'bottom'),
     left: normalizeSlot(o.left, def.left, 'left'),
     order: Array.isArray(o.order) && (o.order as unknown[]).length ? (o.order as string[]) : [...DEFAULT_FILL_ORDER],
+    ...(o.distribute === 'even' ? { distribute: 'even' as const } : {}),
   }
+}
+
+/** The fill order as a full ranking of the four sides (unlisted sides last, in default order). */
+export function fullFillOrder(order: string[] | undefined): string[] {
+  const out = (order ?? []).filter((s, i, a) => DEFAULT_FILL_ORDER.includes(s) && a.indexOf(s) === i)
+  for (const s of DEFAULT_FILL_ORDER) if (!out.includes(s)) out.push(s)
+  return out
 }
 
 type Side = 'top' | 'right' | 'bottom' | 'left'

@@ -45,4 +45,22 @@ describe('LayoutEditor', () => {
     await w.find('[data-testid="poster-bottom-rows"]').setValue('42')
     expect(model.value.bottom.rows).toBe(10)
   })
+
+  // The fill order is a ranking of all four sides; moving one swaps it with
+  // its neighbour (a partial stored order lists the rest after it).
+  it('reorders the fill order with the arrow buttons', async () => {
+    const model = ref(layout())
+    const w = mount(LayoutEditor, {
+      props: { modelValue: model.value, kind: 'poster', testPrefix: 'poster', 'onUpdate:modelValue': (v: ImageLayout) => (model.value = v) },
+    })
+    expect(w.findAll('[data-testid^="poster-fill-order-"][data-testid$="-up"]').length).toBe(4)
+    expect(w.find('[data-testid="poster-fill-order-bottom-up"]').attributes('disabled')).toBeDefined()
+    await w.find('[data-testid="poster-fill-order-top-up"]').trigger('click')
+    expect(model.value.order).toEqual(['top', 'bottom', 'left', 'right'])
+  })
+
+  it('offers the distribution choice', () => {
+    const w = mount(LayoutEditor, { props: { modelValue: layout(), kind: 'poster', testPrefix: 'poster' } })
+    expect(w.find('[data-testid="poster-distribute"]').exists()).toBe(true)
+  })
 })
