@@ -503,7 +503,7 @@ func resolveKitsuMalCtx(ctx context.Context, cache *services.MemCache, idType se
 	switch idType {
 	case services.IDTypeKitsu:
 		if useKitsu {
-			return services.ResolveIDCachedCtx(ctx, cache, idType, idValue, clients)
+			return resolveKitsuMalDirect(ctx, cache, idType, idValue, clients)
 		}
 		// UseKitsu=false: try to find an IMDb/TMDB equivalent via the
 		// offline anime list.
@@ -520,7 +520,7 @@ func resolveKitsuMalCtx(ctx context.Context, cache *services.MemCache, idType se
 		}
 	case services.IDTypeMAL:
 		if useMAL {
-			return services.ResolveIDCachedCtx(ctx, cache, idType, idValue, clients)
+			return resolveKitsuMalDirect(ctx, cache, idType, idValue, clients)
 		}
 		// UseMAL=false: try the offline anime list for an IMDb/TMDB cross-ref.
 		if malID, parseErr := strconv.ParseUint(idValue, 10, 64); parseErr == nil && malID > 0 {
@@ -538,7 +538,46 @@ func resolveKitsuMalCtx(ctx context.Context, cache *services.MemCache, idType se
 	// Fallback: direct Kitsu/MAL. Per the user's spec: "Even if disabled,
 	// Kitsu / MAL may still be used when a imdb / tmdb / tvdb key can't be
 	// found" — same call, semantically the user's last-resort path.
-	return services.ResolveIDCachedCtx(ctx, cache, idType, idValue, clients)
+	return resolveKitsuMalDirect(ctx, cache, idType, idValue, clients)
+}
+
+// resolveKitsuMalDirect resolves a kitsu:/mal: id at Kitsu / AniList. When
+// that source is down (unreachable, 5xx, timeout), the offline anime list's
+// IMDb / TMDB equivalent stands in, marked Degraded (redone once the source
+// is back) — instead of an error image.
+func resolveKitsuMalDirect(ctx context.Context, cache *services.MemCache, idType services.IDType, idValue string, clients services.IDClients) (*services.ResolvedID, error) {
+	r, err := services.ResolveIDCachedCtx(ctx, cache, idType, idValue, clients)
+	if err == nil || apperr.UpstreamFailureStatus(err) == 0 || clients.Mappings == nil {
+		return r, err
+	}
+	var t services.IDType
+	var v string
+	ok := false
+	switch idType {
+	case services.IDTypeKitsu:
+		if id, perr := strconv.ParseUint(idValue, 10, 64); perr == nil && id > 0 {
+			if a, found := clients.Mappings.AnimeByKitsu(id); found {
+				t, v, ok = standardIDFor(a)
+			}
+		}
+	case services.IDTypeMAL:
+		if id, perr := strconv.ParseUint(idValue, 10, 64); perr == nil && id > 0 {
+			if a, found := clients.Mappings.AnimeByMAL(id); found {
+				t, v, ok = standardIDFor(a)
+			}
+		}
+	}
+	if !ok {
+		return nil, err
+	}
+	std, stdErr := services.ResolveIDCachedCtx(ctx, cache, t, v, clients)
+	if stdErr != nil {
+		return nil, err
+	}
+	slog.Info("kitsu/mal source unavailable; served through the anime list", "id", idType.String()+"/"+idValue, "as", t.String()+"/"+v, "error", err)
+	out := *std // the cached resolver result is never mutated
+	out.Degraded = true
+	return &out, nil
 }
 
 // imdbForMAL returns the IMDb id of a MAL anime from the offline anime
@@ -1203,6 +1242,10 @@ func (p ServeParams) renderArtwork(resolved *services.ResolvedID, badges []servi
 	if textlessFound && p.Settings.TitleLogoActive(p.Kind) {
 		titleLogo, titleLogoFailed = p.fetchTitleLogo(resolved, imageSize)
 	}
+	// A render made while a source was down (the id resolved through a
+	// fallback, or a source ranked above the artwork's failed) is kept like
+	// one without its title logo: marked stale and redone later, not final.
+	degraded := titleLogoFailed || artwork.Degraded || resolved.Degraded
 
 	// Render badges onto the artwork, at most RENDER_CONCURRENCY at a time
 	// (the slot is taken after the upstream fetch, so a slow download never
@@ -1226,11 +1269,11 @@ func (p ServeParams) renderArtwork(resolved *services.ResolvedID, badges []servi
 	if !p.ExternalCacheOnly {
 		if err := services.WriteCache(cachePath, rendered); err != nil {
 			slog.Warn("failed to write image cache", "cache_key", cacheKey, "error", err)
-		} else if titleLogoFailed {
+		} else if degraded {
 			_ = services.MarkCacheStale(cachePath)
 		}
 	}
-	if titleLogoFailed {
+	if degraded {
 		// Refreshed for the logo later, not on the next request: its lookup
 		// failed just now, and a refresh that fails it again would re-mark
 		// the file and run the whole walk on every request. Backs off like a
@@ -1264,7 +1307,7 @@ func (p ServeParams) renderArtwork(resolved *services.ResolvedID, badges []servi
 	// Cross-ID cache writes (fire-and-forget, logged on failure). Not for a
 	// render that lacks its title logo: the copies wouldn't be marked for the
 	// retry, so other id forms render on their own instead.
-	if !titleLogoFailed {
+	if !degraded {
 		p.writeCrossIDCache(resolved, badges, rendered, available, artwork.Source, textChecked, started)
 	}
 

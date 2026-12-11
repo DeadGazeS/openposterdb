@@ -26,6 +26,9 @@ type artworkResult struct {
 	TitleLogoSafe bool
 	// Source is the artwork source it came from: k, m, t, f or v.
 	Source string
+	// Degraded: a source ranked above Source failed (unreachable, 5xx,
+	// timeout) during the walk, so it may have had a better image.
+	Degraded bool
 }
 
 // fetchBaseArtwork downloads the artwork to render on; see fetchBaseArtworkEx.
@@ -98,7 +101,7 @@ func (p ServeParams) fetchBaseArtworkEx(resolved *services.ResolvedID, imageSize
 						continue
 					}
 					if b, _ := ask(rp, src, false); b != nil {
-						return artworkResult{Bytes: b, Source: src}, nil
+						return artworkResult{Bytes: b, Source: src, Degraded: len(down) > 0}, nil
 					}
 				}
 			}
@@ -112,7 +115,7 @@ func (p ServeParams) fetchBaseArtworkEx(resolved *services.ResolvedID, imageSize
 					// carry the title logo, and only when asked for.
 					safe = verdict == services.TextVerdictClean && p.Settings.TitleLogoKitsuMAL
 				}
-				return artworkResult{Bytes: b, Textless: textlessOnly, TitleLogoSafe: safe, Source: src}, nil
+				return artworkResult{Bytes: b, Textless: textlessOnly, TitleLogoSafe: safe, Source: src, Degraded: len(down) > 0}, nil
 			}
 		}
 	}
@@ -120,7 +123,7 @@ func (p ServeParams) fetchBaseArtworkEx(resolved *services.ResolvedID, imageSize
 	if p.Settings.ArtworkEnabled(services.ArtworkTMDB) && target.TMDbID != 0 {
 		b, err := defaultTmdbArtworkCtx(p.Context, p.TMDB, p.CacheDir, p.ExternalCacheOnly, p.ImageStaleSecs, target, p.Kind, imageSize)
 		if b != nil {
-			return artworkResult{Bytes: b, Source: services.ArtworkTMDB}, nil
+			return artworkResult{Bytes: b, Source: services.ArtworkTMDB, Degraded: len(down) > 0}, nil
 		}
 		if err != nil {
 			lastErr = err

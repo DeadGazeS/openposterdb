@@ -143,6 +143,11 @@ type ResolvedID struct {
 	TitleKey      string
 	RatingsTarget *ResolvedID
 	Episode       *EpisodeInfo
+
+	// Degraded: resolved through a fallback because the id's own source
+	// failed (TMDB down for a tmdb id); cached only briefly
+	// (idNotFoundTTL), and renders made from it are redone later.
+	Degraded bool
 }
 
 // IDClients bundles the per-source resolver clients. TMDB is required (the
@@ -289,6 +294,13 @@ func ResolveIDCtx(ctx context.Context, idType IDType, idValue string, clients ID
 		return backfillSeriesTVDB(r, clients.Mappings), err
 	case IDTypeTMDB:
 		r, err := resolveTMDBCtx(ctx, idValue, clients.TMDB)
+		if err != nil && apperr.UpstreamFailureStatus(err) != 0 {
+			// TMDB down: the offline lists name the title's TheTVDB id.
+			if fb := resolveTMDBViaTVDBCtx(ctx, idValue, clients); fb != nil {
+				slog.Info("TMDB unavailable; tmdb id resolved through the lists and TheTVDB", "id", idValue, "error", err)
+				return fb, nil
+			}
+		}
 		return backfillSeriesTVDB(fillIDsFromLists(r, clients.Mappings), clients.Mappings), err
 	case IDTypeTVDB:
 		return resolveTVDBWithFallbacksCtx(ctx, idValue, clients)
@@ -354,7 +366,7 @@ func ResolveIDCachedCtx(ctx context.Context, cache *MemCache, idType IDType, idV
 		resolved, err := ResolveIDCtx(fctx, idType, idValue, clients)
 		if err == nil {
 			now := time.Now()
-			cache.Set(key, idEntry{resolved: resolved, refreshAfter: now.Add(idRefreshAfter), fetched: now}, 1)
+			cache.Set(key, idEntry{resolved: resolved, refreshAfter: now.Add(idRefreshAge(resolved)), fetched: now}, 1)
 		} else if isIDNotFound(err) {
 			cache.Set(key, idMiss{err: err, until: time.Now().Add(idNotFoundTTL)}, 1)
 		}
@@ -370,6 +382,15 @@ func ResolveIDCachedCtx(ctx context.Context, cache *MemCache, idType IDType, idV
 // the background (it is still served meanwhile); the cache's TTL is the hard
 // limit.
 var idRefreshAfter = time.Hour
+
+// idRefreshAge is when a resolution is refreshed: a degraded one (made
+// through a fallback while its source was down) soon.
+func idRefreshAge(r *ResolvedID) time.Duration {
+	if r != nil && r.Degraded {
+		return idNotFoundTTL
+	}
+	return idRefreshAfter
+}
 
 type idEntry struct {
 	resolved     *ResolvedID
@@ -397,7 +418,7 @@ func refreshIDInBackground(cache *MemCache, key, flightKey string, idType IDType
 			resolved, err := ResolveIDCtx(fctx, idType, idValue, clients)
 			now := time.Now()
 			if err == nil {
-				cache.Set(key, idEntry{resolved: resolved, refreshAfter: now.Add(idRefreshAfter), fetched: now}, 1)
+				cache.Set(key, idEntry{resolved: resolved, refreshAfter: now.Add(idRefreshAge(resolved)), fetched: now}, 1)
 				return resolved, nil
 			}
 			if isIDNotFound(err) {
@@ -1195,4 +1216,60 @@ func derefUint64(v *uint64) uint64 {
 		return 0
 	}
 	return *v
+}
+
+// resolveTMDBViaTVDBCtx resolves a tmdb movie-/series- id while TMDB is down:
+// the offline lists give its TheTVDB (and IMDb) id, TheTVDB its record. The
+// result keeps the TMDB id (title key, later TMDB artwork) and is Degraded.
+// nil when the lists don't know it or TheTVDB can't help.
+func resolveTMDBViaTVDBCtx(ctx context.Context, idValue string, clients IDClients) *ResolvedID {
+	if clients.Mappings == nil || clients.TVDB == nil {
+		return nil
+	}
+	kind, raw := MediaTypeMovie, ""
+	if rest, ok := strings.CutPrefix(idValue, "movie-"); ok {
+		raw = rest
+	} else if rest, ok := strings.CutPrefix(idValue, "series-"); ok {
+		kind, raw = MediaTypeTV, rest
+	}
+	tmdbID, err := strconv.ParseUint(raw, 10, 64)
+	if err != nil || tmdbID == 0 {
+		return nil
+	}
+	e, ok := clients.Mappings.Lookup(kind, IDTypeTMDB, raw)
+	if !ok {
+		return nil
+	}
+	tvdbID := e.TVDB
+	if tvdbID == 0 && e.IMDb != "" {
+		if id, err := clients.TVDB.RemoteIDCtx(ctx, e.IMDb, kind); err == nil {
+			tvdbID = id
+		}
+	}
+	if tvdbID == 0 {
+		return nil
+	}
+	var rec *TVDBRecord
+	if kind == MediaTypeMovie {
+		rec, err = clients.TVDB.MovieCtx(ctx, tvdbID)
+	} else {
+		rec, err = clients.TVDB.SeriesCtx(ctx, tvdbID)
+	}
+	if err != nil {
+		return nil
+	}
+	out := &ResolvedID{TMDbID: tmdbID, TVDBID: &tvdbID, MediaType: kind, Title: titleOf(&rec.Name, nil), Degraded: true}
+	switch {
+	case e.IMDb != "":
+		imdb := e.IMDb
+		out.IMDbID = &imdb
+	case rec.IMDbID != "":
+		imdb := rec.IMDbID
+		out.IMDbID = &imdb
+	}
+	if rec.ReleaseDate != "" {
+		d := rec.ReleaseDate
+		out.ReleaseDate = &d
+	}
+	return out
 }

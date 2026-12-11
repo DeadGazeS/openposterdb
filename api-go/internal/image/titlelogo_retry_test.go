@@ -75,3 +75,31 @@ func TestRenderArtwork_TitleLogoFailureBacksOff(t *testing.T) {
 		t.Fatalf("a render without its title logo was copied to other id forms: %v", alt)
 	}
 }
+
+// A render made while a source ranked above the artwork's was down is
+// treated the same way: backed off, redone later, not copied.
+func TestRenderArtwork_SourceDownIsRedoneLater(t *testing.T) {
+	loadTestFont(t)
+	db := newServeTestDB(t)
+	cacheDir := t.TempDir()
+	p := serveParams(t, db, cacheDir)
+	client := &http.Client{Transport: &logoDownStub{tmdbStub{poster: SamplePosterPNG}}}
+	p.TMDB = services.NewTmdbClient("test-key", client)
+	p.Fanart = services.NewFanartClient([]string{"k"}, client)
+	p.Settings = &services.RenderSettings{ImageSource: "t", ArtworkOrder: "f,t", Lang: "en"}
+	if _, _, err := ServeImage(p); err != nil {
+		t.Fatalf("render: %v", err)
+	}
+	var key string
+	if err := db.QueryRow(`SELECT cache_key FROM image_meta WHERE cache_key LIKE 'imdb/%'`).Scan(&key); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { refreshFailures.succeeded(key) })
+	if !refreshFailures.blocked(key, time.Now()) {
+		t.Fatal("a render made while Fanart.tv was down must be redone later")
+	}
+	time.Sleep(200 * time.Millisecond)
+	if alt, _ := filepath.Glob(filepath.Join(cacheDir, "posters", "tmdb", "*")); len(alt) != 0 {
+		t.Fatalf("a degraded render was copied to other id forms: %v", alt)
+	}
+}

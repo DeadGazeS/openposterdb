@@ -31,14 +31,14 @@ func (p ServeParams) episodeArtwork(resolved *services.ResolvedID, imageSize ser
 			b, err = p.kitsuEpisodeArtwork(resolved)
 		}
 		if b != nil {
-			return artworkResult{Bytes: b, Source: src}, nil
+			return artworkResult{Bytes: b, Source: src, Degraded: lastErr != nil}, nil
 		}
 		lastErr = noteUpstreamFailure(lastErr, err)
 	}
 	if p.Settings.ArtworkEnabled(services.ArtworkTMDB) && p.TMDB != nil {
 		b, err := defaultTmdbArtworkCtx(p.Context, p.TMDB, p.CacheDir, p.ExternalCacheOnly, p.ImageStaleSecs, resolved, p.Kind, imageSize)
 		if b != nil {
-			return artworkResult{Bytes: b, Source: services.ArtworkTMDB}, nil
+			return artworkResult{Bytes: b, Source: services.ArtworkTMDB, Degraded: lastErr != nil}, nil
 		}
 		lastErr = noteUpstreamFailure(lastErr, err)
 	}
