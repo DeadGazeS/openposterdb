@@ -38,6 +38,71 @@ type ImageLayout struct {
 	Bottom SideSlot `json:"bottom"`
 	Left   SideSlot `json:"left"`
 	Order  []string `json:"order"`
+	// Distribute is how fewer badges than the sides hold are spread:
+	// "" (in order: each side fills up before the next) or DistributeEven
+	// (as evenly as the sides allow, extra badges to the first sides in
+	// Order). Badges keep their rating order either way.
+	Distribute string `json:"distribute,omitempty"`
+}
+
+// DistributeEven spreads badges evenly over the sides (ImageLayout.Distribute).
+const DistributeEven = "even"
+
+// IsEven reports whether the layout spreads badges evenly.
+func (l *ImageLayout) IsEven() bool { return l != nil && l.Distribute == DistributeEven }
+
+// SideCounts says how many of n badges each side shows, in fill order.
+func (l *ImageLayout) SideCounts(n int) map[string]int {
+	out := map[string]int{}
+	var sides []string
+	caps := map[string]int{}
+	for _, side := range l.OrderOrDefault() {
+		if slot := l.SideSlot(side); slot != nil && slot.Count() > 0 {
+			if _, dup := caps[side]; !dup {
+				sides = append(sides, side)
+				caps[side] = int(slot.Count())
+			}
+		}
+	}
+	if !l.IsEven() {
+		for _, side := range sides {
+			k := min(caps[side], n)
+			if k > 0 {
+				out[side] = k
+			}
+			n -= k
+		}
+		return out
+	}
+	// Even: share what is left among the sides with room, the remainder to
+	// the first of them, until every badge has a place or every side is full.
+	for n > 0 {
+		var open []string
+		for _, side := range sides {
+			if out[side] < caps[side] {
+				open = append(open, side)
+			}
+		}
+		if len(open) == 0 {
+			break
+		}
+		share, extra := n/len(open), n%len(open)
+		for i, side := range open {
+			give := share
+			if i < extra {
+				give++
+			}
+			give = min(give, caps[side]-out[side])
+			out[side] += give
+			n -= give
+		}
+	}
+	for side, k := range out {
+		if k == 0 {
+			delete(out, side)
+		}
+	}
+	return out
 }
 
 // SideNames lists the four sides in a canonical order.
@@ -191,6 +256,9 @@ func ValidateLayout(l *ImageLayout) error {
 		if !c.slot.IsOff() && !validStart(c.side, c.slot.Start) {
 			return fmt.Errorf("invalid %s start position '%s'", c.side, c.slot.Start)
 		}
+	}
+	if l.Distribute != "" && l.Distribute != "order" && l.Distribute != DistributeEven {
+		return fmt.Errorf("distribute must be \"order\" or \"even\"")
 	}
 	return nil
 }

@@ -51,7 +51,7 @@ func layoutEqual(a, b *ImageLayout) bool {
 	if a.Top != b.Top || a.Right != b.Right || a.Bottom != b.Bottom || a.Left != b.Left {
 		return false
 	}
-	return sameStrings(a.Order, b.Order)
+	return sameStrings(a.Order, b.Order) && a.IsEven() == b.IsEven()
 }
 
 func sameStrings(a, b []string) bool {
@@ -79,6 +79,9 @@ func layoutToken(l *ImageLayout) string {
 		fmt.Fprintf(h, "%s:%d:%d:%s;", side, slot.PerRow, slot.Rows, slot.Start)
 	}
 	fmt.Fprintf(h, "o:%s", l.FillOrder())
+	if l.IsEven() {
+		fmt.Fprint(h, ";d:even") // only when set: existing tokens stay
+	}
 	return fmt.Sprintf("%x", h.Sum(nil))[:8]
 }
 

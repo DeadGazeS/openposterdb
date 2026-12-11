@@ -79,22 +79,19 @@ func renderSideBlock(badges []*image.RGBA, perRow, rows int, spacing, rowSpacing
 	return img
 }
 
-// distributeLayout assigns badge images to sides according to the layout's fill
-// order, each side consuming up to its capacity (per-row × rows) from the
-// preference-ordered list.
+// distributeLayout assigns badge images to sides in the layout's fill order:
+// each side takes the next run of the preference-ordered list, as many as
+// ImageLayout.SideCounts gives it (filling up in order, or evenly).
 func distributeLayout(badgeImages []*image.RGBA, layout *services.ImageLayout) map[string][]*image.RGBA {
 	bySide := make(map[string][]*image.RGBA)
+	counts := layout.SideCounts(len(badgeImages))
 	remaining := badgeImages
 	for _, side := range layout.OrderOrDefault() {
-		slot := layout.SideSlot(side)
-		if slot == nil {
+		n := counts[side]
+		if n <= 0 || len(remaining) == 0 || bySide[side] != nil {
 			continue
 		}
-		cap := int(slot.Count())
-		if cap <= 0 || len(remaining) == 0 {
-			continue
-		}
-		n := min(cap, len(remaining))
+		n = min(n, len(remaining))
 		bySide[side] = remaining[:n]
 		remaining = remaining[n:]
 	}
