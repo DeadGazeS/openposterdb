@@ -145,6 +145,11 @@ const editEpisodeBlur = ref(props.settings.episode_blur ?? false)
 const editEpisodeNumbering = ref<string>(props.settings.episode_numbering || 'tmdb')
 const editSeasonsRenumbered = ref(props.settings.episode_seasons_renumbered ?? false)
 const episodeNumberingIsTVDB = computed(() => editEpisodeNumbering.value.startsWith('tvdb-'))
+// "Season numbers are renumbered" describes TheTVDB's seasons: off under TMDB.
+watch(episodeNumberingIsTVDB, (tvdb) => {
+  if (!tvdb) editSeasonsRenumbered.value = false
+})
+const savedSeasonsRenumbered = () => episodeNumberingIsTVDB.value && editSeasonsRenumbered.value
 const editPosterBadgeShape = ref(props.settings.poster_badge_shape || 'r')
 const editLogoBadgeShape = ref(props.settings.logo_badge_shape || 'r')
 const editBackdropBadgeShape = ref(props.settings.backdrop_badge_shape || 'r')
@@ -285,7 +290,7 @@ function editsSnapshot() {
     episode_layout: layoutToJSON(editEpisodeLayout.value),
     episode_blur: editEpisodeBlur.value,
     episode_numbering: editEpisodeNumbering.value,
-    episode_seasons_renumbered: editSeasonsRenumbered.value,
+    episode_seasons_renumbered: savedSeasonsRenumbered(),
     poster_badge_shape: editPosterBadgeShape.value,
     logo_badge_shape: editLogoBadgeShape.value,
     backdrop_badge_shape: editBackdropBadgeShape.value,
@@ -346,7 +351,7 @@ function settingsSnapshot(s: RenderSettings) {
     episode_layout: layoutToJSON(parseLayout(s.episode_layout, 'episode')),
     episode_blur: s.episode_blur ?? false,
     episode_numbering: s.episode_numbering || 'tmdb',
-    episode_seasons_renumbered: s.episode_seasons_renumbered ?? false,
+    episode_seasons_renumbered: (s.episode_seasons_renumbered ?? false) && (s.episode_numbering || 'tmdb').startsWith('tvdb-'),
     poster_badge_shape: s.poster_badge_shape || 'r',
     logo_badge_shape: s.logo_badge_shape || 'r',
     backdrop_badge_shape: s.backdrop_badge_shape || 'r',
@@ -461,7 +466,7 @@ async function save() {
       episode_layout: JSON.parse(JSON.stringify(editEpisodeLayout.value)),
       episode_blur: editEpisodeBlur.value,
       episode_numbering: editEpisodeNumbering.value,
-      episode_seasons_renumbered: editSeasonsRenumbered.value,
+      episode_seasons_renumbered: savedSeasonsRenumbered(),
       poster_badge_shape: editPosterBadgeShape.value,
       logo_badge_shape: editLogoBadgeShape.value,
       backdrop_badge_shape: editBackdropBadgeShape.value,
@@ -1195,12 +1200,12 @@ function toggleExclude(key: string, checked: boolean) {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="tmdb">TMDB</SelectItem>
-                <SelectItem value="tvdb-default">TheTVDB: Aired order</SelectItem>
-                <SelectItem value="tvdb-official">TheTVDB: Official order</SelectItem>
-                <SelectItem value="tvdb-dvd">TheTVDB: DVD order</SelectItem>
-                <SelectItem value="tvdb-absolute">TheTVDB: Absolute order</SelectItem>
-                <SelectItem value="tvdb-alternate">TheTVDB: Alternate order</SelectItem>
-                <SelectItem value="tvdb-regional">TheTVDB: Regional order</SelectItem>
+                <SelectItem value="tvdb-default" :disabled="!currentSettings.tvdb_available">TheTVDB: Aired order</SelectItem>
+                <SelectItem value="tvdb-official" :disabled="!currentSettings.tvdb_available">TheTVDB: Official order</SelectItem>
+                <SelectItem value="tvdb-dvd" :disabled="!currentSettings.tvdb_available">TheTVDB: DVD order</SelectItem>
+                <SelectItem value="tvdb-absolute" :disabled="!currentSettings.tvdb_available">TheTVDB: Absolute order</SelectItem>
+                <SelectItem value="tvdb-alternate" :disabled="!currentSettings.tvdb_available">TheTVDB: Alternate order</SelectItem>
+                <SelectItem value="tvdb-regional" :disabled="!currentSettings.tvdb_available">TheTVDB: Regional order</SelectItem>
               </SelectContent>
             </Select>
             <InfoTip label="More about episode numbers" testid="episode-numbering-info">
@@ -1208,6 +1213,9 @@ function toggleExclude(key: string, checked: boolean) {
               <p>An episode the chosen source doesn't have is looked up in the other one by the same numbers.</p>
             </InfoTip>
           </div>
+          <p v-if="!currentSettings.tvdb_available" class="text-sm text-muted-foreground" data-testid="episode-numbering-no-key">
+            TheTVDB numbering needs a TheTVDB key; without one, episodes are counted by TMDB.
+          </p>
           <div v-if="episodeNumberingIsTVDB" class="flex items-center gap-2">
             <Checkbox
               :id="inputId('seasons-renumbered')"

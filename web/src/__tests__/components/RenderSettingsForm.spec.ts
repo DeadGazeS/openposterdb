@@ -509,6 +509,19 @@ describe('RenderSettingsForm', () => {
     expect(m.saveSettings).toHaveBeenCalledWith(expect.objectContaining({ episode_numbering: 'tvdb-dvd', episode_seasons_renumbered: true }))
   })
 
+  // "Season numbers are renumbered" describes TheTVDB's seasons: under TMDB
+  // numbering it is saved off, even when it was stored on.
+  it('saves "Season numbers are renumbered" off under TMDB numbering', async () => {
+    const m = mountAndSave({ episode_numbering: 'tmdb', episode_seasons_renumbered: true })
+    await m.save()
+    expect(m.saveSettings).toHaveBeenCalledWith(expect.objectContaining({ episode_numbering: 'tmdb', episode_seasons_renumbered: false }))
+  })
+
+  it('notes that TheTVDB numbering needs a TheTVDB key', () => {
+    expect(mountForm({ tvdb_available: false }).find('[data-testid="episode-numbering-no-key"]').exists()).toBe(true)
+    expect(mountForm({ tvdb_available: true }).find('[data-testid="episode-numbering-no-key"]').exists()).toBe(false)
+  })
+
   it('saves the original-language option', async () => {
     const { wrapper, saveSettings, save } = mountAndSave()
     await wrapper.find('[data-testid="original-lang-first-checkbox"]').setValue(true)

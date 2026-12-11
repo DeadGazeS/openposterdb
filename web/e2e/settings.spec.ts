@@ -268,6 +268,12 @@ test.describe('settings', () => {
     await page.getByTestId('form-tab-episode').click()
     await expect(page.getByTestId('episode-numbering-select')).toContainText('TheTVDB: DVD order')
     await expect(page.getByTestId('seasons-renumbered-checkbox')).toHaveAttribute('data-state', 'checked')
+
+    // It describes TheTVDB's seasons: switching to TMDB turns it off.
+    await selectOption(page, page.getByTestId('episode-numbering-select'), 'TMDB')
+    await expect(page.getByTestId('seasons-renumbered-checkbox')).toHaveCount(0)
+    await selectOption(page, page.getByTestId('episode-numbering-select'), 'TheTVDB: DVD order')
+    await expect(page.getByTestId('seasons-renumbered-checkbox')).toHaveAttribute('data-state', 'unchecked')
   })
 
   test('layout fill order and even distribution persist after save and reload', async ({ page }) => {
