@@ -252,4 +252,36 @@ test.describe('settings', () => {
 
     await expect(page.getByTestId('poster-label-style-select')).toContainText('Text')
   })
+
+  test('episode numbering and renumbered seasons persist after save and reload', async ({ page }) => {
+    await goToImage(page)
+    await page.getByTestId('form-tab-episode').click()
+    await expect(page.getByTestId('seasons-renumbered-checkbox')).toHaveCount(0)
+
+    await selectOption(page, page.getByTestId('episode-numbering-select'), 'TheTVDB: DVD order')
+    await page.getByTestId('seasons-renumbered-checkbox').click()
+    await page.getByTestId('save-settings-button').click()
+    await expect(page.locator('text=Saved')).toBeVisible({ timeout: 5000 })
+
+    await page.reload()
+    await expect(page.getByTestId('page-title')).toContainText('Image')
+    await page.getByTestId('form-tab-episode').click()
+    await expect(page.getByTestId('episode-numbering-select')).toContainText('TheTVDB: DVD order')
+    await expect(page.getByTestId('seasons-renumbered-checkbox')).toHaveAttribute('data-state', 'checked')
+  })
+
+  test('layout fill order and even distribution persist after save and reload', async ({ page }) => {
+    await goToImage(page)
+    await page.getByTestId('form-tab-poster').click()
+    await page.getByTestId('poster-fill-order-top-up').click()
+    await selectOption(page, page.getByTestId('poster-distribute'), 'Spread evenly over the sides')
+    await page.getByTestId('save-settings-button').click()
+    await expect(page.locator('text=Saved')).toBeVisible({ timeout: 5000 })
+
+    await page.reload()
+    await expect(page.getByTestId('page-title')).toContainText('Image')
+    await page.getByTestId('form-tab-poster').click()
+    await expect(page.getByTestId('poster-fill-order').locator('li').first()).toContainText('Top')
+    await expect(page.getByTestId('poster-distribute')).toContainText('Spread evenly')
+  })
 })

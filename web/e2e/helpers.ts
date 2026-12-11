@@ -23,6 +23,8 @@ export async function resetGlobalSettings(request: APIRequestContext, token: str
       artwork_order: 't,f,v',
       original_lang_first: false,
       kitsu_mal_round: 'top',
+      episode_numbering: 'tmdb',
+      episode_seasons_renumbered: false,
       title_logo: false,
       title_logo_position: 'auto',
       title_logo_size: 70,

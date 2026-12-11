@@ -136,3 +136,27 @@ func TestWithTitleIdentity_TVDBOnlyEpisode(t *testing.T) {
 		t.Errorf("TMDB episode key %q", k)
 	}
 }
+
+// Anime: Kitsu's episode thumbnail, found through the anime list's season
+// and offset (TheTVDB S1E15 = the second entry's episode 3).
+func TestEpisodeArtwork_KitsuThumbnail(t *testing.T) {
+	m := services.NewIDMappings(nil, "")
+	if err := m.LoadAnimeList([]byte(`[
+	 {"kitsu_id":1,"tvdb_id":500,"type":"TV","season":{"tvdb":1}},
+	 {"kitsu_id":2,"tvdb_id":500,"type":"TV","season":{"tvdb":1},"episode_offset":{"tvdb":12}}]`)); err != nil {
+		t.Fatal(err)
+	}
+	stub := &episodeStub{kitsuThumb: "https://media.kitsu.app/episodes/thumbnails/3/original.jpg"}
+	p := episodeParams(t, stub, "k,t")
+	p.Mappings = m
+	r := &services.ResolvedID{MediaType: services.MediaTypeEpisode, Episode: &services.EpisodeInfo{ShowTVDBID: 500, TVDBSeason: 1, TVDBEpisode: 15}}
+	res, err := p.fetchBaseArtworkEx(r, services.ImageSizeMedium)
+	if err != nil || string(res.Bytes) != "kitsu:/episodes/thumbnails/3/original.jpg" || res.Source != services.ArtworkKitsu {
+		t.Fatalf("got %q source=%q err=%v, want Kitsu's thumbnail", res.Bytes, res.Source, err)
+	}
+	// Not an anime the list knows: Kitsu is skipped.
+	r.Episode.ShowTVDBID = 999
+	if _, err := p.fetchBaseArtworkEx(r, services.ImageSizeMedium); !services.IsIDNotFound(err) {
+		t.Fatalf("non-anime: err=%v, want not found", err)
+	}
+}
