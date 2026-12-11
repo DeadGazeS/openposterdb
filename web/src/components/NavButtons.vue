@@ -21,7 +21,7 @@ withDefaults(defineProps<{ primaryLabel?: string; primaryTo?: string }>(), {
     </Button>
     <Button as-child variant="outline" size="lg">
       <a
-        href="https://github.com/PNRxA/openposterdb"
+        href="https://github.com/DeadGazeS/openposterdb"
         target="_blank"
         rel="noopener noreferrer"
       >
