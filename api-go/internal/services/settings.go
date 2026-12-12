@@ -136,6 +136,24 @@ type RenderSettings struct {
 	BackdropBadgeAlpha     BadgeAlpha     `json:"backdrop_badge_alpha"`
 	EpisodeBadgeAlpha      BadgeAlpha     `json:"episode_badge_alpha"`
 
+	// Landscape* are the settings of the landscape image kind (a 16:9
+	// backdrop that prefers one with the title as text), one per Backdrop*
+	// field with the same type and default.
+	LandscapeRatingsLimit   int32          `json:"landscape_ratings_limit"`
+	LandscapeBadgeStyle     BadgeStyle     `json:"landscape_badge_style"`
+	LandscapeLabelStyle     LabelStyle     `json:"landscape_label_style"`
+	LandscapeTextSize       ScalePercent   `json:"landscape_text_size"`
+	LandscapeBadgeSize      ScalePercent   `json:"landscape_badge_size"`
+	LandscapeBadgeWidth     ScalePercent   `json:"landscape_badge_width"`
+	LandscapeBadgeHeight    ScalePercent   `json:"landscape_badge_height"`
+	LandscapeLogoSize       ScalePercent   `json:"landscape_logo_size"`
+	LandscapeLayout         ImageLayout    `json:"landscape_layout"`
+	LandscapeBadgeDirection BadgeDirection `json:"landscape_badge_direction"`
+	LandscapeEdgeInsetX     int32          `json:"landscape_edge_inset_x"`
+	LandscapeEdgeInsetY     int32          `json:"landscape_edge_inset_y"`
+	LandscapeBadgeShape     BadgeShape     `json:"landscape_badge_shape"`
+	LandscapeBadgeAlpha     BadgeAlpha     `json:"landscape_badge_alpha"`
+
 	// UseKitsu enables the Kitsu resolver in the resolveKitsuMalCtx
 	// chain (image/serve.go). When false, imdb:{kitsu_id} paths skip the
 	// kitsu fallback entirely — but explicit kitsu:N URL forms still resolve
@@ -270,6 +288,21 @@ func DefaultRenderSettings() RenderSettings {
 		LogoBadgeAlpha:         DefaultBadgeAlpha(),
 		BackdropBadgeAlpha:     DefaultBadgeAlpha(),
 		EpisodeBadgeAlpha:      DefaultBadgeAlpha(),
+		// Landscape: the backdrop defaults.
+		LandscapeRatingsLimit:   5,
+		LandscapeBadgeStyle:     BadgeStyleLogoTB,
+		LandscapeLabelStyle:     LabelStyleOfficial,
+		LandscapeTextSize:       DefaultScalePercent(),
+		LandscapeBadgeSize:      DefaultScalePercent(),
+		LandscapeBadgeWidth:     DefaultScalePercent(),
+		LandscapeBadgeHeight:    DefaultScalePercent(),
+		LandscapeLogoSize:       DefaultScalePercent(),
+		LandscapeLayout:         DefaultLayout("landscape"),
+		LandscapeBadgeDirection: BadgeDirectionDefault,
+		LandscapeEdgeInsetX:     0,
+		LandscapeEdgeInsetY:     0,
+		LandscapeBadgeShape:     BadgeShapeRounded,
+		LandscapeBadgeAlpha:     DefaultBadgeAlpha(),
 	}
 }
 
@@ -283,6 +316,10 @@ func (s *RenderSettings) LogoAppearance() BadgeAppearance {
 
 func (s *RenderSettings) BackdropAppearance() BadgeAppearance {
 	return BadgeAppearance{Shape: s.BackdropBadgeShape, Alpha: s.BackdropBadgeAlpha, Width: s.BackdropBadgeWidth, Height: s.BackdropBadgeHeight}
+}
+
+func (s *RenderSettings) LandscapeAppearance() BadgeAppearance {
+	return BadgeAppearance{Shape: s.LandscapeBadgeShape, Alpha: s.LandscapeBadgeAlpha, Width: s.LandscapeBadgeWidth, Height: s.LandscapeBadgeHeight}
 }
 
 func (s *RenderSettings) EpisodeAppearance() BadgeAppearance {
@@ -366,6 +403,22 @@ func ParseGlobalRenderSettings(globals map[string]string) RenderSettings {
 		TitleLogoKitsuMAL:      boolOr(globals, "title_logo_kitsu_mal", defaults.TitleLogoKitsuMAL),
 		EpisodeNumbering:       ParseEpisodeNumbering(stringOr(globals, "episode_numbering", defaults.EpisodeNumbering)),
 		SeasonsRenumbered:      boolOr(globals, "episode_seasons_renumbered", defaults.SeasonsRenumbered),
+
+		// Landscape: as backdrop.
+		LandscapeRatingsLimit:   int32Or(globals, "landscape_ratings_limit", defaults.LandscapeRatingsLimit),
+		LandscapeBadgeStyle:     ParseBadgeStyleOr(stringOr(globals, "landscape_badge_style", string(defaults.LandscapeBadgeStyle)), defaults.LandscapeBadgeStyle),
+		LandscapeLabelStyle:     ParseLabelStyle(stringOr(globals, "landscape_label_style", string(defaults.LandscapeLabelStyle))),
+		LandscapeTextSize:       ClampScalePercent(int32Or(globals, "landscape_text_size", int32(defaults.LandscapeTextSize))),
+		LandscapeBadgeSize:      ClampScalePercent(int32Or(globals, "landscape_badge_size", int32(defaults.LandscapeBadgeSize))),
+		LandscapeBadgeWidth:     ClampScalePercent(int32Or(globals, "landscape_badge_width", int32(defaults.LandscapeBadgeWidth))),
+		LandscapeBadgeHeight:    ClampScalePercent(int32Or(globals, "landscape_badge_height", int32(defaults.LandscapeBadgeHeight))),
+		LandscapeLogoSize:       ClampScalePercent(int32Or(globals, "landscape_logo_size", int32(defaults.LandscapeLogoSize))),
+		LandscapeLayout:         UnmarshalLayout(stringOr(globals, "landscape_layout", ""), &defaults.LandscapeLayout),
+		LandscapeBadgeDirection: ParseBadgeDirectionOr(stringOr(globals, "landscape_badge_direction", string(defaults.LandscapeBadgeDirection)), defaults.LandscapeBadgeDirection),
+		LandscapeEdgeInsetX:     int32ClampOr(int32Or(globals, "landscape_edge_inset_x", defaults.LandscapeEdgeInsetX)),
+		LandscapeEdgeInsetY:     int32ClampOr(int32Or(globals, "landscape_edge_inset_y", defaults.LandscapeEdgeInsetY)),
+		LandscapeBadgeShape:     ParseBadgeShape(stringOr(globals, "landscape_badge_shape", string(defaults.LandscapeBadgeShape))),
+		LandscapeBadgeAlpha:     ClampBadgeAlpha(int32Or(globals, "landscape_badge_alpha", int32(defaults.LandscapeBadgeAlpha))),
 	}
 	if v, ok := globals["artwork_order"]; ok && NormalizeArtworkOrder(v) != "" {
 		s.ArtworkOrder = NormalizeArtworkOrder(v)
@@ -424,7 +477,7 @@ func int32ClampOr(v int32) int32 {
 type FieldSpec struct {
 	JSONName string // JSON tag value (e.g. "poster_badge_width")
 	GoName   string // RenderSettings struct field name (e.g. "PosterBadgeWidth")
-	Kind     string // "common" | "poster" | "logo" | "backdrop" | "episode" — informational
+	Kind     string // "common" | "poster" | "logo" | "backdrop" | "landscape" | "episode" — informational
 	GoType   string // category used to drive decode/serialise dispatch; see fieldType* constants
 }
 
@@ -436,7 +489,7 @@ const (
 	fieldTypeInt          = "int"           // plain int32 (validated separately by ValidateRenderSettings)
 	fieldTypeScalePercent = "scale_percent" // ScalePercent (needs ClampScalePercent on decode)
 	fieldTypeBadgeAlpha   = "badge_alpha"   // BadgeAlpha (needs ClampBadgeAlpha on decode)
-	fieldTypeEdgeInset    = "edge_inset"    // BackdropEdgeInsetX/Y (needs ClampEdgeInset on decode)
+	fieldTypeEdgeInset    = "edge_inset"    // Backdrop/LandscapeEdgeInsetX/Y (needs ClampEdgeInset on decode)
 	fieldTypeLayout       = "layout"        // ImageLayout (JSON object on wire, marshalled string in storage)
 	fieldTypeColors       = "colors"        // map[string]SourceColorSet (JSON object on wire, flat color_* keys in storage)
 )
@@ -479,6 +532,8 @@ func fieldKindFromName(name string) string {
 		return "logo"
 	case strings.HasPrefix(name, "Backdrop"):
 		return "backdrop"
+	case strings.HasPrefix(name, "Landscape"):
+		return "landscape"
 	case strings.HasPrefix(name, "Episode"):
 		return "episode"
 	}
@@ -496,7 +551,7 @@ func fieldTypeFromField(f reflect.StructField) string {
 		return fieldTypeBadgeAlpha
 	}
 	// Fall back to the underlying kind. Plain int32 with a BackdropEdgeInset*
-	// name needs ClampEdgeInset; other plain int32 fields (ratings_limit,
+	// or LandscapeEdgeInset* name needs ClampEdgeInset; other plain int32 fields (ratings_limit,
 	// *_ratings_limit) are direct and validated separately.
 	switch f.Type.Kind() {
 	case reflect.String:
@@ -504,7 +559,7 @@ func fieldTypeFromField(f reflect.StructField) string {
 	case reflect.Bool:
 		return fieldTypeBool
 	case reflect.Int32:
-		if strings.HasPrefix(f.Name, "BackdropEdgeInset") {
+		if strings.HasPrefix(f.Name, "BackdropEdgeInset") || strings.HasPrefix(f.Name, "LandscapeEdgeInset") {
 			return fieldTypeEdgeInset
 		}
 		return fieldTypeInt
@@ -718,6 +773,22 @@ func SettingsResponseMap(s *RenderSettings) map[string]any {
 		"backdrop_badge_alpha":     int32(s.BackdropBadgeAlpha),
 		"episode_badge_alpha":      int32(s.EpisodeBadgeAlpha),
 		"colors":                   EffectiveSourceColors(s),
+
+		// Landscape: as backdrop.
+		"landscape_ratings_limit":   s.LandscapeRatingsLimit,
+		"landscape_badge_style":     string(s.LandscapeBadgeStyle),
+		"landscape_label_style":     string(s.LandscapeLabelStyle),
+		"landscape_text_size":       int32(s.LandscapeTextSize),
+		"landscape_badge_size":      int32(s.LandscapeBadgeSize),
+		"landscape_badge_width":     int32(s.LandscapeBadgeWidth),
+		"landscape_badge_height":    int32(s.LandscapeBadgeHeight),
+		"landscape_logo_size":       int32(s.LandscapeLogoSize),
+		"landscape_layout":          mustMarshalLayout(&s.LandscapeLayout),
+		"landscape_badge_direction": string(s.LandscapeBadgeDirection),
+		"landscape_edge_inset_x":    s.LandscapeEdgeInsetX,
+		"landscape_edge_inset_y":    s.LandscapeEdgeInsetY,
+		"landscape_badge_shape":     string(s.LandscapeBadgeShape),
+		"landscape_badge_alpha":     int32(s.LandscapeBadgeAlpha),
 	}
 	m["episode_seasons_renumbered"] = s.SeasonsRenumbered
 	return m
@@ -747,13 +818,16 @@ func ValidateRenderSettings(s *RenderSettings) error {
 	if err := ValidateRatingsLimit(s.EpisodeRatingsLimit); err != nil {
 		return err
 	}
+	if err := ValidateRatingsLimit(s.LandscapeRatingsLimit); err != nil {
+		return err
+	}
 	if err := ValidateArtworkOrder(s.ArtworkOrder); err != nil {
 		return err
 	}
 	if s.TitleLogoSize < TitleLogoMinSize || s.TitleLogoSize > TitleLogoMaxSize {
 		return fmt.Errorf("title_logo_size must be between %d and %d", TitleLogoMinSize, TitleLogoMaxSize)
 	}
-	for _, layout := range []ImageLayout{s.PosterLayout, s.LogoLayout, s.BackdropLayout, s.EpisodeLayout} {
+	for _, layout := range []ImageLayout{s.PosterLayout, s.LogoLayout, s.BackdropLayout, s.LandscapeLayout, s.EpisodeLayout} {
 		if err := ValidateLayout(&layout); err != nil {
 			return err
 		}

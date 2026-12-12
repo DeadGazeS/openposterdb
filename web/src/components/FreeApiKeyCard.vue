@@ -55,7 +55,7 @@ onMounted(() => {
 // Auto (the default) works the id type out from the id, as the admin fetch
 // dialog does; a plain number is tried as TVDB, Kitsu, MAL in turn.
 const idType = ref<string>(AUTO_ID_TYPE)
-const imageType = ref<'poster' | 'logo' | 'backdrop' | 'episode'>('poster')
+const imageType = ref<'poster' | 'logo' | 'backdrop' | 'landscape' | 'episode'>('poster')
 const idValue = ref('tt0013442')
 const lang = ref('any')
 const imageSize = ref<'default' | 'small' | 'medium' | 'large' | 'verylarge'>('default')
@@ -82,7 +82,7 @@ watch(customArtworkOrder, (on) => {
 })
 const textless = ref('default')
 const posterFit = ref('default')
-// Backdrop-only edge insets (percent of dimension). Empty = use the server
+// Backdrop/landscape-only edge insets (percent of dimension). Empty = use the server
 // default; any entered value (including 0) is sent as an explicit override.
 // A number input's v-model yields a number (Vue coerces `type=number`), so the
 // ref holds string | number and `insetParam` normalises both.
@@ -99,10 +99,10 @@ const ratingsOrderChanged = computed(
 const fetchError = ref('')
 const fetchLoading = ref(false)
 const resultUrl = ref('')
-const resultImageType = ref<'poster' | 'logo' | 'backdrop' | 'episode'>('poster')
+const resultImageType = ref<'poster' | 'logo' | 'backdrop' | 'landscape' | 'episode'>('poster')
 
 const sizeOptions = computed(() => {
-  if (imageType.value === 'backdrop' || imageType.value === 'episode') {
+  if (imageType.value === 'backdrop' || imageType.value === 'landscape' || imageType.value === 'episode') {
     return [
       { value: 'default', label: 'Size: default' },
       { value: 'small', label: 'Small' },
@@ -162,6 +162,8 @@ const typeDefaults = computed(() => {
       return { badge_style: d.logo_badge_style, label_style: d.logo_label_style, text_size: d.logo_text_size, badge_size: d.logo_badge_size, logo_size: d.logo_logo_size, ratings_limit: d.logo_ratings_limit, badge_direction: null as string | null, badge_shape: d.logo_badge_shape, badge_alpha: d.logo_badge_alpha, layout: d.logo_layout }
     case 'backdrop':
       return { badge_style: d.backdrop_badge_style, label_style: d.backdrop_label_style, text_size: d.backdrop_text_size, badge_size: d.backdrop_badge_size, logo_size: d.backdrop_logo_size, ratings_limit: d.backdrop_ratings_limit, badge_direction: d.backdrop_badge_direction, badge_shape: d.backdrop_badge_shape, badge_alpha: d.backdrop_badge_alpha, layout: d.backdrop_layout }
+    case 'landscape':
+      return { badge_style: d.landscape_badge_style, label_style: d.landscape_label_style, text_size: d.landscape_text_size, badge_size: d.landscape_badge_size, logo_size: d.landscape_logo_size, ratings_limit: d.landscape_ratings_limit, badge_direction: d.landscape_badge_direction, badge_shape: d.landscape_badge_shape, badge_alpha: d.landscape_badge_alpha, layout: d.landscape_layout }
     case 'episode':
       return { badge_style: d.episode_badge_style, label_style: d.episode_label_style, text_size: d.episode_text_size, badge_size: d.episode_badge_size, logo_size: d.episode_logo_size, ratings_limit: d.episode_ratings_limit, badge_direction: d.episode_badge_direction, badge_shape: d.episode_badge_shape, badge_alpha: d.episode_badge_alpha, layout: d.episode_layout }
     default: // poster
@@ -343,7 +345,7 @@ const queryString = computed(() => {
     params.textless = setIf(textless.value, 'default')
     params.fit = setIf(posterFit.value, 'default')
   }
-  if (imageType.value === 'backdrop') {
+  if (imageType.value === 'backdrop' || imageType.value === 'landscape') {
     const ex = insetParam(edgeInsetX.value)
     if (ex !== null) params.edge_inset_x = ex
     const ey = insetParam(edgeInsetY.value)
@@ -362,7 +364,7 @@ const curlExample = computed(() => {
 
 const resultClass = computed(() => {
   if (resultImageType.value === 'logo') return 'max-w-[400px]'
-  if (resultImageType.value === 'backdrop' || resultImageType.value === 'episode') return 'max-w-[500px] rounded-lg shadow-lg'
+  if (resultImageType.value === 'backdrop' || resultImageType.value === 'landscape' || resultImageType.value === 'episode') return 'max-w-[500px] rounded-lg shadow-lg'
   return 'max-w-[200px] rounded-lg shadow-lg'
 })
 
@@ -645,7 +647,7 @@ async function handleFetch() {
               </SelectContent>
             </Select>
           </template>
-          <template v-if="imageType === 'backdrop'">
+          <template v-if="imageType === 'backdrop' || imageType === 'landscape'">
             <div class="flex items-center gap-2 flex-wrap">
               <Label for="free-edge-inset-x" class="text-xs text-muted-foreground shrink-0">Horizontal inset %</Label>
               <Input
@@ -654,8 +656,8 @@ async function handleFetch() {
                 type="number"
                 min="0"
                 max="50"
-                :placeholder="`default (${defaults?.backdrop_edge_inset_x ?? 0})`"
-                aria-label="Backdrop horizontal edge inset (percent of width, left/right positions)"
+                :placeholder="`default (${(imageType === 'landscape' ? defaults?.landscape_edge_inset_x : defaults?.backdrop_edge_inset_x) ?? 0})`"
+                aria-label="Backdrop and landscape horizontal edge inset (percent of width, left/right positions)"
                 class="bg-background flex-1 min-w-[120px]"
               />
             </div>
@@ -667,8 +669,8 @@ async function handleFetch() {
                 type="number"
                 min="0"
                 max="50"
-                :placeholder="`default (${defaults?.backdrop_edge_inset_y ?? 0})`"
-                aria-label="Backdrop vertical edge inset (percent of height, top/bottom positions)"
+                :placeholder="`default (${(imageType === 'landscape' ? defaults?.landscape_edge_inset_y : defaults?.backdrop_edge_inset_y) ?? 0})`"
+                aria-label="Backdrop and landscape vertical edge inset (percent of height, top/bottom positions)"
                 class="bg-background flex-1 min-w-[120px]"
               />
             </div>
@@ -749,6 +751,7 @@ async function handleFetch() {
               <SelectItem value="poster">Poster</SelectItem>
               <SelectItem value="logo">Logo</SelectItem>
               <SelectItem value="backdrop">Backdrop</SelectItem>
+              <SelectItem value="landscape">Landscape</SelectItem>
               <SelectItem value="episode">Episode</SelectItem>
             </SelectContent>
           </Select>

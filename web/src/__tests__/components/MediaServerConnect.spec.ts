@@ -24,6 +24,7 @@ describe('MediaServerConnect', () => {
 
     expect(wrapper.text()).toContain(`${window.location.origin}/${RAW_KEY}/imdb/poster-default/{imdb_id}.jpg`)
     expect(wrapper.text()).toContain(`${window.location.origin}/${RAW_KEY}/tmdb/backdrop-default/{type}-{tmdb_id}.jpg?imageSize=large`)
+    expect(wrapper.text()).toContain(`${window.location.origin}/${RAW_KEY}/tmdb/landscape-default/{type}-{tmdb_id}.jpg?imageSize=large`)
     expect(wrapper.text()).toContain(`${window.location.origin}/${RAW_KEY}/tmdb/logo-default/{type}-{tmdb_id}.png`)
     expect(wrapper.text()).toContain(`${window.location.origin}/${RAW_KEY}/imdb/episode-default/episode-{imdb_id}-S{season}E{episode}.jpg`)
   })

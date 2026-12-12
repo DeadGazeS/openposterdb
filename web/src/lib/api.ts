@@ -179,16 +179,17 @@ function previewBody(p: PreviewParams): Record<string, string | number> {
 
 // Per-kind endpoint config — the only thing that varies between kinds is
 // the URL path (plural form) and whether the image endpoint appends
-// "/image" (poster + episode) or not (logo + backdrop).
+// "/image" (poster + episode) or not (logo + backdrop + landscape).
 interface AdminImageEndpoints {
-  plural: string         // 'posters' | 'logos' | 'backdrops' | 'episodes'
-  imageSuffix: string    // '/image' for poster/episode, '' for logo/backdrop
+  plural: string         // 'posters' | 'logos' | 'backdrops' | 'landscapes' | 'episodes'
+  imageSuffix: string    // '/image' for poster/episode, '' for logo/backdrop/landscape
 }
 
 const ADMIN_IMAGE_ENDPOINTS: Record<ImageListKind, AdminImageEndpoints> = {
   poster:   { plural: 'posters',   imageSuffix: '/image' },
   logo:     { plural: 'logos',     imageSuffix: '' },
   backdrop: { plural: 'backdrops', imageSuffix: '' },
+  landscape: { plural: 'landscapes', imageSuffix: '' },
   episode:  { plural: 'episodes',  imageSuffix: '/image' },
 }
 
@@ -222,6 +223,7 @@ function makeAdminImageApi(cfg: AdminImageEndpoints): AdminImageApi {
 const POSTER_API = makeAdminImageApi(ADMIN_IMAGE_ENDPOINTS.poster)
 const LOGO_API = makeAdminImageApi(ADMIN_IMAGE_ENDPOINTS.logo)
 const BACKDROP_API = makeAdminImageApi(ADMIN_IMAGE_ENDPOINTS.backdrop)
+const LANDSCAPE_API = makeAdminImageApi(ADMIN_IMAGE_ENDPOINTS.landscape)
 const EPISODE_API = makeAdminImageApi(ADMIN_IMAGE_ENDPOINTS.episode)
 
 export const adminApi = {
@@ -281,6 +283,11 @@ export const adminApi = {
   getBackdropImage: BACKDROP_API.image,
   fetchBackdrop: BACKDROP_API.fetch,
   purgeBackdrop: BACKDROP_API.purge,
+  clearLandscapes: LANDSCAPE_API.clear,
+  getLandscapes: LANDSCAPE_API.list,
+  getLandscapeImage: LANDSCAPE_API.image,
+  fetchLandscape: LANDSCAPE_API.fetch,
+  purgeLandscape: LANDSCAPE_API.purge,
   clearEpisodes: EPISODE_API.clear,
   getEpisodes: EPISODE_API.list,
   getEpisodeImage: EPISODE_API.image,
@@ -326,7 +333,7 @@ export const keysApi = {
 }
 
 /** Kinds supported by ImageListView — single source of truth (admin gallery). */
-export type ImageListKind = 'poster' | 'logo' | 'backdrop' | 'episode'
+export type ImageListKind = 'poster' | 'logo' | 'backdrop' | 'landscape' | 'episode'
 
 // buildImageListConfig re-projects an AdminImageApi into the prop shape
 // the ImageListView expects (clearAllFn instead of clear, deleteFn
@@ -347,6 +354,7 @@ const IMAGE_LIST_CONFIGS: Record<ImageListKind, ReturnType<typeof buildImageList
   poster: buildImageListConfig(POSTER_API),
   logo: buildImageListConfig(LOGO_API),
   backdrop: buildImageListConfig(BACKDROP_API),
+  landscape: buildImageListConfig(LANDSCAPE_API),
   episode: buildImageListConfig(EPISODE_API),
 }
 
@@ -363,5 +371,6 @@ export const IMAGE_LIST_TITLES: Record<ImageListKind, string> = {
   poster: 'Posters',
   logo: 'Logos',
   backdrop: 'Backdrops',
+  landscape: 'Landscapes',
   episode: 'Episodes',
 }

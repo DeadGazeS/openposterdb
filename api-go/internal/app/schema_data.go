@@ -614,4 +614,14 @@ var Migrations = []Migration{
 		// the key; the profile of an old row follows from its version.
 		Func: migrateTextCheckProfile,
 	},
+	{
+		// Landscape image kind: 14 per-key landscape_* columns filled from
+		// the backdrop_* ones, and the global backdrop_* keys copied to
+		// landscape_* while none exists (services.MigrateLandscapeSettingsCtx).
+		Func: migrateLandscapeSettings,
+	},
+}
+
+func migrateLandscapeSettings(db *sql.DB) error {
+	return services.MigrateLandscapeSettingsCtx(context.Background(), db)
 }

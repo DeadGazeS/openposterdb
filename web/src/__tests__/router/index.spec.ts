@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { createRouter, createWebHistory } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
-import { routeGuard } from '@/router/index'
+import router, { routeGuard } from '@/router/index'
 
 vi.stubGlobal('sessionStorage', {
   getItem: vi.fn(() => null),
@@ -272,5 +272,13 @@ describe('router - API key session', () => {
     await router.push('/individual-image-settings')
     await router.isReady()
     expect(router.currentRoute.value.name).toBe('dashboard')
+  })
+})
+
+describe('admin image routes', () => {
+  it('resolves /admin/landscapes to the landscape list', () => {
+    const r = router.resolve('/admin/landscapes')
+    expect(r.name).toBe('landscapes')
+    expect(r.matched[r.matched.length - 1]?.props?.default).toEqual({ kind: 'landscape' })
   })
 })

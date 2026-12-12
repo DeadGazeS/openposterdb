@@ -730,3 +730,43 @@ func TestSelfSettings_NoTextCheckStatus(t *testing.T) {
 		t.Errorf("admin per-key settings lost text_check: %s", rec.Body.String())
 	}
 }
+
+// Per-key landscape settings are validated, normalised and clamped exactly
+// like the backdrop ones.
+func TestUpdateKeySettings_LandscapeValidation(t *testing.T) {
+	db := newHandlersTestDB(t)
+	seed := &services.APIKeySettings{APIKeyID: 1, ImageSource: "t", Lang: "en", RatingsLimit: 3}
+	if err := services.UpsertAPIKeySettings(db, seed); err != nil {
+		t.Fatal(err)
+	}
+	for _, body := range []string{
+		`{"landscape_layout":"{not json"}`,
+		`{"landscape_layout":{"top":{"per_row":999,"rows":999,"start":"zz"}}}`,
+		`{"backdrop_layout":"{not json"}`,
+		`{"landscape_ratings_limit":99}`,
+		`{"landscape_badge_style":"garbage"}`,
+		`{"landscape_badge_direction":"sideways"}`,
+		`{"landscape_badge_shape":"garbage"}`,
+		`{"landscape_label_style":"x"}`,
+	} {
+		if rec := putKeySettings(t, db, 1, body); rec.Code != 400 {
+			t.Errorf("%s returned %d, want 400", body, rec.Code)
+		}
+	}
+	rec := putKeySettings(t, db, 1, `{"landscape_badge_style":"h","landscape_badge_alpha":999,"landscape_edge_inset_x":999,
+		"landscape_text_size":1,"landscape_badge_width":9999,"landscape_layout":{"top":{"per_row":4,"rows":1,"start":"c"},"order":["top"]}}`)
+	if rec.Code != 200 {
+		t.Fatalf("landscape PUT returned %d: %s", rec.Code, rec.Body.String())
+	}
+	got, err := services.GetAPIKeySettings(db, 1)
+	if err != nil || got == nil {
+		t.Fatalf("GetAPIKeySettings: %v", err)
+	}
+	if got.LandscapeBadgeStyle != "lr" || got.LandscapeBadgeAlpha != 100 || got.LandscapeEdgeInsetX != 50 ||
+		got.LandscapeTextSize != int32(services.ClampScalePercent(1)) || got.LandscapeBadgeWidth != int32(services.ClampScalePercent(9999)) {
+		t.Errorf("landscape not normalised/clamped: %+v", got)
+	}
+	if l := services.UnmarshalLayout(got.LandscapeLayout, nil); l.Top.PerRow != 4 {
+		t.Errorf("landscape_layout not stored: %q", got.LandscapeLayout)
+	}
+}

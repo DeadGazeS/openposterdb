@@ -230,7 +230,7 @@ func StageDirForClear(cacheDir, subdir string) (*string, error) {
 }
 
 func StageCacheForClear(cacheDir string) ([]string, error) {
-	subdirs := []string{"posters", "logos", "backdrops", "episodes", "base", "preview"}
+	subdirs := []string{"posters", "logos", "backdrops", "landscapes", "episodes", "base", "preview"}
 	var staged []string
 	for _, sub := range subdirs {
 		tmp, err := StageDirForClear(cacheDir, sub)

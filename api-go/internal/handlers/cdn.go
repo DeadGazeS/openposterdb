@@ -59,6 +59,9 @@ func HandleCDNImage(deps func() ImageDeps, registry CDNLookup) http.HandlerFunc 
 		case "backdrop-default":
 			kind = "backdrop"
 			idValue = strings.TrimSuffix(idValue, ".jpg")
+		case "landscape-default":
+			kind = "landscape"
+			idValue = strings.TrimSuffix(idValue, ".jpg")
 		case "episode-default":
 			kind = "episode"
 			idValue = strings.TrimSuffix(idValue, ".jpg")
@@ -115,9 +118,11 @@ func HandleCDNImage(deps func() ImageDeps, registry CDNLookup) http.HandlerFunc 
 			releaseDate, _ = services.ReadImageMetaCtx(r.Context(), d.DB, served.CacheKey)
 		}
 		cacheControl := cdnCacheControl(releaseDate, d.Config)
-		// A render marked stale (made while a source was down, or due for a
-		// redo) is redone under the same /c/ URL: the edge must not keep it
-		// for the title's long lifetime.
+		// A render marked stale (MarkCacheStale: made while a source was
+		// down, or a text check verdict changed since) is redone under the
+		// same /c/ URL: the edge must not keep it for the title's long
+		// lifetime. Age alone doesn't count here (maxAge 0): the age-based
+		// lifetime already follows the release date.
 		if !d.Config.ExternalCacheOnly {
 			if marked, err := services.CacheIsStale(served.CachePath, 0); err == nil && marked {
 				cacheControl = cdnStaleCacheControl

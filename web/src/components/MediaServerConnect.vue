@@ -31,6 +31,7 @@ const { copyState, copy } = useCopyToClipboard()
 const aioRows = computed(() => [
   { key: 'aio-poster', label: 'Poster', url: `${baseUrl.value}/${effectiveKey.value}/imdb/poster-default/{imdb_id}.jpg` },
   { key: 'aio-backdrop', label: 'Background', url: `${baseUrl.value}/${effectiveKey.value}/tmdb/backdrop-default/{type}-{tmdb_id}.jpg?imageSize=large` },
+  { key: 'aio-landscape', label: 'Landscape', url: `${baseUrl.value}/${effectiveKey.value}/tmdb/landscape-default/{type}-{tmdb_id}.jpg?imageSize=large` },
   { key: 'aio-logo', label: 'Logo', url: `${baseUrl.value}/${effectiveKey.value}/tmdb/logo-default/{type}-{tmdb_id}.png` },
   { key: 'aio-episode', label: 'Episode', url: `${baseUrl.value}/${effectiveKey.value}/imdb/episode-default/episode-{imdb_id}-S{season}E{episode}.jpg` },
 ])

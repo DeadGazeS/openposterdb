@@ -81,6 +81,7 @@ func HandleStats(db *sql.DB, cacheDir string, externalCacheOnly bool, caches *se
 		posterCount := count(services.CountImageMetaCtx(r.Context(), db, "p"))
 		logoCount := count(services.CountImageMetaCtx(r.Context(), db, "l"))
 		backdropCount := count(services.CountImageMetaCtx(r.Context(), db, "b"))
+		landscapeCount := count(services.CountImageMetaCtx(r.Context(), db, "a"))
 		episodeCount := count(services.CountImageMetaCtx(r.Context(), db, "e"))
 		apiKeyCount := count(services.CountAPIKeysCtx(r.Context(), db))
 		if countErr != nil {
@@ -135,11 +136,12 @@ func HandleStats(db *sql.DB, cacheDir string, externalCacheOnly bool, caches *se
 		}
 
 		httpx.WriteJSON(w, 200, map[string]any{
-			"total_images":           posterCount + logoCount + backdropCount + episodeCount,
+			"total_images":           posterCount + logoCount + backdropCount + landscapeCount + episodeCount,
 			"total_api_keys":         apiKeyCount,
 			"cached_posters":         posterCount,
 			"cached_logos":           logoCount,
 			"cached_backdrops":       backdropCount,
+			"cached_landscapes":      landscapeCount,
 			"cached_episodes":        episodeCount,
 			"api_key_count":          apiKeyCount,
 			"mem_cache_entries":      memCacheEntries,

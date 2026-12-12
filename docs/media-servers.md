@@ -1,6 +1,6 @@
 # Connecting a Media Server
 
-OpenPosterDB serves rating-badged posters, backdrops, logos, and episode stills to any client that can fetch images by URL. Replace `{base_url}` with your instance URL (e.g. `http://localhost:3000` or `https://openposterdb.com`) and `{api_key}` with your API key throughout.
+OpenPosterDB serves rating-badged posters, backdrops, landscapes, logos, and episode stills to any client that can fetch images by URL. Replace `{base_url}` with your instance URL (e.g. `http://localhost:3000` or `https://openposterdb.com`) and `{api_key}` with your API key throughout.
 
 - [AIOMetadata](#aiometadata)
 - [Jellyfin](#jellyfin)
@@ -16,6 +16,7 @@ To use OpenPosterDB with [AIOMetadata](https://github.com/cedya77/AIOMetadata), 
 |---|---|
 | Poster | `{base_url}/{api_key}/imdb/poster-default/{imdb_id}.jpg` |
 | Background | `{base_url}/{api_key}/tmdb/backdrop-default/{type}-{tmdb_id}.jpg?imageSize=large` |
+| Landscape | `{base_url}/{api_key}/tmdb/landscape-default/{type}-{tmdb_id}.jpg?imageSize=large` |
 | Logo | `{base_url}/{api_key}/tmdb/logo-default/{type}-{tmdb_id}.png` |
 | Episode | `{base_url}/{api_key}/imdb/episode-default/episode-{imdb_id}-S{season}E{episode}.jpg` |
 

@@ -187,7 +187,7 @@ function position(key: string): number {
         class="text-sm text-amber-600 dark:text-amber-500 max-w-xs"
         data-testid="artwork-none-status"
       >
-        <span v-if="noneOn" data-testid="artwork-none-warning">No artwork source is on: posters, logos, backdrops and episode images show an error image instead.</span>
+        <span v-if="noneOn" data-testid="artwork-none-warning">No artwork source is on: posters, logos, backdrops, landscapes and episode images show an error image instead.</span>
       </p>
       </div>
     </div>

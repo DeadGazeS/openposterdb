@@ -387,6 +387,8 @@ func ImageSubdir(key string) string {
 		return "logos"
 	case "backdrop", "b":
 		return "backdrops"
+	case "landscape", "a":
+		return "landscapes"
 	case "episode", "e":
 		return "episodes"
 	}

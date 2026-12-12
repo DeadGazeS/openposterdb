@@ -25,36 +25,48 @@ function makeDefaults(overrides: Partial<FreeKeyDefaults> = {}): FreeKeyDefaults
     poster_layout: JSON.stringify({ top: { per_row: 0, rows: 0, start: 'c' }, right: { per_row: 0, rows: 0, start: 'c' }, bottom: { per_row: 3, rows: 1, start: 'c' }, left: { per_row: 0, rows: 0, start: 'c' }, order: ['bottom', 'top', 'left', 'right'] }),
     logo_ratings_limit: 5,
     backdrop_ratings_limit: 5,
+    landscape_ratings_limit: 5,
     logo_layout: JSON.stringify({ top: { per_row: 0, rows: 0, start: 'c' }, right: { per_row: 0, rows: 0, start: 'c' }, bottom: { per_row: 5, rows: 1, start: 'c' }, left: { per_row: 0, rows: 0, start: 'c' }, order: ['bottom', 'top', 'left', 'right'] }),
     poster_badge_style: 'tb',
     logo_badge_style: 'v',
     backdrop_badge_style: 'v',
+    landscape_badge_style: 'v',
     poster_label_style: 'o',
     logo_label_style: 'o',
     backdrop_label_style: 'o',
+    landscape_label_style: 'o',
     poster_badge_direction: 'd',
     poster_badge_shape: 'r',
     logo_badge_shape: 'r',
     backdrop_badge_shape: 'r',
+    landscape_badge_shape: 'r',
     episode_badge_shape: 'r',
     poster_badge_alpha: 80,
     logo_badge_alpha: 80,
     backdrop_badge_alpha: 80,
+    landscape_badge_alpha: 80,
     episode_badge_alpha: 80,
     poster_fit: 'native',
     poster_text_size: 100,
     logo_text_size: 100,
     backdrop_text_size: 100,
+    landscape_text_size: 100,
     poster_badge_size: 100,
     logo_badge_size: 100,
     backdrop_badge_size: 100,
+    landscape_badge_size: 100,
     poster_logo_size: 100,
     logo_logo_size: 100,
     backdrop_logo_size: 100,
+    landscape_logo_size: 100,
     backdrop_layout: JSON.stringify({ top: { per_row: 5, rows: 1, start: 'r' }, right: { per_row: 0, rows: 0, start: 'c' }, bottom: { per_row: 0, rows: 0, start: 'c' }, left: { per_row: 0, rows: 0, start: 'c' }, order: ['bottom', 'top', 'left', 'right'] }),
+    landscape_layout: JSON.stringify({ top: { per_row: 5, rows: 1, start: 'r' }, right: { per_row: 0, rows: 0, start: 'c' }, bottom: { per_row: 0, rows: 0, start: 'c' }, left: { per_row: 0, rows: 0, start: 'c' }, order: ['bottom', 'top', 'left', 'right'] }),
     backdrop_badge_direction: 'd',
+    landscape_badge_direction: 'd',
     backdrop_edge_inset_x: 0,
+    landscape_edge_inset_x: 0,
     backdrop_edge_inset_y: 0,
+    landscape_edge_inset_y: 0,
     episode_ratings_limit: 3,
     episode_badge_style: 'v',
     episode_label_style: 'o',
@@ -545,6 +557,23 @@ describe('FreeApiKeyCard', () => {
     await setSelectById(wrapper, 'free-image-type', 'episode')
     await setSelectById(wrapper, 'free-image-type', 'backdrop')
     expect(findCurlCode(wrapper).text()).not.toContain('edge_inset_x=')
+  })
+
+  // --- Landscape ---
+
+  it('landscape builds the landscape-default URL, offers small and sends edge insets', async () => {
+    const wrapper = mountCard(true)
+    await setSelectById(wrapper, 'free-image-type', 'landscape')
+    await wrapper.find('#free-id-value').setValue('tt0137523')
+    expect(wrapper.find('input[aria-label*="horizontal edge inset"]').exists()).toBe(true)
+    await wrapper.find('input[aria-label*="vertical edge inset"]').setValue('9')
+    await setSelectById(wrapper, 'free-image-size', 'small')
+
+    const curl = findCurlCode(wrapper).text()
+    expect(curl).toContain('/imdb/landscape-default/tt0137523.jpg')
+    expect(curl).toContain('edge_inset_y=9')
+    expect(curl).toContain('imageSize=small')
+    expect(curl).not.toContain('edge_inset_x=')
   })
 
   it('blur selector only appears for episode image type', async () => {

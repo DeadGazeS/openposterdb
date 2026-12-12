@@ -362,7 +362,7 @@ const serviceLabelNotes: Partial<Record<string, string>> = {
 }
 // Hover details per source.
 const serviceDetails: Record<string, string> = {
-  tmdb: 'Main source for posters, logos, backdrops and episode images, plus TMDB ratings. Strongly recommended.',
+  tmdb: 'Main source for posters, logos, backdrops, landscapes and episode images, plus TMDB ratings. Strongly recommended.',
   tvdb: "For titles requested by TVDB id that TMDB can't match, and a last artwork fallback. Useful if your media server uses TVDB ids.",
   fanart: 'Extra artwork, especially textless posters, logos and backdrops.',
   mdblist: 'One key for IMDb, Rotten Tomatoes, Metacritic, Trakt, Letterboxd, MAL, MDBList and Roger Ebert ratings. Recommended.',

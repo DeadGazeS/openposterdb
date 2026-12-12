@@ -5,7 +5,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useAdminPrefs } from '@/composables/useAdminPrefs'
 import { adminApi } from '@/lib/api'
-import { LayoutDashboard, Image, Stamp, Wallpaper, Clapperboard, Settings, LogOut, ChevronRight, Github, ExternalLink, Minus, Plus } from 'lucide-vue-next'
+import { LayoutDashboard, Image, Stamp, Wallpaper, Presentation, Clapperboard, Settings, LogOut, ChevronRight, Github, ExternalLink, Minus, Plus } from 'lucide-vue-next'
 import {
   Sidebar,
   SidebarContent,
@@ -42,6 +42,7 @@ const items = computed(() => {
     { title: 'Posters', icon: Image, to: '/admin/posters' },
     { title: 'Logos', icon: Stamp, to: '/admin/logos' },
     { title: 'Backdrops', icon: Wallpaper, to: '/admin/backdrops' },
+    { title: 'Landscapes', icon: Presentation, to: '/admin/landscapes' },
     { title: 'Episodes', icon: Clapperboard, to: '/admin/episodes' },
   ]
 })

@@ -13,7 +13,7 @@ func TestApplyQueryOverrides_GarbageStylesShareCacheKey(t *testing.T) {
 	base := services.RenderSettings{}
 	key := func(v string) map[string]string {
 		out := map[string]string{}
-		for _, kind := range []string{"poster", "logo", "backdrop", "episode"} {
+		for _, kind := range []string{"poster", "logo", "backdrop", "landscape", "episode"} {
 			q := &ImageQuery{LabelStyle: &v, BadgeShape: &v, BadgeDirection: &v, Fit: &v, ImageSource: &v, Layout: &v}
 			s := applyQueryOverrides(&base, q, kind)
 			out[kind] = services.SettingsCacheSuffix(s, kind, nil) + "|" + string(s.ImageSource)
@@ -47,5 +47,35 @@ func TestApplyQueryOverrides_ValidStylesApply(t *testing.T) {
 		s.PosterBadgeDirection != services.BadgeDirectionVertical || s.PosterFit != services.PosterFitCover ||
 		s.ImageSource != services.ImageSourceFanart {
 		t.Errorf("valid overrides not applied: %+v", s)
+	}
+}
+
+// Unprefixed overrides hit the landscape settings on the landscape route,
+// edge insets included, and leave backdrop alone.
+func TestQueryOverrides_Landscape(t *testing.T) {
+	base := services.DefaultRenderSettings()
+	style, y, alpha := "h", int32(10), int32(30)
+	s := applyQueryOverrides(&base, &ImageQuery{BadgeStyle: &style, EdgeInsetY: &y, BadgeAlpha: &alpha}, "landscape")
+	if s.LandscapeBadgeStyle != services.BadgeStyleLogoLeftValueRight || s.LandscapeEdgeInsetY != 10 || s.LandscapeBadgeAlpha != 30 {
+		t.Fatalf("landscape overrides not applied: style %q inset %d alpha %d", s.LandscapeBadgeStyle, s.LandscapeEdgeInsetY, s.LandscapeBadgeAlpha)
+	}
+	if s.BackdropBadgeStyle != base.BackdropBadgeStyle || s.BackdropEdgeInsetY != base.BackdropEdgeInsetY || s.BackdropBadgeAlpha != base.BackdropBadgeAlpha {
+		t.Fatal("backdrop touched by a landscape override")
+	}
+	// Edge insets still apply to backdrop on the backdrop route.
+	if b := applyQueryOverrides(&base, &ImageQuery{EdgeInsetY: &y}, "backdrop"); b.BackdropEdgeInsetY != 10 || b.LandscapeEdgeInsetY != base.LandscapeEdgeInsetY {
+		t.Fatalf("backdrop edge inset: backdrop %d landscape %d", b.BackdropEdgeInsetY, b.LandscapeEdgeInsetY)
+	}
+}
+
+// Legacy v1.3 placement (position / split) has no landscape mapping: it leaves the
+// stored landscape layout alone.
+func TestQueryOverrides_LandscapeIgnoresLegacyPosition(t *testing.T) {
+	base := services.DefaultRenderSettings()
+	base.LandscapeLayout = services.UnmarshalLayout(`{"left":{"per_row":2,"rows":1,"start":"t"},"order":["left"]}`, nil)
+	pos := "bl"
+	s := applyQueryOverrides(&base, &ImageQuery{Position: &pos}, "landscape")
+	if s.LandscapeLayout.Left != base.LandscapeLayout.Left || s.LandscapeLayout.Bottom != base.LandscapeLayout.Bottom {
+		t.Errorf("legacy position changed the landscape layout: %+v", s.LandscapeLayout)
 	}
 }

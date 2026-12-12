@@ -70,7 +70,8 @@ func ParseImageSize(s string) ImageSize {
 
 // ValidateImageSize parses a ?imageSize= value strictly for an image kind:
 // unknown values are an error (ParseImageSize maps them to medium), and
-// "small" is only valid for backdrops and episodes (as in the Rust version).
+// "small" is only valid for backdrops, landscapes and episodes (as in the Rust
+// version, which had no landscapes).
 func ValidateImageSize(s, kind string) (ImageSize, error) {
 	switch s {
 	case "small", "medium", "large", "very-large", "verylarge":
@@ -78,8 +79,8 @@ func ValidateImageSize(s, kind string) (ImageSize, error) {
 		return "", fmt.Errorf("imageSize must be 'small', 'medium', 'large' or 'very-large'")
 	}
 	size := ParseImageSize(s)
-	if size == ImageSizeSmall && kind != "backdrop" && kind != "episode" {
-		return "", fmt.Errorf("imageSize 'small' is only valid for backdrops and episodes")
+	if size == ImageSizeSmall && kind != "backdrop" && kind != "landscape" && kind != "episode" {
+		return "", fmt.Errorf("imageSize 'small' is only valid for backdrops, landscapes and episodes")
 	}
 	return size, nil
 }
@@ -142,7 +143,7 @@ func (s ImageSize) BadgeScale(kind string) float32 {
 		return float32(s.PosterTargetWidth()) / 580.0
 	case "logo":
 		return float32(s.LogoTargetWidth()) / 780.0
-	case "backdrop":
+	case "backdrop", "landscape":
 		return float32(s.BackdropTargetWidth()) / 1920.0
 	case "episode":
 		return float32(s.EpisodeTargetWidth()) / 780.0

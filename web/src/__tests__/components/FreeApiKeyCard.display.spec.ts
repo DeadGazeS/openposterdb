@@ -37,6 +37,10 @@ function makeDefaults(overrides: Partial<FreeKeyDefaults> = {}): FreeKeyDefaults
     poster_logo_size: 100, logo_logo_size: 100, backdrop_logo_size: 100,
     backdrop_layout: JSON.stringify({ top: { per_row: 5, rows: 1, start: 'r' }, right: { per_row: 0, rows: 0, start: 'c' }, bottom: { per_row: 0, rows: 0, start: 'c' }, left: { per_row: 0, rows: 0, start: 'c' }, order: ['bottom', 'top', 'left', 'right'] }), backdrop_badge_direction: 'd',
     backdrop_edge_inset_x: 0, backdrop_edge_inset_y: 0,
+    landscape_ratings_limit: 5, landscape_badge_style: 'lr', landscape_label_style: 'o', landscape_badge_shape: 'r', landscape_badge_alpha: 80,
+    landscape_text_size: 100, landscape_badge_size: 100, landscape_logo_size: 100, landscape_badge_direction: 'd',
+    landscape_edge_inset_x: 0, landscape_edge_inset_y: 0,
+    landscape_layout: JSON.stringify({ top: { per_row: 5, rows: 1, start: 'r' }, right: { per_row: 0, rows: 0, start: 'c' }, bottom: { per_row: 0, rows: 0, start: 'c' }, left: { per_row: 0, rows: 0, start: 'c' }, order: ['bottom', 'top', 'left', 'right'] }),
     episode_ratings_limit: 3, episode_badge_style: 'v', episode_label_style: 'o',
     episode_text_size: 100, episode_badge_size: 100, episode_logo_size: 100,
     episode_layout: JSON.stringify({ top: { per_row: 0, rows: 0, start: 'c' }, right: { per_row: 1, rows: 1, start: 't' }, bottom: { per_row: 0, rows: 0, start: 'c' }, left: { per_row: 0, rows: 0, start: 'c' }, order: ['bottom', 'top', 'left', 'right'] }), episode_badge_direction: 'd',
@@ -85,6 +89,19 @@ describe('FreeApiKeyCard trigger display across image-type switches', () => {
 
     await setSelect(wrapper, 'free-image-type', 'backdrop')
     expect(triggerText(wrapper, 'free-badge-style')).toBe('Badge style: default (Logo left · Number right)')
+  })
+
+  it('uses the landscape defaults for the badge-style annotation and shows the result 16:9 like backdrop', async () => {
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:x')
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, status: 200, headers: new Headers(), blob: () => Promise.resolve(new Blob(['i'])) }))
+    const wrapper = mountReal(makeDefaults())
+    await flushPromises()
+    await setSelect(wrapper, 'free-image-type', 'landscape')
+    expect(triggerText(wrapper, 'free-badge-style')).toBe('Badge style: default (Logo left · Number right)')
+
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.find('img[alt="Fetched result"]').classes()).toContain('max-w-[500px]')
   })
 
   it('reflects the poster fit default annotation', async () => {

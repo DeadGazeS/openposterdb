@@ -25,6 +25,7 @@ Images are cached in three layers: in-memory (MemCache), filesystem, and SQLite 
 ├── posters/{id_type}/    # Rendered poster JPEGs
 ├── logos/{id_type}/       # Rendered logo PNGs
 ├── backdrops/{id_type}/   # Rendered backdrop JPEGs
+├── landscapes/{id_type}/  # Rendered landscape JPEGs
 ├── episodes/{id_type}/   # Rendered episode JPEGs
 └── preview/{subdir}/      # Preview images for the settings UI
 ```
@@ -48,6 +49,11 @@ All kinds share one shape — `{id_type}/{id_value}{variant}{suffixes}` — the 
 **Backdrop:**
 ```
 {id_type}/{id_value}{variant}{ratings}{badge_style}{label_style}{badge_direction}{layout}{text_size}{badge_size}{badge_width}{badge_height}{logo_size}{badge_shape}{badge_alpha}{edge_inset}{image_size}{colors}
+```
+
+**Landscape:**
+```
+{id_type}/{id_value}{variant}{ratings}{badge_style}{label_style}{badge_direction}{layout}{text_size}{badge_size}{badge_width}{badge_height}{logo_size}{badge_shape}{badge_alpha}{edge_inset}{lang}{image_size}{colors}
 ```
 
 **Episode:**
@@ -74,17 +80,18 @@ Suffix order comes from `SettingsCacheSuffixWithRatings` (`internal/services/cac
 | Badge shape | `.sh{shape}` | `.shr`, `.shp` | `r` = rounded (default), `p` = pill (the `sh` prefix distinguishes it from the `.s{style}` token above) |
 | Badge alpha | `.ba{n}` | `.ba80` | Badge background opacity (0–100); the badge background is black at this alpha |
 | Poster fit | `.f{fit}` | `.fc`, `.fp`, `.fb` | `c` = cover, `p` = pad, `b` = blur — `native` (default) emits no token |
-| Edge inset (backdrop) | `.eh{n}` / `.ev{n}` | `.eh8`, `.ev3` | Backdrop ratings inset from the edge by `n`% — `eh` horizontal, `ev` vertical; only when non-zero |
+| Edge inset (backdrop, landscape) | `.eh{n}` / `.ev{n}` | `.eh8`, `.ev3` | Backdrop and landscape ratings inset from the edge by `n`% — `eh` horizontal, `ev` vertical; only when non-zero |
+| Language (landscape, backdrop) | `.lg{lang}` | `.lgen`, `.lgde` | Landscape: the requested language, as the language rounds depend on it. Backdrop: only for a language other than English, as a title without a backdrop free of text gets one in the requested language |
 | Blur (episode) | `.blur` | `.blur` | Episode spoiler blur; only when enabled |
 | Image size | `.z{size}` | `.zm`, `.zl` | `s` = small, `m` = medium (default), `l` = large, `vl` = very-large |
 | Colors | `.col{token}` | `.colab12cd34` | 8-char hash of the per-source color overrides; only when any override is set |
 | Artwork order | `.ao{letters}`, `.aonone` | `.aokmtfv`, `.aotv`, `.aonone` | Artwork source list (`k` Kitsu, `m` MAL, `t` TMDB, `f` Fanart.tv, `v` TheTVDB); none for the default `t,f,v` and for `f,t,v` (the variant marker already tells those apart). Logos leave `k`/`m` out (no logos there), episodes have no token (TMDB only); `.aonone` (every source off) on every kind, episodes included |
-| Original language first | `.olf` | `.olf` | Posters and logos: the title's original language before English; only when on |
+| Original language first | `.olf` | `.olf` | Posters, logos and landscapes: the title's original language before English; only when on |
 | Title logo | `.tl{pos}{size}[k]` | `.tla70`, `.tlb55k` | Title logo on textless posters: position `a`uto / `t`op / `c`enter / `b`ottom, size 40–90; `k` = also on Kitsu/MAL posters; only when *Prefer textless* and the title logo are on |
 
 ### Source variant markers
 
-The variant marker encodes the source and the language, and carries the kind letter for logo/backdrop keys (`cacheVariant` in `internal/image/serve.go`). Posters use a separate scheme — the default case (English, non-textless) has no marker for backward compatibility:
+The variant marker encodes the source and the language, and carries the kind letter for logo/backdrop/landscape keys (`cacheVariant` in `internal/image/serve.go`). Posters use a separate scheme — the default case (English, non-textless) has no marker for backward compatibility:
 
 | Image type | Variant | Marker | Description |
 |---|---|---|---|
@@ -97,6 +104,8 @@ The variant marker encodes the source and the language, and carries the kind let
 | Logo | Fanart | `_l_f_{lang}` | Logo sourced from Fanart.tv |
 | Backdrop | TMDB | `_b_t` | Backdrop sourced from TMDB |
 | Backdrop | Fanart | `_b_f` | Backdrop sourced from Fanart.tv |
+| Landscape | TMDB | `_a_t` | Landscape sourced from TMDB |
+| Landscape | Fanart | `_a_f` | Landscape sourced from Fanart.tv |
 | Episode | *(none)* | — | Episodes have no variant marker |
 
 ### Database values
@@ -108,6 +117,7 @@ The `image_meta` table tracks metadata for cached images:
 | `image_type` | `p` | Poster |
 | `image_type` | `l` | Logo |
 | `image_type` | `b` | Backdrop |
+| `image_type` | `a` | Landscape |
 | `image_type` | `e` | Episode |
 | `artwork_source` | `k`, `m`, `t`, `f`, `v` | Source the render's base artwork came from (Kitsu, MAL, TMDB, Fanart.tv, TheTVDB); `''` for renders made before the column existed |
 | `last_key_id` | `api_keys.id`, `-1`, `-2`, `0` | API key that requested the image last; `-1` the free key, `-2` an admin fetch, `0` unknown |
@@ -125,7 +135,7 @@ Settings are stored as short single-character or two-character codes:
 | `badge_style` | `d`, `lr`, `rl`, `tb`, `bt` | Default (logo left), logo left, value left, logo top, value top |
 | `label_style` | `t`, `i`, `o`, `h` | Text, Icon, Official, High Res |
 | `badge_direction` | `d`, `h`, `v` | Default, Horizontal, Vertical (legacy; the UI no longer exposes it) |
-| `layout` | JSON | Per-side badge layout (per kind: `poster_layout`, `logo_layout`, `backdrop_layout`, `episode_layout`). Each of the four sides holds `per_row` (badges per row), `rows` (row count), and `start` (anchor — `l`/`c`/`r` for top/bottom, `t`/`c`/`b` for left/right), plus an `order` array of side names (fill order). Badges are laid out in horizontal rows on every side. The total number of ratings shown is the sum of the four side capacities (`per_row × rows`). Defaults preserve old behaviour: poster bottom 3×1 centre, logo bottom 5×1 centre, backdrop top 5×1 right, episode right 1×1 top |
+| `layout` | JSON | Per-side badge layout (per kind: `poster_layout`, `logo_layout`, `backdrop_layout`, `landscape_layout`, `episode_layout`). Each of the four sides holds `per_row` (badges per row), `rows` (row count), and `start` (anchor — `l`/`c`/`r` for top/bottom, `t`/`c`/`b` for left/right), plus an `order` array of side names (fill order). Badges are laid out in horizontal rows on every side. The total number of ratings shown is the sum of the four side capacities (`per_row × rows`). Defaults preserve old behaviour: poster bottom 3×1 centre, logo bottom 5×1 centre, backdrop top 5×1 right, landscape top 5×1 right, episode right 1×1 top |
 | `text_size` | `50`–`400` | Rating text font size as a percentage of the default (100 = default) |
 | `badge_size` | `50`–`400` | Overall badge size as a percentage of the default (100 = default) |
 | `badge_width` / `badge_height` | `50`–`400` | Badge frame scale on a single axis as a percentage of the default |
@@ -201,8 +211,8 @@ When `EXTERNAL_CACHE_ONLY=true`, the server skips image file writes to disk (ren
 The admin panel can purge cached images without touching the database volume or restarting the container — useful when a poster rendered from a bad source image, when global render settings changed and left orphaned variants behind, or for general cache hygiene.
 
 - **Clear everything** — the **Clear cache** button on the dashboard (and on the **Settings** page) wipes all rendered images, raw downloads, and settings-preview thumbnails on disk, every `image_meta` / `available_ratings` row, and every in-memory image cache (including the settings-preview cache and the upstream TMDB/Fanart.tv image-list and ratings caches). Images regenerate from scratch on the next request, so the first load of each title afterwards is slower. This is the path that guarantees a fully clean re-fetch. The on-disk wipe is **instant regardless of cache size** — the cache directories are atomically renamed aside and the (potentially slow) recursive delete runs in the background — so the request returns immediately even with hundreds of thousands of files, and an interrupted delete is swept on the next startup.
-- **Clear one image type** — the **Clear posters / logos / backdrops / episodes** button at the top of each list view removes all cached images of just that kind (its rendered directory + `image_meta` rows), leaving the other kinds and the shared `available_ratings` index untouched. Like clear-all, the on-disk wipe is staged aside and removed in the background.
-- **Purge one title, or one variant** — the trash button on a row in the poster/logo/backdrop/episode lists opens a dialog with two choices:
+- **Clear one image type** — the **Clear posters / logos / backdrops / landscapes / episodes** button at the top of each list view removes all cached images of just that kind (its rendered directory + `image_meta` rows), leaving the other kinds and the shared `available_ratings` index untouched. Like clear-all, the on-disk wipe is staged aside and removed in the background.
+- **Purge one title, or one variant** — the trash button on a row in the poster/logo/backdrop/landscape/episode lists opens a dialog with two choices:
   - **Entire title** removes *every* cached variant of that title for that image kind. One title maps to many cache entries (the key encodes ratings, layout, style, size, language, …), so this prefix-matches the title id rather than deleting a single key.
   - **This variant** removes only the single rendered entry the row represents (one exact cache key), leaving the title's other variants and its shared `available_ratings` index untouched.
 
@@ -213,11 +223,11 @@ A per-title purge is scoped to **rendered output**. A couple of things it delibe
 - **Upstream source caches** (the TMDB/Fanart.tv image lists and aggregated ratings) are keyed by the resolved TMDB id and expire on their own short TTL (~30–60 min). A re-render right after a per-title purge may briefly reuse them, so for an immediate clean re-fetch of changed upstream art/ratings use **Clear cache** instead.
 - **Cross-ID copies** — the same title cached under a different id form (e.g. an `imdb` request and a `tmdb` request resolving to the same movie) live under a different `id_type`. A purge targets the id form you pass; the alternate copy regenerates or expires on its own.
 
-The matching API endpoints (behind the admin auth middleware) are `POST /api/admin/cache/purge` (clear everything), `DELETE /api/admin/{posters,logos,backdrops,episodes}` (clear one kind), and `DELETE /api/admin/{posters,logos,backdrops,episodes}/{id_type}/{id_value}` (purge one title — or a single variant with `?scope=variant`, in which case `{id_value}` is the full cache value rather than the bare title id).
+The matching API endpoints (behind the admin auth middleware) are `POST /api/admin/cache/purge` (clear everything), `DELETE /api/admin/{posters,logos,backdrops,landscapes,episodes}` (clear one kind), and `DELETE /api/admin/{posters,logos,backdrops,landscapes,episodes}/{id_type}/{id_value}` (purge one title — or a single variant with `?scope=variant`, in which case `{id_value}` is the full cache value rather than the bare title id).
 
 Under `EXTERNAL_CACHE_ONLY`, there are no files on disk to remove and the CDN's cached copies cannot be purged from here, so a purge clears only the in-memory caches and SQLite metadata. The admin UI surfaces this as a partial purge.
 
-The list endpoints `GET /api/admin/{posters,logos,backdrops,episodes}` page through `image_meta` (`page`, `page_size`, `sort_by`, `sort_dir`); with `?key={id_type}/{id_value}` they return just that id's rows (the key and its variants), which the fetch dialog uses to show where a just-fetched image came from.
+The list endpoints `GET /api/admin/{posters,logos,backdrops,landscapes,episodes}` page through `image_meta` (`page`, `page_size`, `sort_by`, `sort_dir`); with `?key={id_type}/{id_value}` they return just that id's rows (the key and its variants), which the fetch dialog uses to show where a just-fetched image came from.
 
 **One-time cleanup on upgrade:** the first start with the artwork source list removes the cached `kitsu/` and `mal/` poster and backdrop renders (and their `image_meta` rows) once, because they used to follow "match the ID" and now follow the list (`PurgeKitsuMALRendersOnce`, marker `artwork_order_kitsu_mal_purged` in `global_settings`).
 

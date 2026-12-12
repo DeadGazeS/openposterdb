@@ -87,7 +87,10 @@ func layoutToken(l *ImageLayout) string {
 		fmt.Fprintf(h, ";u:%s", strings.Join(u, ","))
 	}
 	if l.IsEven() {
-		fmt.Fprint(h, ";d:even") // only when set: existing tokens stay
+		// Only when set: other tokens stay. "2": the spread changed (a full
+		// side's share goes round the others again), so renders of the first
+		// even distribution aren't served for the new one.
+		fmt.Fprint(h, ";d:even2")
 	}
 	return fmt.Sprintf("%x", h.Sum(nil))[:8]
 }
@@ -130,6 +133,8 @@ func SettingsCacheSuffix(settings *RenderSettings, kind string, imageSizeStr *st
 		ratingsSuffix = RatingsCacheSuffix(settings.RatingsOrder, settings.RatingsExclude, settings.LogoRatingsLimit)
 	case "backdrop":
 		ratingsSuffix = RatingsCacheSuffix(settings.RatingsOrder, settings.RatingsExclude, settings.BackdropRatingsLimit)
+	case "landscape":
+		ratingsSuffix = RatingsCacheSuffix(settings.RatingsOrder, settings.RatingsExclude, settings.LandscapeRatingsLimit)
 	case "episode":
 		ratingsSuffix = RatingsCacheSuffix(settings.RatingsOrder, settings.RatingsExclude, settings.EpisodeRatingsLimit)
 	}
@@ -182,7 +187,32 @@ func SettingsCacheSuffixWithRatings(settings *RenderSettings, kind string, image
 		shp := BadgeShapeCacheSuffix(string(settings.BackdropBadgeShape))
 		bgd := BadgeAlphaCacheSuffix(int32(settings.BackdropBadgeAlpha))
 		ei := EdgeInsetCacheSuffix(settings.BackdropEdgeInsetX, settings.BackdropEdgeInsetY)
-		result = ratingsSuffix + bs + ls + bd + ly + ts + bsz + bw + bh + lgs + shp + bgd + ei + isSuffix
+		// A title without a backdrop free of text gets one in the requested
+		// language (SelectBackdrop), so the language is in the key. English
+		// (the default) adds nothing: existing keys stay.
+		lang := ""
+		if settings.Lang != "" && settings.Lang != "en" {
+			lang = ".lg" + settings.Lang
+		}
+		result = ratingsSuffix + bs + ls + bd + ly + ts + bsz + bw + bh + lgs + shp + bgd + ei + lang + isSuffix
+
+	case "landscape":
+		// The backdrop tokens with the landscape values, plus the language:
+		// a landscape is chosen by the title's text language.
+		bs := BadgeStyleCacheSuffix(string(settings.LandscapeBadgeStyle.ForShape(settings.LandscapeBadgeShape)))
+		ls := LabelStyleCacheSuffix(string(settings.LandscapeLabelStyle))
+		bd := BadgeDirectionCacheSuffix(string(settings.LandscapeBadgeDirection))
+		ly := LayoutCacheSuffix(&settings.LandscapeLayout, "landscape")
+		ts := ScaleCacheSuffix("ts", settings.LandscapeTextSize)
+		bsz := ScaleCacheSuffix("bz", settings.LandscapeBadgeSize)
+		bw := ScaleCacheSuffix("bw", settings.LandscapeBadgeWidth)
+		bh := ScaleCacheSuffix("bh", settings.LandscapeBadgeHeight)
+		lgs := ScaleCacheSuffix("ls", settings.LandscapeLogoSize)
+		shp := BadgeShapeCacheSuffix(string(settings.LandscapeBadgeShape))
+		bgd := BadgeAlphaCacheSuffix(int32(settings.LandscapeBadgeAlpha))
+		ei := EdgeInsetCacheSuffix(settings.LandscapeEdgeInsetX, settings.LandscapeEdgeInsetY)
+		lang := ".lg" + settings.Lang
+		result = ratingsSuffix + bs + ls + bd + ly + ts + bsz + bw + bh + lgs + shp + bgd + ei + lang + isSuffix
 
 	case "episode":
 		bs := BadgeStyleCacheSuffix(string(settings.EpisodeBadgeStyle.ForShape(settings.EpisodeBadgeShape)))

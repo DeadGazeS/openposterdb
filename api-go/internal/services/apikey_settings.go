@@ -86,6 +86,22 @@ type APIKeySettings struct {
 	// Episode numbering: see RenderSettings.
 	EpisodeNumbering  string `json:"episode_numbering"`
 	SeasonsRenumbered bool   `json:"episode_seasons_renumbered"`
+	// Landscape settings: see RenderSettings. Columns added by
+	// MigrateLandscapeSettingsCtx.
+	LandscapeRatingsLimit   int32  `json:"landscape_ratings_limit"`
+	LandscapeBadgeStyle     string `json:"landscape_badge_style"`
+	LandscapeLabelStyle     string `json:"landscape_label_style"`
+	LandscapeTextSize       int32  `json:"landscape_text_size"`
+	LandscapeBadgeSize      int32  `json:"landscape_badge_size"`
+	LandscapeBadgeWidth     int32  `json:"landscape_badge_width"`
+	LandscapeBadgeHeight    int32  `json:"landscape_badge_height"`
+	LandscapeLogoSize       int32  `json:"landscape_logo_size"`
+	LandscapeLayout         string `json:"landscape_layout"`
+	LandscapeBadgeDirection string `json:"landscape_badge_direction"`
+	LandscapeEdgeInsetX     int32  `json:"landscape_edge_inset_x"`
+	LandscapeEdgeInsetY     int32  `json:"landscape_edge_inset_y"`
+	LandscapeBadgeShape     string `json:"landscape_badge_shape"`
+	LandscapeBadgeAlpha     int32  `json:"landscape_badge_alpha"`
 }
 
 // EffectiveArtworkOrder is the stored artwork order, or the one the legacy
@@ -106,7 +122,7 @@ type apiKeySettingsAlias APIKeySettings
 // JSON text, or the layout itself as a JSON object. The object form is
 // validated by decoding it as ImageLayout and stored as its compact JSON
 // string, because the api_key_settings.poster_layout/logo_layout/backdrop_layout/
-// episode_layout DB columns are TEXT and are scanned/bound as strings. Empty
+// landscape_layout/episode_layout DB columns are TEXT and are scanned/bound as strings. Empty
 // and "null" values map to "" (the caller's upsert writes what is present and
 // reads back full rows).
 func layoutJSONField(raw json.RawMessage) (string, error) {
@@ -157,7 +173,7 @@ func colorsJSONField(raw json.RawMessage) (string, error) {
 	return string(out), nil
 }
 
-// UnmarshalJSON accepts the four layout fields in either form: a legacy JSON
+// UnmarshalJSON accepts the five layout fields in either form: a legacy JSON
 // string ({"top": ...} as text) or a JSON object. The explicit outer
 // json.RawMessage fields shadow the embedded alias fields with the same json
 // tags during decode, so each layout is captured raw and normalised via
@@ -166,11 +182,12 @@ func colorsJSONField(raw json.RawMessage) (string, error) {
 func (s *APIKeySettings) UnmarshalJSON(data []byte) error {
 	var raw struct {
 		*apiKeySettingsAlias
-		PosterLayout   json.RawMessage `json:"poster_layout"`
-		LogoLayout     json.RawMessage `json:"logo_layout"`
-		BackdropLayout json.RawMessage `json:"backdrop_layout"`
-		EpisodeLayout  json.RawMessage `json:"episode_layout"`
-		Colors         json.RawMessage `json:"colors"`
+		PosterLayout    json.RawMessage `json:"poster_layout"`
+		LogoLayout      json.RawMessage `json:"logo_layout"`
+		BackdropLayout  json.RawMessage `json:"backdrop_layout"`
+		LandscapeLayout json.RawMessage `json:"landscape_layout"`
+		EpisodeLayout   json.RawMessage `json:"episode_layout"`
+		Colors          json.RawMessage `json:"colors"`
 	}
 	raw.apiKeySettingsAlias = (*apiKeySettingsAlias)(s)
 	if err := json.Unmarshal(data, &raw); err != nil {
@@ -184,6 +201,7 @@ func (s *APIKeySettings) UnmarshalJSON(data []byte) error {
 		{raw.PosterLayout, &s.PosterLayout, layoutJSONField},
 		{raw.LogoLayout, &s.LogoLayout, layoutJSONField},
 		{raw.BackdropLayout, &s.BackdropLayout, layoutJSONField},
+		{raw.LandscapeLayout, &s.LandscapeLayout, layoutJSONField},
 		{raw.EpisodeLayout, &s.EpisodeLayout, layoutJSONField},
 		{raw.Colors, &s.Colors, colorsJSONField},
 	}
@@ -401,6 +419,22 @@ func effectiveFromPerKey(ctx context.Context, db *sql.DB, apiKeyID int64, perKey
 			BackdropBadgeAlpha:     ClampBadgeAlpha(perKey.BackdropBadgeAlpha),
 			EpisodeBadgeAlpha:      ClampBadgeAlpha(perKey.EpisodeBadgeAlpha),
 			Colors:                 colors,
+
+			// Landscape: as backdrop.
+			LandscapeRatingsLimit:   perKey.LandscapeRatingsLimit,
+			LandscapeBadgeStyle:     ParseBadgeStyleOr(perKey.LandscapeBadgeStyle, defaults.LandscapeBadgeStyle),
+			LandscapeLabelStyle:     ParseLabelStyle(perKey.LandscapeLabelStyle),
+			LandscapeTextSize:       ClampScalePercent(perKey.LandscapeTextSize),
+			LandscapeBadgeSize:      ClampScalePercent(perKey.LandscapeBadgeSize),
+			LandscapeBadgeWidth:     ClampScalePercent(perKey.LandscapeBadgeWidth),
+			LandscapeBadgeHeight:    ClampScalePercent(perKey.LandscapeBadgeHeight),
+			LandscapeLogoSize:       ClampScalePercent(perKey.LandscapeLogoSize),
+			LandscapeLayout:         UnmarshalLayout(perKey.LandscapeLayout, &defaults.LandscapeLayout),
+			LandscapeBadgeDirection: ParseBadgeDirectionOr(perKey.LandscapeBadgeDirection, defaults.LandscapeBadgeDirection),
+			LandscapeEdgeInsetX:     ClampEdgeInset(perKey.LandscapeEdgeInsetX),
+			LandscapeEdgeInsetY:     ClampEdgeInset(perKey.LandscapeEdgeInsetY),
+			LandscapeBadgeShape:     ParseBadgeShape(perKey.LandscapeBadgeShape),
+			LandscapeBadgeAlpha:     ClampBadgeAlpha(perKey.LandscapeBadgeAlpha),
 		}
 	}
 

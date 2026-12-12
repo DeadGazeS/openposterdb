@@ -140,6 +140,15 @@ describe('SettingsView', () => {
     expect(wrapper.find('[data-testid="save-settings-button"]').exists()).toBe(true)
   })
 
+  it('renders the Landscape tab next to Backdrop', async () => {
+    mockRoute.name = 'settings-image'
+    mockRoute.path = '/admin/settings/image'
+    const wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.find('[data-testid="form-tab-backdrop"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="form-tab-landscape"]').text()).toBe('Landscape')
+  })
+
   it('loads and displays current settings with fanart enabled', async () => {
     mockRoute.name = 'settings-image'
     mockRoute.path = '/admin/settings/image'

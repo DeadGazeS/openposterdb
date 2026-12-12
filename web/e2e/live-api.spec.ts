@@ -353,6 +353,41 @@ test.describe('live API - backdrop generation', () => {
   })
 })
 
+test.describe('live API - landscape generation', () => {
+  test('landscape route returns a JPEG or the error image, never 400/404', async ({ request }) => {
+    const { apiKey } = await setupAdminAndKey(request)
+
+    const res = await request.get(`/${apiKey}/imdb/landscape-default/${TEST_IMDB_ID}.jpg`, {
+      timeout: 60_000,
+    })
+
+    // Dummy provider keys give the error image; a route that is unknown or
+    // rejects the request would answer 404/400.
+    expect(res.status()).not.toBe(400)
+    expect(res.status()).not.toBe(404)
+
+    if (!isRealImage(res)) {
+      test.skip(true, 'Provider keys not configured or no landscape available')
+      return
+    }
+
+    expect(res.headers()['content-type']).toBe('image/jpeg')
+    const body = await res.body()
+    expect(body[0]).toBe(0xff)
+    expect(body[1]).toBe(0xd8)
+  })
+
+  test('landscape with imageSize=small is accepted', async ({ request }) => {
+    const { apiKey } = await setupAdminAndKey(request)
+
+    const res = await request.get(
+      `/${apiKey}/imdb/landscape-default/${TEST_IMDB_ID}.jpg?imageSize=small`,
+      { timeout: 60_000 },
+    )
+    expect(res.status()).not.toBe(400)
+  })
+})
+
 test.describe('live API - UI poster fetch', () => {
   test('fetch poster from admin UI and verify it appears in table', async ({ page, request }) => {
     const { apiKey } = await setupAdminAndKey(request)

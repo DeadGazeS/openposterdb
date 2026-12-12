@@ -29,7 +29,7 @@ const cacheCapTarget = 0.9
 // cacheCapInterval is how often the cache size is checked.
 var cacheCapInterval = 10 * time.Minute
 
-var renderedSubdirs = map[string]string{"posters": "p", "logos": "l", "backdrops": "b", "episodes": "e"}
+var renderedSubdirs = map[string]string{"posters": "p", "logos": "l", "backdrops": "b", "landscapes": "a", "episodes": "e"}
 
 type cacheFile struct {
 	path      string
