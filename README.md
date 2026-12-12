@@ -23,7 +23,7 @@ Pull artwork from TMDB (or optionally Fanart.tv and TheTVDB) and combine it with
 ## Features
 
 ### Image generation
-- **Posters, logos, backdrops, and episode stills** — generated on demand with rating overlays.
+- **Posters, logos, backdrops, landscapes, and episode stills** — generated on demand with rating overlays. A landscape is a 16:9 backdrop that prefers one with the title as text, for wide tiles ([details](docs/api.md#landscape)).
 - **Per-source badge colours** — logo background, text background, border, and text colour for every rating source. Rotten Tomatoes gets separate settings for each logo variant (Certified Fresh, Fresh, Rotten, Verified Hot, and more).
 - **Anti-aliased rendering** — smooth rounded and pill badge shapes with crisp border rings.
 - **Flexible layouts** — badge style (logo/number arrangement: left-right, right-left, top-bottom, or bottom-top), shape, size, and aspect-ratio fitting are all configurable, plus a per-kind **badge layout grid**: set how many badges (per row × rows) sit on each of the four sides (top/right/bottom/left), each anchored to a start position, with a configurable fill order. The total number of ratings shown equals the sum of the four sides.
@@ -81,7 +81,7 @@ TMDB is required for artwork — it can be set in `.env` or later via the admin 
 
 Grab an API key from the admin UI and point your media server at it:
 
-- **[AIOMetadata](docs/media-servers.md#aiometadata)** — poster/backdrop/logo/episode URL templates
+- **[AIOMetadata](docs/media-servers.md#aiometadata)** — poster/backdrop/landscape/logo/episode URL templates
 - **[Jellyfin](docs/media-servers.md#jellyfin)** — dedicated remote image provider plugin
 - **[Plex](docs/media-servers.md#plex)** — Custom Metadata Provider (PMS 1.43+)
 
