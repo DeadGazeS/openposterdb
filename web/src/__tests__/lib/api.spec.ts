@@ -11,7 +11,7 @@ vi.mock('@/stores/auth', () => ({
   useAuthStore: () => mockAuthStore,
 }))
 
-import { get, post, put, del, setOnAuthFailure, adminApi } from '@/lib/api'
+import { get, post, put, del, setOnAuthFailure, adminApi, imageListConfig, IMAGE_LIST_KINDS, IMAGE_LIST_TITLES } from '@/lib/api'
 
 const mockOnAuthFailure = vi.fn()
 setOnAuthFailure(mockOnAuthFailure)
@@ -358,5 +358,31 @@ describe('api', () => {
     const url = `${path}?${new URLSearchParams(JSON.parse(opts.body)).toString()}`
     expect(url).toContain('edge_inset_x=8')
     expect(url).toContain('edge_inset_y=3')
+  })
+
+  it('listing landscape hits /api/admin/landscapes', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(makeFetchResponse(200))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await imageListConfig('landscape').listFn(1, 50)
+    await adminApi.getLandscapes(2, 10)
+    await adminApi.getLandscapeImage('imdb/tt1')
+    await adminApi.purgeLandscape('imdb', 'tt1')
+
+    expect(fetchMock.mock.calls[0]![0]).toContain('/api/admin/landscapes?')
+    expect(fetchMock.mock.calls[1]![0]).toContain('/api/admin/landscapes?')
+    expect(fetchMock.mock.calls[2]![0]).toBe('/api/admin/landscapes/imdb/tt1')
+    expect(fetchMock.mock.calls[3]![0]).toContain('/api/admin/landscapes/')
+    expect(IMAGE_LIST_KINDS).toContain('landscape')
+    expect(IMAGE_LIST_TITLES.landscape).toBe('Landscapes')
+  })
+
+  it('adminApi.preview landscape posts to the landscape preview path', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(makeFetchResponse(200))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await adminApi.preview('landscape', { ratingsLimit: 3, ratingsOrder: 'imdb' })
+
+    expect(fetchMock.mock.calls[0]![0]).toBe('/api/admin/preview/landscape')
   })
 })

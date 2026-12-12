@@ -62,8 +62,8 @@ function normalizePosterBadgeStyle(value: string | undefined): string {
 // be embedded inside a parent that also uses `?tab=` (e.g. the per-key
 // settings panel inside the api-keys list) without the two layers
 // overwriting each other.
-type FormTab = 'image-settings' | 'rating-order' | 'rating-colours' | 'poster' | 'logo' | 'backdrop' | 'episode'
-const validFormTabs: FormTab[] = ['image-settings', 'rating-order', 'rating-colours', 'poster', 'logo', 'backdrop', 'episode']
+type FormTab = 'image-settings' | 'rating-order' | 'rating-colours' | 'poster' | 'logo' | 'backdrop' | 'landscape' | 'episode'
+const validFormTabs: FormTab[] = ['image-settings', 'rating-order', 'rating-colours', 'poster', 'logo', 'backdrop', 'landscape', 'episode']
 
 const route = useRoute()
 const router = useRouter()
@@ -114,26 +114,35 @@ const editPosterLayout = ref<ImageLayout>(parseLayout(props.settings.poster_layo
 const editPosterBadgeStyle = ref(normalizePosterBadgeStyle(props.settings.poster_badge_style))
 const editLogoBadgeStyle = ref(props.settings.logo_badge_style || 'v')
 const editBackdropBadgeStyle = ref(props.settings.backdrop_badge_style || 'v')
+const editLandscapeBadgeStyle = ref(props.settings.landscape_badge_style || 'v')
 const editPosterLabelStyle = ref(props.settings.poster_label_style || 'o')
 const editLogoLabelStyle = ref(props.settings.logo_label_style || 'o')
 const editBackdropLabelStyle = ref(props.settings.backdrop_label_style || 'o')
+const editLandscapeLabelStyle = ref(props.settings.landscape_label_style || 'o')
 const editPosterFit = ref(props.settings.poster_fit || 'native')
 const editPosterTextSize = ref(props.settings.poster_text_size ?? 100)
 const editLogoTextSize = ref(props.settings.logo_text_size ?? 100)
 const editBackdropTextSize = ref(props.settings.backdrop_text_size ?? 100)
+const editLandscapeTextSize = ref(props.settings.landscape_text_size ?? 100)
 const editPosterBadgeWidth = ref(props.settings.poster_badge_width ?? 100)
 const editPosterBadgeHeight = ref(props.settings.poster_badge_height ?? 100)
 const editLogoBadgeWidth = ref(props.settings.logo_badge_width ?? 100)
 const editLogoBadgeHeight = ref(props.settings.logo_badge_height ?? 100)
 const editBackdropBadgeWidth = ref(props.settings.backdrop_badge_width ?? 100)
+const editLandscapeBadgeWidth = ref(props.settings.landscape_badge_width ?? 100)
 const editBackdropBadgeHeight = ref(props.settings.backdrop_badge_height ?? 100)
+const editLandscapeBadgeHeight = ref(props.settings.landscape_badge_height ?? 100)
 const editPosterLogoSize = ref(props.settings.poster_logo_size ?? 100)
 const editLogoLogoSize = ref(props.settings.logo_logo_size ?? 100)
 const editBackdropLogoSize = ref(props.settings.backdrop_logo_size ?? 100)
+const editLandscapeLogoSize = ref(props.settings.landscape_logo_size ?? 100)
 const editLogoLayout = ref<ImageLayout>(parseLayout(props.settings.logo_layout, 'logo'))
 const editBackdropLayout = ref<ImageLayout>(parseLayout(props.settings.backdrop_layout, 'backdrop'))
+const editLandscapeLayout = ref<ImageLayout>(parseLayout(props.settings.landscape_layout, 'landscape'))
 const editBackdropEdgeInsetX = ref<number | ''>(props.settings.backdrop_edge_inset_x ?? 0)
+const editLandscapeEdgeInsetX = ref<number | ''>(props.settings.landscape_edge_inset_x ?? 0)
 const editBackdropEdgeInsetY = ref<number | ''>(props.settings.backdrop_edge_inset_y ?? 0)
+const editLandscapeEdgeInsetY = ref<number | ''>(props.settings.landscape_edge_inset_y ?? 0)
 const editEpisodeBadgeStyle = ref(props.settings.episode_badge_style || 'v')
 const editEpisodeLabelStyle = ref(props.settings.episode_label_style || 'o')
 const editEpisodeTextSize = ref(props.settings.episode_text_size ?? 100)
@@ -153,10 +162,12 @@ const savedSeasonsRenumbered = () => episodeNumberingIsTVDB.value && editSeasons
 const editPosterBadgeShape = ref(props.settings.poster_badge_shape || 'r')
 const editLogoBadgeShape = ref(props.settings.logo_badge_shape || 'r')
 const editBackdropBadgeShape = ref(props.settings.backdrop_badge_shape || 'r')
+const editLandscapeBadgeShape = ref(props.settings.landscape_badge_shape || 'r')
 const editEpisodeBadgeShape = ref(props.settings.episode_badge_shape || 'r')
 const editPosterBadgeAlpha = ref(props.settings.poster_badge_alpha ?? 80)
 const editLogoBadgeAlpha = ref(props.settings.logo_badge_alpha ?? 80)
 const editBackdropBadgeAlpha = ref(props.settings.backdrop_badge_alpha ?? 80)
+const editLandscapeBadgeAlpha = ref(props.settings.landscape_badge_alpha ?? 80)
 const editEpisodeBadgeAlpha = ref(props.settings.episode_badge_alpha ?? 80)
 const editColors = ref<Record<string, SourceColors>>({ ...props.settings.colors })
 
@@ -164,6 +175,7 @@ const editColors = ref<Record<string, SourceColors>>({ ...props.settings.colors 
 const posterTotal = computed(() => layoutTotal(editPosterLayout.value))
 const logoTotal = computed(() => layoutTotal(editLogoLayout.value))
 const backdropTotal = computed(() => layoutTotal(editBackdropLayout.value))
+const landscapeTotal = computed(() => layoutTotal(editLandscapeLayout.value))
 const episodeTotal = computed(() => layoutTotal(editEpisodeLayout.value))
 
 function applySettings(s: RenderSettings) {
@@ -182,24 +194,32 @@ function applySettings(s: RenderSettings) {
   editPosterBadgeStyle.value = normalizePosterBadgeStyle(s.poster_badge_style)
   editLogoBadgeStyle.value = s.logo_badge_style || 'v'
   editBackdropBadgeStyle.value = s.backdrop_badge_style || 'v'
+  editLandscapeBadgeStyle.value = s.landscape_badge_style || 'v'
   editPosterLabelStyle.value = s.poster_label_style || 'o'
   editLogoLabelStyle.value = s.logo_label_style || 'o'
   editBackdropLabelStyle.value = s.backdrop_label_style || 'o'
+  editLandscapeLabelStyle.value = s.landscape_label_style || 'o'
   editPosterFit.value = s.poster_fit || 'native'
   editPosterTextSize.value = s.poster_text_size ?? 100
   editLogoTextSize.value = s.logo_text_size ?? 100
   editBackdropTextSize.value = s.backdrop_text_size ?? 100
+  editLandscapeTextSize.value = s.landscape_text_size ?? 100
   editPosterBadgeWidth.value = s.poster_badge_width ?? 100
   editPosterBadgeHeight.value = s.poster_badge_height ?? 100
   editLogoBadgeWidth.value = s.logo_badge_width ?? 100
   editLogoBadgeHeight.value = s.logo_badge_height ?? 100
   editBackdropBadgeWidth.value = s.backdrop_badge_width ?? 100
+  editLandscapeBadgeWidth.value = s.landscape_badge_width ?? 100
   editBackdropBadgeHeight.value = s.backdrop_badge_height ?? 100
+  editLandscapeBadgeHeight.value = s.landscape_badge_height ?? 100
   editPosterLogoSize.value = s.poster_logo_size ?? 100
   editLogoLogoSize.value = s.logo_logo_size ?? 100
   editBackdropLogoSize.value = s.backdrop_logo_size ?? 100
+  editLandscapeLogoSize.value = s.landscape_logo_size ?? 100
   editBackdropEdgeInsetX.value = s.backdrop_edge_inset_x ?? 0
+  editLandscapeEdgeInsetX.value = s.landscape_edge_inset_x ?? 0
   editBackdropEdgeInsetY.value = s.backdrop_edge_inset_y ?? 0
+  editLandscapeEdgeInsetY.value = s.landscape_edge_inset_y ?? 0
   editEpisodeBadgeStyle.value = s.episode_badge_style || 'v'
   editEpisodeLabelStyle.value = s.episode_label_style || 'o'
   editEpisodeTextSize.value = s.episode_text_size ?? 100
@@ -212,10 +232,12 @@ function applySettings(s: RenderSettings) {
   editPosterBadgeShape.value = s.poster_badge_shape || 'r'
   editLogoBadgeShape.value = s.logo_badge_shape || 'r'
   editBackdropBadgeShape.value = s.backdrop_badge_shape || 'r'
+  editLandscapeBadgeShape.value = s.landscape_badge_shape || 'r'
   editEpisodeBadgeShape.value = s.episode_badge_shape || 'r'
   editPosterBadgeAlpha.value = s.poster_badge_alpha ?? 80
   editLogoBadgeAlpha.value = s.logo_badge_alpha ?? 80
   editBackdropBadgeAlpha.value = s.backdrop_badge_alpha ?? 80
+  editLandscapeBadgeAlpha.value = s.landscape_badge_alpha ?? 80
   editEpisodeBadgeAlpha.value = s.episode_badge_alpha ?? 80
   editColors.value = { ...s.colors }
 }
@@ -261,26 +283,35 @@ function editsSnapshot() {
     poster_badge_style: editPosterBadgeStyle.value,
     logo_badge_style: editLogoBadgeStyle.value,
     backdrop_badge_style: editBackdropBadgeStyle.value,
+    landscape_badge_style: editLandscapeBadgeStyle.value,
     poster_label_style: editPosterLabelStyle.value,
     logo_label_style: editLogoLabelStyle.value,
     backdrop_label_style: editBackdropLabelStyle.value,
+    landscape_label_style: editLandscapeLabelStyle.value,
     poster_fit: editPosterFit.value,
     poster_text_size: editPosterTextSize.value,
     logo_text_size: editLogoTextSize.value,
     backdrop_text_size: editBackdropTextSize.value,
+    landscape_text_size: editLandscapeTextSize.value,
     poster_badge_width: editPosterBadgeWidth.value,
     poster_badge_height: editPosterBadgeHeight.value,
     logo_badge_width: editLogoBadgeWidth.value,
     logo_badge_height: editLogoBadgeHeight.value,
     backdrop_badge_width: editBackdropBadgeWidth.value,
+    landscape_badge_width: editLandscapeBadgeWidth.value,
     backdrop_badge_height: editBackdropBadgeHeight.value,
+    landscape_badge_height: editLandscapeBadgeHeight.value,
     poster_logo_size: editPosterLogoSize.value,
     logo_logo_size: editLogoLogoSize.value,
     backdrop_logo_size: editBackdropLogoSize.value,
+    landscape_logo_size: editLandscapeLogoSize.value,
     logo_layout: layoutToJSON(editLogoLayout.value),
     backdrop_layout: layoutToJSON(editBackdropLayout.value),
+    landscape_layout: layoutToJSON(editLandscapeLayout.value),
     backdrop_edge_inset_x: editBackdropEdgeInsetX.value,
+    landscape_edge_inset_x: editLandscapeEdgeInsetX.value,
     backdrop_edge_inset_y: editBackdropEdgeInsetY.value,
+    landscape_edge_inset_y: editLandscapeEdgeInsetY.value,
     episode_badge_style: editEpisodeBadgeStyle.value,
     episode_label_style: editEpisodeLabelStyle.value,
     episode_text_size: editEpisodeTextSize.value,
@@ -294,10 +325,12 @@ function editsSnapshot() {
     poster_badge_shape: editPosterBadgeShape.value,
     logo_badge_shape: editLogoBadgeShape.value,
     backdrop_badge_shape: editBackdropBadgeShape.value,
+    landscape_badge_shape: editLandscapeBadgeShape.value,
     episode_badge_shape: editEpisodeBadgeShape.value,
     poster_badge_alpha: editPosterBadgeAlpha.value,
     logo_badge_alpha: editLogoBadgeAlpha.value,
     backdrop_badge_alpha: editBackdropBadgeAlpha.value,
+    landscape_badge_alpha: editLandscapeBadgeAlpha.value,
     episode_badge_alpha: editEpisodeBadgeAlpha.value,
     colors: editColors.value,
   }
@@ -322,26 +355,35 @@ function settingsSnapshot(s: RenderSettings) {
     poster_badge_style: normalizePosterBadgeStyle(s.poster_badge_style),
     logo_badge_style: s.logo_badge_style || 'v',
     backdrop_badge_style: s.backdrop_badge_style || 'v',
+    landscape_badge_style: s.landscape_badge_style || 'v',
     poster_label_style: s.poster_label_style || 'o',
     logo_label_style: s.logo_label_style || 'o',
     backdrop_label_style: s.backdrop_label_style || 'o',
+    landscape_label_style: s.landscape_label_style || 'o',
     poster_fit: s.poster_fit || 'native',
     poster_text_size: s.poster_text_size ?? 100,
     logo_text_size: s.logo_text_size ?? 100,
     backdrop_text_size: s.backdrop_text_size ?? 100,
+    landscape_text_size: s.landscape_text_size ?? 100,
     poster_badge_width: s.poster_badge_width ?? 100,
     poster_badge_height: s.poster_badge_height ?? 100,
     logo_badge_width: s.logo_badge_width ?? 100,
     logo_badge_height: s.logo_badge_height ?? 100,
     backdrop_badge_width: s.backdrop_badge_width ?? 100,
+    landscape_badge_width: s.landscape_badge_width ?? 100,
     backdrop_badge_height: s.backdrop_badge_height ?? 100,
+    landscape_badge_height: s.landscape_badge_height ?? 100,
     poster_logo_size: s.poster_logo_size ?? 100,
     logo_logo_size: s.logo_logo_size ?? 100,
     backdrop_logo_size: s.backdrop_logo_size ?? 100,
+    landscape_logo_size: s.landscape_logo_size ?? 100,
     logo_layout: layoutToJSON(parseLayout(s.logo_layout, 'logo')),
     backdrop_layout: layoutToJSON(parseLayout(s.backdrop_layout, 'backdrop')),
+    landscape_layout: layoutToJSON(parseLayout(s.landscape_layout, 'landscape')),
     backdrop_edge_inset_x: s.backdrop_edge_inset_x ?? 0,
+    landscape_edge_inset_x: s.landscape_edge_inset_x ?? 0,
     backdrop_edge_inset_y: s.backdrop_edge_inset_y ?? 0,
+    landscape_edge_inset_y: s.landscape_edge_inset_y ?? 0,
     episode_badge_style: s.episode_badge_style || 'v',
     episode_label_style: s.episode_label_style || 'o',
     episode_text_size: s.episode_text_size ?? 100,
@@ -355,10 +397,12 @@ function settingsSnapshot(s: RenderSettings) {
     poster_badge_shape: s.poster_badge_shape || 'r',
     logo_badge_shape: s.logo_badge_shape || 'r',
     backdrop_badge_shape: s.backdrop_badge_shape || 'r',
+    landscape_badge_shape: s.landscape_badge_shape || 'r',
     episode_badge_shape: s.episode_badge_shape || 'r',
     poster_badge_alpha: s.poster_badge_alpha ?? 80,
     logo_badge_alpha: s.logo_badge_alpha ?? 80,
     backdrop_badge_alpha: s.backdrop_badge_alpha ?? 80,
+    landscape_badge_alpha: s.landscape_badge_alpha ?? 80,
     episode_badge_alpha: s.episode_badge_alpha ?? 80,
     colors: s.colors ?? {},
   }
@@ -437,26 +481,35 @@ async function save() {
           poster_badge_style: editPosterBadgeStyle.value,
       logo_badge_style: editLogoBadgeStyle.value,
       backdrop_badge_style: editBackdropBadgeStyle.value,
+      landscape_badge_style: editLandscapeBadgeStyle.value,
       poster_label_style: editPosterLabelStyle.value,
       logo_label_style: editLogoLabelStyle.value,
       backdrop_label_style: editBackdropLabelStyle.value,
+      landscape_label_style: editLandscapeLabelStyle.value,
       poster_fit: editPosterFit.value,
       poster_text_size: editPosterTextSize.value,
       logo_text_size: editLogoTextSize.value,
       backdrop_text_size: editBackdropTextSize.value,
+      landscape_text_size: editLandscapeTextSize.value,
       poster_badge_width: editPosterBadgeWidth.value,
       poster_badge_height: editPosterBadgeHeight.value,
       logo_badge_width: editLogoBadgeWidth.value,
       logo_badge_height: editLogoBadgeHeight.value,
       backdrop_badge_width: editBackdropBadgeWidth.value,
+      landscape_badge_width: editLandscapeBadgeWidth.value,
       backdrop_badge_height: editBackdropBadgeHeight.value,
+      landscape_badge_height: editLandscapeBadgeHeight.value,
       poster_logo_size: editPosterLogoSize.value,
       logo_logo_size: editLogoLogoSize.value,
       backdrop_logo_size: editBackdropLogoSize.value,
+      landscape_logo_size: editLandscapeLogoSize.value,
       logo_layout: JSON.parse(JSON.stringify(editLogoLayout.value)),
       backdrop_layout: JSON.parse(JSON.stringify(editBackdropLayout.value)),
+      landscape_layout: JSON.parse(JSON.stringify(editLandscapeLayout.value)),
       backdrop_edge_inset_x: coerceInset(editBackdropEdgeInsetX.value),
+      landscape_edge_inset_x: coerceInset(editLandscapeEdgeInsetX.value),
       backdrop_edge_inset_y: coerceInset(editBackdropEdgeInsetY.value),
+      landscape_edge_inset_y: coerceInset(editLandscapeEdgeInsetY.value),
         episode_badge_style: editEpisodeBadgeStyle.value,
       episode_label_style: editEpisodeLabelStyle.value,
       episode_text_size: editEpisodeTextSize.value,
@@ -470,10 +523,12 @@ async function save() {
       poster_badge_shape: editPosterBadgeShape.value,
       logo_badge_shape: editLogoBadgeShape.value,
       backdrop_badge_shape: editBackdropBadgeShape.value,
+      landscape_badge_shape: editLandscapeBadgeShape.value,
       episode_badge_shape: editEpisodeBadgeShape.value,
       poster_badge_alpha: editPosterBadgeAlpha.value,
       logo_badge_alpha: editLogoBadgeAlpha.value,
       backdrop_badge_alpha: editBackdropBadgeAlpha.value,
+      landscape_badge_alpha: editLandscapeBadgeAlpha.value,
       episode_badge_alpha: editEpisodeBadgeAlpha.value,
       colors: editColors.value,
     })
@@ -532,7 +587,7 @@ async function handleReset() {
   }
 }
 
-// --- Preview state for poster, logo, backdrop ---
+// --- Preview state for poster, logo, backdrop, landscape, episode ---
 interface PreviewState {
   src: string
   loading: boolean
@@ -548,6 +603,7 @@ function makePreviewState(): PreviewState {
 const posterPreview = ref<PreviewState>(makePreviewState())
 const logoPreview = ref<PreviewState>(makePreviewState())
 const backdropPreview = ref<PreviewState>(makePreviewState())
+const landscapePreview = ref<PreviewState>(makePreviewState())
 const episodePreview = ref<PreviewState>(makePreviewState())
 
 async function fetchPreviewImage(
@@ -581,6 +637,7 @@ async function fetchPreviewImage(
 let posterPreviewTimer: ReturnType<typeof setTimeout> | null = null
 let logoPreviewTimer: ReturnType<typeof setTimeout> | null = null
 let backdropPreviewTimer: ReturnType<typeof setTimeout> | null = null
+let landscapePreviewTimer: ReturnType<typeof setTimeout> | null = null
 let episodePreviewTimer: ReturnType<typeof setTimeout> | null = null
 
 function updatePosterPreview() {
@@ -641,6 +698,26 @@ function updateBackdropPreview() {
     colors: editColors.value,
   }))
 }
+function updateLandscapePreview() {
+  void fetchPreviewImage(landscapePreview.value, () => props.fetchPreview('landscape', {
+    ratingsLimit: landscapeTotal.value,
+    ratingsOrder: editRatingsOrder.value.join(','),
+    ratingsExclude: editRatingsExclude.value.join(','),
+    badgeStyle: editLandscapeBadgeStyle.value,
+    labelStyle: editLandscapeLabelStyle.value,
+    badgeDirection: 'd',
+    textSize: editLandscapeTextSize.value,
+    layout: layoutToJSON(editLandscapeLayout.value),
+    badgeShape: editLandscapeBadgeShape.value,
+    badgeAlpha: editLandscapeBadgeAlpha.value,
+    edgeInsetX: coerceInset(editLandscapeEdgeInsetX.value),
+    edgeInsetY: coerceInset(editLandscapeEdgeInsetY.value),
+    logoSize: editLandscapeLogoSize.value,
+    badgeWidth: editLandscapeBadgeWidth.value,
+    badgeHeight: editLandscapeBadgeHeight.value,
+    colors: editColors.value,
+  }))
+}
 
 function updateEpisodePreview() {
   void fetchPreviewImage(episodePreview.value, () => props.fetchPreview('episode', {
@@ -666,6 +743,7 @@ function updateAllPreviews() {
   updatePosterPreview()
   updateLogoPreview()
   updateBackdropPreview()
+  updateLandscapePreview()
   updateEpisodePreview()
 }
 
@@ -675,10 +753,12 @@ watch([editRatingsOrder, editRatingsExclude, editColors], () => {
   if (posterPreviewTimer) clearTimeout(posterPreviewTimer)
   if (logoPreviewTimer) clearTimeout(logoPreviewTimer)
   if (backdropPreviewTimer) clearTimeout(backdropPreviewTimer)
+  if (landscapePreviewTimer) clearTimeout(landscapePreviewTimer)
   if (episodePreviewTimer) clearTimeout(episodePreviewTimer)
   posterPreviewTimer = setTimeout(updatePosterPreview, 500)
   logoPreviewTimer = setTimeout(updateLogoPreview, 500)
   backdropPreviewTimer = setTimeout(updateBackdropPreview, 500)
+  landscapePreviewTimer = setTimeout(updateLandscapePreview, 500)
   episodePreviewTimer = setTimeout(updateEpisodePreview, 500)
 }, { deep: true })
 
@@ -701,6 +781,12 @@ watch([editBackdropLayout, editBackdropBadgeStyle, editBackdropLabelStyle, editB
   if (syncing) return
   if (backdropPreviewTimer) clearTimeout(backdropPreviewTimer)
   backdropPreviewTimer = setTimeout(updateBackdropPreview, 500)
+})
+// Landscape-only settings
+watch([editLandscapeLayout, editLandscapeBadgeStyle, editLandscapeLabelStyle, editLandscapeTextSize, editLandscapeBadgeWidth, editLandscapeBadgeHeight, editLandscapeLogoSize, editLandscapeEdgeInsetX, editLandscapeEdgeInsetY, editLandscapeBadgeShape, editLandscapeBadgeAlpha], () => {
+  if (syncing) return
+  if (landscapePreviewTimer) clearTimeout(landscapePreviewTimer)
+  landscapePreviewTimer = setTimeout(updateLandscapePreview, 500)
 })
 
 // Episode-only settings
@@ -786,10 +872,12 @@ onBeforeUnmount(() => {
   if (posterPreviewTimer) clearTimeout(posterPreviewTimer)
   if (logoPreviewTimer) clearTimeout(logoPreviewTimer)
   if (backdropPreviewTimer) clearTimeout(backdropPreviewTimer)
+  if (landscapePreviewTimer) clearTimeout(landscapePreviewTimer)
   if (episodePreviewTimer) clearTimeout(episodePreviewTimer)
   if (posterPreview.value.src) URL.revokeObjectURL(posterPreview.value.src)
   if (logoPreview.value.src) URL.revokeObjectURL(logoPreview.value.src)
   if (backdropPreview.value.src) URL.revokeObjectURL(backdropPreview.value.src)
+  if (landscapePreview.value.src) URL.revokeObjectURL(landscapePreview.value.src)
   if (episodePreview.value.src) URL.revokeObjectURL(episodePreview.value.src)
 })
 
@@ -842,6 +930,7 @@ function toggleExclude(key: string, checked: boolean) {
         <TabsTrigger value="poster" data-testid="form-tab-poster">Poster</TabsTrigger>
         <TabsTrigger value="logo" data-testid="form-tab-logo">Logo</TabsTrigger>
         <TabsTrigger value="backdrop" data-testid="form-tab-backdrop">Backdrop</TabsTrigger>
+        <TabsTrigger value="landscape" data-testid="form-tab-landscape">Landscape</TabsTrigger>
         <TabsTrigger value="episode" data-testid="form-tab-episode">Episode</TabsTrigger>
       </TabsList>
 
@@ -1170,6 +1259,28 @@ function toggleExclude(key: string, checked: boolean) {
           v-model:logo-size="editBackdropLogoSize"
           v-model:edge-inset-x="editBackdropEdgeInsetX"
           v-model:edge-inset-y="editBackdropEdgeInsetY"
+        />
+      </TabsContent>
+
+      <TabsContent value="landscape" class="mt-3">
+        <KindSettingsPanel
+          kind="landscape"
+          title="Landscape (movie/series)"
+          hint="Wide image for apps' landscape tiles (aiometadata Landscape URL Pattern); prefers a backdrop with the title as text."
+          :preview="landscapePreview"
+          :uid="uid"
+          :edit-layout="editLandscapeLayout"
+          @update:edit-layout="editLandscapeLayout = $event"
+          v-model:badge-style="editLandscapeBadgeStyle"
+          v-model:label-style="editLandscapeLabelStyle"
+          v-model:shape="editLandscapeBadgeShape"
+          v-model:alpha="editLandscapeBadgeAlpha"
+          v-model:text-size="editLandscapeTextSize"
+          v-model:badge-width="editLandscapeBadgeWidth"
+          v-model:badge-height="editLandscapeBadgeHeight"
+          v-model:logo-size="editLandscapeLogoSize"
+          v-model:edge-inset-x="editLandscapeEdgeInsetX"
+          v-model:edge-inset-y="editLandscapeEdgeInsetY"
         />
       </TabsContent>
 

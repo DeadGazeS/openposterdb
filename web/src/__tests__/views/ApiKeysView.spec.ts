@@ -228,6 +228,8 @@ describe('ApiKeysView', () => {
     expect(wrapper.text()).toContain('Image Settings')
     expect(wrapper.text()).toContain('Rating Order')
     expect(wrapper.text()).toContain('Rating Colours')
+    expect(wrapper.find('[data-testid="form-tab-backdrop"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="form-tab-landscape"]').text()).toBe('Landscape')
 
     // The form is rendered with a tabKey prop so it never writes to the
     // parent's `tab` query key. Switching the form's tab leaves the parent

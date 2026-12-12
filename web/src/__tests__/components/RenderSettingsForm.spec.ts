@@ -27,17 +27,21 @@ const defaultSettings: RenderSettings = {
   poster_layout: JSON.stringify({ top: { per_row: 0, rows: 0, start: 'c' }, right: { per_row: 0, rows: 0, start: 'c' }, bottom: { per_row: 3, rows: 1, start: 'c' }, left: { per_row: 0, rows: 0, start: 'c' }, order: ['bottom', 'top', 'left', 'right'] }),
   logo_ratings_limit: 3,
   backdrop_ratings_limit: 3,
+  landscape_ratings_limit: 3,
   poster_badge_style: 'h',
   logo_badge_style: 'h',
   backdrop_badge_style: 'v',
+  landscape_badge_style: 'v',
   poster_label_style: 'i',
   logo_label_style: 'i',
   backdrop_label_style: 'i',
+  landscape_label_style: 'i',
   poster_badge_direction: 'd',
   poster_fit: 'native',
   poster_text_size: 100,
   logo_text_size: 100,
   backdrop_text_size: 100,
+  landscape_text_size: 100,
   poster_badge_size: 100,
   poster_badge_width: 100,
   poster_badge_height: 100,
@@ -45,16 +49,24 @@ const defaultSettings: RenderSettings = {
   logo_badge_width: 100,
   logo_badge_height: 100,
   backdrop_badge_size: 100,
+  landscape_badge_size: 100,
   backdrop_badge_width: 100,
+  landscape_badge_width: 100,
   backdrop_badge_height: 100,
+  landscape_badge_height: 100,
   poster_logo_size: 100,
   logo_logo_size: 100,
   backdrop_logo_size: 100,
+  landscape_logo_size: 100,
   logo_layout: JSON.stringify({ top: { per_row: 0, rows: 0, start: 'c' }, right: { per_row: 0, rows: 0, start: 'c' }, bottom: { per_row: 5, rows: 1, start: 'c' }, left: { per_row: 0, rows: 0, start: 'c' }, order: ['bottom', 'top', 'left', 'right'] }),
   backdrop_layout: JSON.stringify({ top: { per_row: 5, rows: 1, start: 'r' }, right: { per_row: 0, rows: 0, start: 'c' }, bottom: { per_row: 0, rows: 0, start: 'c' }, left: { per_row: 0, rows: 0, start: 'c' }, order: ['bottom', 'top', 'left', 'right'] }),
+  landscape_layout: JSON.stringify({ top: { per_row: 5, rows: 1, start: 'r' }, right: { per_row: 0, rows: 0, start: 'c' }, bottom: { per_row: 0, rows: 0, start: 'c' }, left: { per_row: 0, rows: 0, start: 'c' }, order: ['bottom', 'top', 'left', 'right'] }),
   backdrop_badge_direction: 'v',
+  landscape_badge_direction: 'v',
   backdrop_edge_inset_x: 0,
+  landscape_edge_inset_x: 0,
   backdrop_edge_inset_y: 0,
+  landscape_edge_inset_y: 0,
   episode_ratings_limit: 1,
   episode_badge_style: 'v',
   episode_label_style: 'o',
@@ -69,10 +81,12 @@ const defaultSettings: RenderSettings = {
   poster_badge_shape: 'r',
   logo_badge_shape: 'r',
   backdrop_badge_shape: 'r',
+  landscape_badge_shape: 'r',
   episode_badge_shape: 'r',
   poster_badge_alpha: 80,
   logo_badge_alpha: 80,
   backdrop_badge_alpha: 80,
+  landscape_badge_alpha: 80,
   episode_badge_alpha: 80,
   use_kitsu: true,
   use_mal: true,
@@ -861,6 +875,66 @@ describe('RenderSettingsForm', () => {
     expect(saveSettings).toHaveBeenCalledWith(
       expect.objectContaining({ backdrop_edge_inset_y: 15 }),
     )
+  })
+
+  // --- Landscape tab ---
+
+  function landscapeSelect(wrapper: ReturnType<typeof mountWithBackdrop>) {
+    return wrapper.findAllComponents(SelectStub).find(c => c.find('[data-testid="landscape-badge-style-select"]').exists())!
+  }
+
+  it('has a Landscape tab after Backdrop', () => {
+    const wrapper = mountWithBackdrop({})
+    const triggers = wrapper.findAll('[data-testid^="form-tab-"]').map(t => t.attributes('data-testid'))
+    expect(triggers.indexOf('form-tab-landscape')).toBe(triggers.indexOf('form-tab-backdrop') + 1)
+    expect(wrapper.find('[data-testid="form-tab-landscape"]').text()).toBe('Landscape')
+    expect(wrapper.find('[data-testid="landscape-edge-inset-x"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="landscape-edge-inset-y"]').exists()).toBe(true)
+  })
+
+  it('changing the landscape badge style marks dirty and saves only landscape_badge_style', async () => {
+    const saveSettings = vi.fn().mockResolvedValue(null)
+    const wrapper = mountWithBackdrop({}, makeFetchPreview(), saveSettings)
+    await wrapper.find('[data-testid="form-tab-landscape"]').trigger('click')
+    expect(wrapper.find('[data-testid="discard-settings-button"]').exists()).toBe(false)
+
+    landscapeSelect(wrapper).vm.$emit('update:modelValue', 'lr')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="discard-settings-button"]').exists()).toBe(true)
+
+    await wrapper.find('[data-testid="save-settings-button"]').trigger('click')
+    await flushPromises()
+    expect(saveSettings).toHaveBeenCalledWith(
+      expect.objectContaining({ landscape_badge_style: 'lr', backdrop_badge_style: 'v' }),
+    )
+  })
+
+  it('reset restores the landscape defaults', async () => {
+    const stored = { ...defaultSettings, landscape_badge_style: 'lr', landscape_edge_inset_x: 9 }
+    const resetSettings = vi.fn().mockResolvedValue(true)
+    const loadSettings = vi.fn().mockResolvedValue({ ...defaultSettings })
+    const wrapper = mount(RenderSettingsForm, {
+      props: { settings: stored, loadSettings, saveSettings: vi.fn().mockResolvedValue(null), resetSettings, fetchPreview: makeFetchPreview() },
+      global: { plugins: [createPinia()], stubs: shadcnStubs },
+    })
+    expect(landscapeSelect(wrapper).props('modelValue')).toBe('lr')
+    const reset = wrapper.findAll('button').find(b => b.text() === 'Reset to defaults')!
+    await reset.trigger('click')
+    await flushPromises()
+    expect(resetSettings).toHaveBeenCalled()
+    expect(landscapeSelect(wrapper).props('modelValue')).toBe('v')
+    expect((wrapper.find('[data-testid="landscape-edge-inset-x"]').element as HTMLInputElement).value).toBe('0')
+  })
+
+  it('the landscape preview request uses kind landscape with the landscape values', async () => {
+    const fetchPreview = makeFetchPreview()
+    mountWithBackdrop({ landscape_edge_inset_x: 4, landscape_label_style: 'o' }, fetchPreview)
+    await flushPromises()
+    expect(fetchPreview).toHaveBeenCalledWith('landscape', expect.objectContaining({
+      ratingsLimit: 5,
+      labelStyle: 'o',
+      edgeInsetX: 4,
+    }))
   })
 
   it('is not dirty on fresh load (Discard hidden)', async () => {

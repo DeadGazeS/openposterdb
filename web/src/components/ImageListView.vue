@@ -62,7 +62,7 @@ interface ListResponse {
 }
 
 const props = withDefaults(defineProps<{
-  kind: 'poster' | 'logo' | 'backdrop' | 'episode'
+  kind: 'poster' | 'logo' | 'backdrop' | 'landscape' | 'episode'
   listFn: (page: number, pageSize: number, sortBy: string, sortDir: string) => Promise<Response>
   /** Looks up one requested id's rows (the fetch preview's source and key). */
   metaFn?: (key: string) => Promise<Response>
@@ -534,6 +534,7 @@ const VARIANT_KIND_LABELS: Record<string, string> = {
   l: 'logo',
   p: 'poster',
   b: 'backdrop',
+  a: 'landscape',
   e: 'episode',
 }
 
@@ -560,17 +561,18 @@ const SETTINGS_LABELS: Record<string, { label: string; explanation: string }> = 
   zm:   { label: 'Image size',      explanation: 'default (medium) when no override' },
   col:  { label: 'Colors hash',     explanation: '8-char SHA-256 of custom color overrides' },
   blur: { label: 'Blur background', explanation: 'episode backdrop blur flag' },
-  eh:   { label: 'Edge inset X',    explanation: 'backdrop horizontal edge inset (px)' },
-  ev:   { label: 'Edge inset Y',    explanation: 'backdrop vertical edge inset (px)' },
+  eh:   { label: 'Edge inset X',    explanation: 'backdrop / landscape horizontal edge inset (% of the width)' },
+  ev:   { label: 'Edge inset Y',    explanation: 'backdrop / landscape vertical edge inset (% of the height)' },
+  lg:   { label: 'Requested language', explanation: 'landscape: the requested language (backdrops with text in it are preferred)' },
   ao:   { label: 'Artwork sources', explanation: 'artwork source order: k Kitsu, m MAL, t TMDB, f Fanart.tv, v TheTVDB (sources left out are off)' },
-  olf:  { label: 'Original language first', explanation: 'posters and logos: the title\'s original language before English' },
+  olf:  { label: 'Original language first', explanation: 'posters, logos and landscapes: the title\'s original language before English' },
   tl:   { label: 'Title logo',      explanation: 'logo on textless posters: position (a auto, t top, c center, b bottom), width in % of the poster, k = also on Kitsu/MAL posters' },
 }
 
 // Setting keys ordered longest-first so the prefix match is unambiguous
 // (e.g. `ly` beats `l`, `bw` beats `b`, `stb` falls through to `s`).
 const SETTING_KEYS_LONGEST_FIRST: readonly string[] = [
-  'col', 'ly', 'ls', 'bw', 'bh', 'bz', 'ba',
+  'col', 'lg', 'ly', 'ls', 'bw', 'bh', 'bz', 'ba',
   'blur', 'olf', 'ts', 'sh', 'zm', 'eh', 'ev', 'ao', 'tl',
   's', 'l', 'd',
 ]
@@ -582,14 +584,15 @@ function parseVariant(token: string): { kind: string; source: string; lang: stri
   //   '_f_tl_de' → poster fanart + textless, language kept
   //   '_l_f_en'  → logo fanart + lang
   //   '_b_f'     → backdrop fanart (no lang)
+  //   '_a_f'     → landscape fanart (no lang)
   //   '_t_tl'    → poster TMDB + textless (English)
   //   '_t_de_tl' → poster TMDB + language + textless
   if (!token) return { kind: 'poster', source: 'tmdb', lang: 'en', textless: false }
   const rest = token.startsWith('_') ? token.slice(1) : token
   const parts = rest.split('_')
   const first = parts[0] ?? ''
-  if (first === 'l' || first === 'b') {
-    // Logo / backdrop: _<kind><source>[_lang]
+  if (first === 'l' || first === 'b' || first === 'a') {
+    // Logo / backdrop / landscape: _<kind><source>[_lang]
     const source = parts[1] ?? ''
     const lang = parts[2] ?? ''
     return {
@@ -741,7 +744,7 @@ function nextPage() {
 }
 
 const previewSizeClass = computed(() => {
-  if (props.kind === 'backdrop') return 'max-w-2xl'
+  if (props.kind === 'backdrop' || props.kind === 'landscape') return 'max-w-2xl'
   if (props.kind === 'episode') return 'max-w-xl'
   return 'max-w-md'
 })

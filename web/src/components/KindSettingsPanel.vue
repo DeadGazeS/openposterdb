@@ -24,8 +24,9 @@ interface PreviewState {
 }
 
 const props = defineProps<{
-  kind: 'poster' | 'logo' | 'backdrop' | 'episode'
+  kind: 'poster' | 'logo' | 'backdrop' | 'landscape' | 'episode'
   title: string
+  hint?: string
   preview: PreviewState
   uid?: string
 }>()
@@ -77,6 +78,7 @@ function aspectRatioLabel(size: { w: number; h: number }): string {
 <template>
   <div class="rounded-md border p-4 space-y-3">
     <p class="text-sm font-semibold">{{ title }}</p>
+    <p v-if="hint" class="text-xs text-muted-foreground" :data-testid="`${kind}-hint`">{{ hint }}</p>
     <div class="flex flex-col md:flex-row gap-4 items-start">
       <div class="flex flex-col items-center gap-1.5 shrink-0">
         <div class="relative w-[320px] shrink-0" :style="previewStyle">
@@ -246,40 +248,40 @@ function aspectRatioLabel(size: { w: number; h: number }): string {
           {{ POSTER_FIT_DESCRIPTIONS[fit] ?? 'How non-2:3 posters are fit to the standard 2:3 frame so clients don\'t crop them.' }}
         </p>
       </div>
-      <div v-if="kind === 'backdrop'" class="space-y-2">
+      <div v-if="kind === 'backdrop' || kind === 'landscape'" class="space-y-2">
         <div class="flex items-center gap-4">
           <div class="space-y-1">
-            <Label :for="inputId('backdrop-edge-inset-y')" class="text-xs font-normal text-muted-foreground">Space from edge</Label>
+            <Label :for="inputId(`${kind}-edge-inset-y`)" class="text-xs font-normal text-muted-foreground">Space from edge</Label>
             <div class="flex items-center gap-1">
               <Input
-                :id="inputId('backdrop-edge-inset-y')"
+                :id="inputId(`${kind}-edge-inset-y`)"
                 v-model.number="edgeInsetY"
                 type="number"
                 :min="0"
                 :max="50"
                 class="w-[80px]"
-                data-testid="backdrop-edge-inset-y"
+                :data-testid="`${kind}-edge-inset-y`"
               />
               <span class="text-xs text-muted-foreground">%</span>
             </div>
           </div>
           <div class="space-y-1">
-            <Label :for="inputId('backdrop-edge-inset-x')" class="text-xs font-normal text-muted-foreground">Space from edge</Label>
+            <Label :for="inputId(`${kind}-edge-inset-x`)" class="text-xs font-normal text-muted-foreground">Space from edge</Label>
             <div class="flex items-center gap-1">
               <Input
-                :id="inputId('backdrop-edge-inset-x')"
+                :id="inputId(`${kind}-edge-inset-x`)"
                 v-model.number="edgeInsetX"
                 type="number"
                 :min="0"
                 :max="50"
                 class="w-[80px]"
-                data-testid="backdrop-edge-inset-x"
+                :data-testid="`${kind}-edge-inset-x`"
               />
               <span class="text-xs text-muted-foreground">%</span>
             </div>
           </div>
         </div>
-        <p class="text-xs text-muted-foreground">Inset ratings from the image edge (% of size) — useful when a player crops the backdrop.</p>
+        <p class="text-xs text-muted-foreground">Inset ratings from the image edge (% of size) — useful when a player crops the image.</p>
       </div>
       <div v-if="kind === 'episode'" class="flex items-center gap-2">
         <Checkbox v-model="blur" :id="inputId('episode-blur')" data-testid="episode-blur-checkbox" />

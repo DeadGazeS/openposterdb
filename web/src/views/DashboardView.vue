@@ -67,7 +67,7 @@ const cards = [
   {
     key: 'total_images',
     label: 'Total Images',
-    hint: 'Rendered posters, logos, backdrops and episode images recorded in the database.',
+    hint: 'Rendered posters, logos, backdrops, landscapes and episode images recorded in the database.',
   },
   {
     key: 'image_disk_cache_mb',
@@ -97,7 +97,7 @@ const cards = [
   {
     key: 'image_requests',
     label: 'Image Requests',
-    hint: 'Poster, logo, backdrop and episode requests since the last restart that reached the cache.',
+    hint: 'Poster, logo, backdrop, landscape and episode requests since the last restart that reached the cache.',
   },
   {
     key: 'mem_cache_hit_rate',
