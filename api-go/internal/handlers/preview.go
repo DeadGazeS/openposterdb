@@ -149,7 +149,7 @@ func sampleArtwork(kind string) []byte {
 	switch kind {
 	case "logo":
 		return image.SampleLogoPNG
-	case "backdrop", "episode":
+	case "backdrop", "landscape", "episode":
 		return image.SampleBackdropPNG
 	default:
 		return image.SamplePosterPNG
@@ -294,7 +294,7 @@ func (p *PreviewHandler) previewBuild(w http.ResponseWriter, r *http.Request, ki
 		targetWidth = resolvedSize.PosterTargetWidth()
 	case "logo":
 		targetWidth = resolvedSize.LogoTargetWidth()
-	case "backdrop":
+	case "backdrop", "landscape":
 		targetWidth = resolvedSize.BackdropTargetWidth()
 	case "episode":
 		targetWidth = resolvedSize.EpisodeTargetWidth()
@@ -488,7 +488,17 @@ func (p *PreviewHandler) HandleLogo(w http.ResponseWriter, r *http.Request) {
 }
 
 func (p *PreviewHandler) HandleBackdrop(w http.ResponseWriter, r *http.Request) {
-	b, ok := p.previewBuild(w, r, "backdrop")
+	p.handleBackdropLike(w, r, "backdrop")
+}
+
+// HandleLandscape previews a landscape: a backdrop render with the landscape
+// default layout (the body's layout/limits describe the landscape settings).
+func (p *PreviewHandler) HandleLandscape(w http.ResponseWriter, r *http.Request) {
+	p.handleBackdropLike(w, r, "landscape")
+}
+
+func (p *PreviewHandler) handleBackdropLike(w http.ResponseWriter, r *http.Request, kind string) {
+	b, ok := p.previewBuild(w, r, kind)
 	if !ok {
 		return
 	}

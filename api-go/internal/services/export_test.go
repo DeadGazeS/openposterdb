@@ -706,3 +706,72 @@ func TestImportDropsArtworkSourcesWithoutKey(t *testing.T) {
 		t.Errorf("no key manager: %q, want f,t", v)
 	}
 }
+
+// A backup from before landscape carries no landscape_* values: the import
+// takes the backup's backdrop values (global and per key), not 0 / defaults.
+func TestImport_OldBackupLandscapeFromBackdrop(t *testing.T) {
+	db := newExportTestDB(t)
+	defer db.Close()
+	keys := NewServiceKeyManager(db, []byte("test-secret"), nil, &http.Client{}, "", nil, "", "", "", "")
+	keys.Init()
+	_, hash, prefix := GenerateAPIKey()
+	id, err := CreateAPIKey(db, "test-key", hash, prefix, "", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The instance already has landscape globals (other than the backup's).
+	if _, err := db.Exec(`INSERT INTO global_settings(key, value) VALUES ('landscape_badge_alpha', '90')`); err != nil {
+		t.Fatal(err)
+	}
+	old := &ExportPayload{
+		Kind:     "openposterdb/settings",
+		Version:  MinExportVersion,
+		Settings: map[string]string{"backdrop_badge_alpha": "40", "backdrop_ratings_limit": "3", "lang": "de"},
+		APIKeys: []ExportedAPIKey{{
+			Name: "test-key",
+			Settings: &APIKeySettings{
+				APIKeyID: id, Lang: "de", BackdropBadgeAlpha: 40, BackdropRatingsLimit: 2,
+				BackdropBadgeStyle: "lr", BackdropLayout: `{"top":{"per_row":4,"rows":1,"start":"c"},"order":["top"]}`,
+			},
+		}},
+	}
+	if _, err := ApplyImportPayload(db, keys, old); err != nil {
+		t.Fatalf("ApplyImportPayload: %v", err)
+	}
+	globals, err := GetGlobalSettings(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if globals["landscape_badge_alpha"] != "40" || globals["landscape_ratings_limit"] != "3" {
+		t.Errorf("global landscape: alpha %q limit %q, want 40 / 3", globals["landscape_badge_alpha"], globals["landscape_ratings_limit"])
+	}
+	got, err := GetAPIKeySettings(db, id)
+	if err != nil || got == nil {
+		t.Fatalf("GetAPIKeySettings: %v %v", got, err)
+	}
+	if got.LandscapeBadgeAlpha != 40 || got.LandscapeRatingsLimit != 2 || got.LandscapeBadgeStyle != "lr" || got.LandscapeLayout != got.BackdropLayout {
+		t.Errorf("per-key landscape not taken from backdrop: %+v", got)
+	}
+
+	// A backup that carries landscape values keeps them.
+	cur := &ExportPayload{
+		Kind:     "openposterdb/settings",
+		Version:  MinExportVersion,
+		Settings: map[string]string{"backdrop_badge_alpha": "40", "landscape_badge_alpha": "70"},
+		APIKeys: []ExportedAPIKey{{
+			Name:     "test-key",
+			Settings: &APIKeySettings{APIKeyID: id, Lang: "de", BackdropBadgeAlpha: 40, LandscapeBadgeAlpha: 70, LandscapeBadgeStyle: "tb"},
+		}},
+	}
+	if _, err := ApplyImportPayload(db, keys, cur); err != nil {
+		t.Fatalf("ApplyImportPayload: %v", err)
+	}
+	globals, _ = GetGlobalSettings(db)
+	if globals["landscape_badge_alpha"] != "70" {
+		t.Errorf("global landscape_badge_alpha %q, want the backup's 70", globals["landscape_badge_alpha"])
+	}
+	got, _ = GetAPIKeySettings(db, id)
+	if got.LandscapeBadgeAlpha != 70 || got.LandscapeRatingsLimit != 0 {
+		t.Errorf("per-key landscape from a current backup: alpha %d limit %d, want 70 / 0", got.LandscapeBadgeAlpha, got.LandscapeRatingsLimit)
+	}
+}

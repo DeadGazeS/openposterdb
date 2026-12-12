@@ -244,6 +244,11 @@ func DefaultLayouts() map[string]ImageLayout {
 			Top:   SideSlot{PerRow: 5, Rows: 1, Start: "r"},
 			Order: append([]string(nil), DefaultFillOrder...),
 		},
+		// Landscape is a backdrop with the title as text: the backdrop layout.
+		"landscape": {
+			Top:   SideSlot{PerRow: 5, Rows: 1, Start: "r"},
+			Order: append([]string(nil), DefaultFillOrder...),
+		},
 		"episode": {
 			Right: SideSlot{PerRow: 1, Rows: 1, Start: "t"},
 			Order: append([]string(nil), DefaultFillOrder...),

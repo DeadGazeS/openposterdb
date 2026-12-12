@@ -131,6 +131,15 @@ func kindRenderRefsFor(s *services.RenderSettings, kind string) *kindRenderRefs 
 			badgeShape: &s.BackdropBadgeShape, badgeAlpha: &s.BackdropBadgeAlpha,
 			layout: &s.BackdropLayout, badgeDirection: &s.BackdropBadgeDirection,
 		}
+	case "landscape":
+		return &kindRenderRefs{
+			ratingsLimit: &s.LandscapeRatingsLimit, badgeStyle: &s.LandscapeBadgeStyle,
+			labelStyle: &s.LandscapeLabelStyle, textSize: &s.LandscapeTextSize,
+			badgeSize: &s.LandscapeBadgeSize, badgeWidth: &s.LandscapeBadgeWidth,
+			badgeHeight: &s.LandscapeBadgeHeight, logoSize: &s.LandscapeLogoSize,
+			badgeShape: &s.LandscapeBadgeShape, badgeAlpha: &s.LandscapeBadgeAlpha,
+			layout: &s.LandscapeLayout, badgeDirection: &s.LandscapeBadgeDirection,
+		}
 	case "episode":
 		return &kindRenderRefs{
 			ratingsLimit: &s.EpisodeRatingsLimit, badgeStyle: &s.EpisodeBadgeStyle,
@@ -217,14 +226,15 @@ func applyQueryOverrides(settings *services.RenderSettings, query *ImageQuery, k
 			if l := services.UnmarshalLayout(*query.Layout, k.layout); services.ValidateLayout(&l) == nil {
 				*k.layout = l
 			}
-		} else if split := kind == "poster" && query.Split != nil && *query.Split; kind != "logo" && (query.Position != nil || split) {
+		} else if split := kind == "poster" && query.Split != nil && *query.Split; kind != "logo" && kind != "landscape" && (query.Position != nil || split) {
 			// Legacy placement: rebuilt from position / split (plus direction)
 			// with the badge count of the layout it replaces (or
 			// ?ratings_limit). Without ?badge_direction the key's stored
 			// direction applies; unknown values fall back to the kind's old
 			// defaults. As in the Rust version, logos ignore all three and
 			// split is poster-only; badge_direction or split=false alone
-			// never rebuild, so they never wipe a stored layout.
+			// never rebuild, so they never wipe a stored layout. Landscape
+			// came later and has no legacy placement either.
 			count := k.layout.Total()
 			if query.RatingsLimit != nil {
 				count = *query.RatingsLimit
@@ -256,6 +266,13 @@ func applyQueryOverrides(settings *services.RenderSettings, query *ImageQuery, k
 		}
 		if query.EdgeInsetY != nil {
 			s.BackdropEdgeInsetY = services.ClampEdgeInset(*query.EdgeInsetY)
+		}
+	case "landscape":
+		if query.EdgeInsetX != nil {
+			s.LandscapeEdgeInsetX = services.ClampEdgeInset(*query.EdgeInsetX)
+		}
+		if query.EdgeInsetY != nil {
+			s.LandscapeEdgeInsetY = services.ClampEdgeInset(*query.EdgeInsetY)
 		}
 	case "episode":
 		if query.Blur != nil {

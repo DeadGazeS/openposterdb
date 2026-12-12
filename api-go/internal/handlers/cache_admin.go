@@ -118,6 +118,8 @@ func kindFromType(imageType string) (string, bool) {
 		return "logo", true
 	case "b":
 		return "backdrop", true
+	case "a":
+		return "landscape", true
 	case "e":
 		return "episode", true
 	}

@@ -95,6 +95,7 @@ func HandleImage(deps func() ImageDeps, isFreeAPIKeyEnabled FreeKeyCheck) http.H
 		// rest format: {idType}/poster-default/{idValue}.jpg
 		//           or: {idType}/logo-default/{idValue}.png
 		//           or: {idType}/backdrop-default/{idValue}.jpg
+		//           or: {idType}/landscape-default/{idValue}.jpg
 		//           or: {idType}/episode-default/{idValue}.jpg
 		parts := strings.SplitN(rest, "/", 3)
 		if len(parts) < 3 {
@@ -115,6 +116,9 @@ func HandleImage(deps func() ImageDeps, isFreeAPIKeyEnabled FreeKeyCheck) http.H
 			idValue = strings.TrimSuffix(idValue, ".png")
 		case "backdrop-default":
 			kind = "backdrop"
+			idValue = strings.TrimSuffix(idValue, ".jpg")
+		case "landscape-default":
+			kind = "landscape"
 			idValue = strings.TrimSuffix(idValue, ".jpg")
 		case "episode-default":
 			kind = "episode"

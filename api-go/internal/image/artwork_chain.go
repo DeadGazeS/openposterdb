@@ -39,6 +39,15 @@ func (p ServeParams) fetchBaseArtwork(resolved *services.ResolvedID, imageSize s
 	return r.Bytes, err
 }
 
+// artworkKind is the kind whose artwork a kind is fetched as: a landscape is a
+// backdrop (its language rounds aside), every other kind its own.
+func artworkKind(kind string) string {
+	if kind == "landscape" {
+		return "backdrop"
+	}
+	return kind
+}
+
 // fetchBaseArtworkEx walks the settings' artwork source list (artwork_order)
 // and returns the first image a source has, plus whether it is a textless
 // poster (the title logo goes on those only) and which source it came from.
@@ -157,10 +166,11 @@ func (p ServeParams) fetchBaseArtworkEx(resolved *services.ResolvedID, imageSize
 
 // languageRounds are the language tags the walk asks every source for, one
 // round each: the requested language, then the title's original language and
-// English (original first when the setting says so). Only posters and logos
-// have languages; other kinds go straight to the last round.
+// English (original first when the setting says so). Posters, logos and
+// landscapes (a backdrop with the title as text) have languages; other kinds
+// go straight to the last round.
 func (p ServeParams) languageRounds(resolved *services.ResolvedID) []string {
-	if p.Kind != "poster" && p.Kind != "logo" {
+	if p.Kind != "poster" && p.Kind != "logo" && p.Kind != "landscape" {
 		return nil
 	}
 	var rounds []string
@@ -186,10 +196,15 @@ func (p ServeParams) languageRounds(resolved *services.ResolvedID) []string {
 
 // answersInLangRound reports whether sources[i] is asked in the language
 // rounds. Kitsu/MAL have no language tag, so the KitsuMALRound setting decides:
-// by default only while no TMDB/Fanart.tv/TheTVDB is ranked above them.
+// by default only while no TMDB/Fanart.tv/TheTVDB is ranked above them. A
+// landscape wants a backdrop with text in the round's language, which an
+// untagged Kitsu/MAL cover can't promise: they answer in its last round only.
 func (p ServeParams) answersInLangRound(sources []string, i int) bool {
 	if sources[i] != services.ArtworkKitsu && sources[i] != services.ArtworkMAL {
 		return true
+	}
+	if p.Kind == "landscape" {
+		return false
 	}
 	switch services.ParseKitsuMALRound(p.Settings.KitsuMALRound) {
 	case services.KitsuMALAll:
@@ -295,8 +310,10 @@ func asAppError(err error) error {
 	return apperr.NewAPIError(err)
 }
 
-// originalLangFirst is the settings' language-order option, which applies to
-// posters and logos.
+// originalLangFirst is the settings' language-order option within a source's
+// last-round fallback, which applies to posters and logos. A landscape's last
+// round is the backdrop's (untagged first) and stays so; its language rounds
+// follow the option (languageRounds).
 func (p ServeParams) originalLangFirst() bool {
 	return p.Settings.OriginalLangFirst && (p.Kind == "poster" || p.Kind == "logo")
 }
@@ -349,9 +366,9 @@ func (p ServeParams) tvdbArtwork(requested, resolved *services.ResolvedID, textl
 	textlessOnly = textlessOnly && p.Kind == "poster"
 	var url string
 	if p.Settings.LangRound != "" {
-		url = services.SelectTVDBArtworkInLang(rec, p.Kind, p.Settings.LangRound)
+		url = services.SelectTVDBArtworkInLang(rec, artworkKind(p.Kind), p.Settings.LangRound)
 	} else {
-		url = services.SelectTVDBArtworkOpts(rec, p.Kind, p.Settings.Lang, resolved.OriginalLanguage, textlessOnly, p.originalLangFirst(), textlessOnly)
+		url = services.SelectTVDBArtworkOpts(rec, artworkKind(p.Kind), p.Settings.Lang, resolved.OriginalLanguage, textlessOnly, p.originalLangFirst(), textlessOnly)
 	}
 	if url == "" {
 		return nil, nil
@@ -385,7 +402,7 @@ func (p ServeParams) tvdbArtwork(requested, resolved *services.ResolvedID, textl
 // kitsu:/mal:-resolved title.
 func (p ServeParams) directArtwork(resolved *services.ResolvedID) ([]byte, error) {
 	var directURL *string
-	switch p.Kind {
+	switch artworkKind(p.Kind) {
 	case "poster":
 		directURL = resolved.DirectPosterURL
 	case "backdrop":
@@ -417,7 +434,7 @@ func (p ServeParams) downloadDirect(url string) ([]byte, error) {
 // it out of the textless pass; without a verdict it counts as unknown, is taken
 // and queued for the check.
 func (p ServeParams) animeArtwork(src string, resolved *services.ResolvedID, textlessOnly bool) ([]byte, string, error) {
-	if p.Kind != "poster" && p.Kind != "backdrop" {
+	if k := artworkKind(p.Kind); k != "poster" && k != "backdrop" {
 		return nil, "", nil
 	}
 	url, err := p.animeArtworkURL(src, resolved)
@@ -564,7 +581,7 @@ func (p ServeParams) textCheckTitles(resolved *services.ResolvedID) (titles []st
 // error says why when the provider was asked and failed.
 func (p ServeParams) animeArtworkURL(src string, resolved *services.ResolvedID) (string, error) {
 	pick := func(poster, cover *string) string {
-		if p.Kind == "backdrop" {
+		if artworkKind(p.Kind) == "backdrop" {
 			return derefStr(cover)
 		}
 		return derefStr(poster)

@@ -14,10 +14,10 @@ import (
 	"openposterdb/internal/services"
 )
 
-// adminImageKinds describes the four image kinds managed under /api/admin:
+// adminImageKinds describes the five image kinds managed under /api/admin:
 // the single-letter kind used by the cache layer, the plural URL segment, and
 // whether the image file is served on the item path itself (logos/backdrops)
-// or on a /image subroute (posters/episodes).
+// or on a /image subroute (posters/episodes); landscapes are like backdrops.
 var adminImageKinds = []struct {
 	kind        string
 	plural      string
@@ -26,11 +26,12 @@ var adminImageKinds = []struct {
 	{"p", "posters", false},
 	{"l", "logos", true},
 	{"b", "backdrops", true},
+	{"a", "landscapes", true},
 	{"e", "episodes", false},
 }
 
-// previewKinds are the four admin/self-service preview endpoints.
-var previewKinds = []string{"poster", "logo", "backdrop", "episode"}
+// previewKinds are the five admin/self-service preview endpoints.
+var previewKinds = []string{"poster", "logo", "backdrop", "landscape", "episode"}
 
 func (r *Router) registerRoutes() {
 	r.registerHealthRoutes()
@@ -490,6 +491,8 @@ func (r *Router) registerPreviewRoutes() {
 				preview.HandleLogo(w, req)
 			case "backdrop":
 				preview.HandleBackdrop(w, req)
+			case "landscape":
+				preview.HandleLandscape(w, req)
 			case "episode":
 				preview.HandleEpisode(w, req)
 			}

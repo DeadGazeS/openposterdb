@@ -102,7 +102,7 @@ func cacheKeyRenderEpoch(key string) int {
 
 // renderSubdirs hold rendered images; base/ (downloaded artwork) and
 // preview/ are not part of the rendered cache sweeps.
-var renderSubdirs = []string{"posters", "logos", "backdrops", "episodes"}
+var renderSubdirs = []string{"posters", "logos", "backdrops", "landscapes", "episodes"}
 
 // sweepRenderCacheCtx deletes image_meta rows and rendered files whose key
 // matches obsolete. Files are skipped under externalCacheOnly.

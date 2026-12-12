@@ -77,8 +77,10 @@ func SelectFanartImageInLang(posters []FanartPoster, lang string) *FanartPoster 
 	return nil
 }
 
-// SelectTVDBArtworkInLang returns the highest scored TheTVDB poster or logo
-// tagged lang (Portuguese counts for both of its tags); "" without one.
+// SelectTVDBArtworkInLang returns the highest scored TheTVDB poster, logo or
+// background ("backdrop", a landscape's language round) tagged lang
+// (Portuguese counts for both of its tags); "" without one. Untagged art is
+// left to the walk's last round.
 func SelectTVDBArtworkInLang(r *TVDBRecord, kind, lang string) string {
 	if r == nil {
 		return ""
@@ -95,6 +97,11 @@ func SelectTVDBArtworkInLang(r *TVDBRecord, kind, lang string) string {
 		if r.IsMovie {
 			artType = tvdbArtMovieLogo
 		}
+	case "backdrop":
+		artType = tvdbArtSeriesBackground
+		if r.IsMovie {
+			artType = tvdbArtMovieBackground
+		}
 	default:
 		return ""
 	}
@@ -109,7 +116,10 @@ func SelectTVDBArtworkInLang(r *TVDBRecord, kind, lang string) string {
 	var pick *TVDBArtwork
 	for i := range r.Artworks {
 		a := &r.Artworks[i]
-		if a.Type != artType || !strings.HasPrefix(a.Image, "https://") || a.Language == nil {
+		// Movies file backgrounds under the series type (3) too, as in
+		// SelectTVDBArtworkOpts.
+		typeOK := a.Type == artType || (kind == "backdrop" && r.IsMovie && a.Type == tvdbArtSeriesBackground)
+		if !typeOK || !strings.HasPrefix(a.Image, "https://") || a.Language == nil {
 			continue
 		}
 		match := false

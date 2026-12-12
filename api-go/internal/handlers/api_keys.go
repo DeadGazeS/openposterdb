@@ -220,7 +220,7 @@ func validateKeySettingsEnums(body *keySettingsUpdate) error {
 	return nil
 }
 
-// validateKeySettingsLayouts validates the four per-key layout fields. Each
+// validateKeySettingsLayouts validates the five per-key layout fields. Each
 // field is a JSON string (the DB stores layouts as text). ValidateLayout runs
 // on the parsed ImageLayout, but UnmarshalLayout silently falls back to an
 // empty layout on malformed JSON, so the raw string is checked with json.Valid
@@ -234,6 +234,7 @@ func validateKeySettingsLayouts(s *services.APIKeySettings) error {
 		{"poster_layout", s.PosterLayout},
 		{"logo_layout", s.LogoLayout},
 		{"backdrop_layout", s.BackdropLayout},
+		{"landscape_layout", s.LandscapeLayout},
 		{"episode_layout", s.EpisodeLayout},
 	}
 	for _, f := range fields {
@@ -400,6 +401,7 @@ func validateAndNormalizeKeySettings(s *services.APIKeySettings) error {
 		{"ratings_limit", s.RatingsLimit},
 		{"logo_ratings_limit", s.LogoRatingsLimit},
 		{"backdrop_ratings_limit", s.BackdropRatingsLimit},
+		{"landscape_ratings_limit", s.LandscapeRatingsLimit},
 		{"episode_ratings_limit", s.EpisodeRatingsLimit},
 	} {
 		if err := services.ValidateRatingsLimit(v.val); err != nil {
@@ -454,6 +456,19 @@ func validateAndNormalizeKeySettings(s *services.APIKeySettings) error {
 	s.EpisodeLogoSize = int32(services.ClampScalePercent(s.EpisodeLogoSize))
 	s.BackdropEdgeInsetX = services.ClampEdgeInset(s.BackdropEdgeInsetX)
 	s.BackdropEdgeInsetY = services.ClampEdgeInset(s.BackdropEdgeInsetY)
+	// Landscape: the same normalisation and clamps as backdrop.
+	s.LandscapeBadgeStyle = string(services.ParseBadgeStyle(s.LandscapeBadgeStyle))
+	s.LandscapeLabelStyle = string(services.ParseLabelStyle(s.LandscapeLabelStyle))
+	s.LandscapeBadgeShape = string(services.ParseBadgeShape(s.LandscapeBadgeShape))
+	s.LandscapeBadgeWidth = int32(services.ClampScalePercent(s.LandscapeBadgeWidth))
+	s.LandscapeBadgeHeight = int32(services.ClampScalePercent(s.LandscapeBadgeHeight))
+	s.LandscapeBadgeDirection = string(services.ParseBadgeDirection(s.LandscapeBadgeDirection))
+	s.LandscapeBadgeAlpha = int32(services.ClampBadgeAlpha(s.LandscapeBadgeAlpha))
+	s.LandscapeTextSize = int32(services.ClampScalePercent(s.LandscapeTextSize))
+	s.LandscapeBadgeSize = int32(services.ClampScalePercent(s.LandscapeBadgeSize))
+	s.LandscapeLogoSize = int32(services.ClampScalePercent(s.LandscapeLogoSize))
+	s.LandscapeEdgeInsetX = services.ClampEdgeInset(s.LandscapeEdgeInsetX)
+	s.LandscapeEdgeInsetY = services.ClampEdgeInset(s.LandscapeEdgeInsetY)
 
 	// Validate and normalise per-source colours, mirroring the global path
 	// (admin.go): reject unknown sources / invalid hex, strip default-valued

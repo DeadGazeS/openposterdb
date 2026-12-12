@@ -120,6 +120,16 @@ func effectiveProbe() RenderSettings {
 	s.TitleLogoKitsuMAL = true
 	s.EpisodeNumbering = "tvdb-dvd"
 	s.SeasonsRenumbered = true
+	s.LandscapeRatingsLimit = 8
+	s.LandscapeBadgeStyle = BadgeStyleValueTB
+	s.LandscapeLabelStyle = LabelStyleText
+	s.LandscapeTextSize, s.LandscapeBadgeSize, s.LandscapeLogoSize = 115, 125, 135
+	s.LandscapeBadgeWidth, s.LandscapeBadgeHeight = 145, 155
+	s.LandscapeLayout = lay("landscape")
+	s.LandscapeBadgeDirection = BadgeDirectionVertical
+	s.LandscapeEdgeInsetX, s.LandscapeEdgeInsetY = 11, 13
+	s.LandscapeBadgeShape = BadgeShapePill
+	s.LandscapeBadgeAlpha = 50
 	return s
 }
 

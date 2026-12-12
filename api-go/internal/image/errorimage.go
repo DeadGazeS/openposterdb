@@ -70,7 +70,7 @@ func renderErrorImage(kind, message string, size services.ImageSize) ([]byte, st
 	var w, h int
 	var divisor float64
 	switch kind {
-	case "backdrop":
+	case "backdrop", "landscape":
 		w = int(size.BackdropTargetWidth())
 		h = w * 9 / 16
 		divisor = 32

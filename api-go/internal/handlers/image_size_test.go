@@ -34,6 +34,8 @@ func TestHandleImage_ImageSizeValidation(t *testing.T) {
 		{"imdb/poster-default/tt0111161.jpg?imageSize=verylarge", 200},
 		{"imdb/poster-default/tt0111161.jpg?imageSize=medium", 200},
 		{"imdb/backdrop-default/tt0111161.jpg?imageSize=small", 200},
+		{"imdb/landscape-default/tt0111161.jpg?imageSize=small", 200},
+		{"imdb/landscape-default/tt0111161.jpg?imageSize=huge", 400},
 		{"tmdb/episode-default/episode-1399-S1E1.jpg?imageSize=small", 200},
 		{"imdb/poster-default/tt0111161.jpg", 200},
 	} {

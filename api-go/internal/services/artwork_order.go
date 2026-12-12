@@ -292,9 +292,10 @@ func (s *RenderSettings) TitleLogoActive(kind string) bool {
 }
 
 // OriginalLangCacheSuffix and TitleLogoCacheSuffix add a token only when the
-// option is on, so existing keys stay valid.
+// option is on, so existing keys stay valid. The language order applies to
+// the kinds with language rounds: posters, logos and landscapes.
 func OriginalLangCacheSuffix(s *RenderSettings, kind string) string {
-	if s.OriginalLangFirst && (kind == "poster" || kind == "logo") {
+	if s.OriginalLangFirst && (kind == "poster" || kind == "logo" || kind == "landscape") {
 		return ".olf"
 	}
 	return ""

@@ -104,9 +104,9 @@ func GenerateImageWithTitleLogo(imageBytes, titleLogo []byte, badges []services.
 		case "logo":
 			targetW = imageSize.LogoTargetWidth()
 			badgeScale = imageSize.BadgeScale("logo")
-		case "backdrop":
+		case "backdrop", "landscape":
 			targetW = imageSize.BackdropTargetWidth()
-			badgeScale = imageSize.BadgeScale("backdrop")
+			badgeScale = imageSize.BadgeScale(kind)
 		case "episode":
 			targetW = imageSize.EpisodeTargetWidth()
 			badgeScale = imageSize.BadgeScale("episode")
@@ -135,6 +135,10 @@ func GenerateImageWithTitleLogo(imageBytes, titleLogo []byte, badges []services.
 		textSizePct = float64(settings.BackdropTextSize)
 		badgeSizePct = float64(settings.BackdropBadgeSize)
 		logoSizePct = float64(settings.BackdropLogoSize)
+	case "landscape":
+		textSizePct = float64(settings.LandscapeTextSize)
+		badgeSizePct = float64(settings.LandscapeBadgeSize)
+		logoSizePct = float64(settings.LandscapeLogoSize)
 	case "episode":
 		textSizePct = float64(settings.EpisodeTextSize)
 		badgeSizePct = float64(settings.EpisodeBadgeSize)
@@ -165,6 +169,11 @@ func GenerateImageWithTitleLogo(imageBytes, titleLogo []byte, badges []services.
 		badgeStyle = settings.BackdropBadgeStyle
 		appearance = settings.BackdropAppearance()
 		layout = settings.BackdropLayout
+	case "landscape":
+		labelStyle = settings.LandscapeLabelStyle
+		badgeStyle = settings.LandscapeBadgeStyle
+		appearance = settings.LandscapeAppearance()
+		layout = settings.LandscapeLayout
 	case "episode":
 		labelStyle = settings.EpisodeLabelStyle
 		badgeStyle = settings.EpisodeBadgeStyle
@@ -212,6 +221,11 @@ func GenerateImageWithTitleLogo(imageBytes, titleLogo []byte, badges []services.
 		params.EdgeInsetY = settings.BackdropEdgeInsetY
 		return RenderBackdropSync(imageBytes, params)
 
+	case "landscape":
+		params.EdgeInsetX = settings.LandscapeEdgeInsetX
+		params.EdgeInsetY = settings.LandscapeEdgeInsetY
+		return RenderBackdropSync(imageBytes, params)
+
 	case "episode":
 		params.Blur = settings.EpisodeBlur
 		return RenderEpisodeSync(imageBytes, params)
@@ -254,6 +268,8 @@ func ImageDbValue(kind string) string {
 		return "l"
 	case "backdrop":
 		return "b"
+	case "landscape":
+		return "a"
 	case "episode":
 		return "e"
 	default:
@@ -273,6 +289,8 @@ func ratingsLimitForKind(kind string, settings *services.RenderSettings, overrid
 		limit = settings.LogoLayout.Total()
 	case "backdrop":
 		limit = settings.BackdropLayout.Total()
+	case "landscape":
+		limit = settings.LandscapeLayout.Total()
 	case "episode":
 		limit = settings.EpisodeLayout.Total()
 	}
@@ -855,6 +873,9 @@ func ServeImage(p ServeParams) ([]byte, string, error) {
 	case "backdrop":
 		p.Settings.BackdropBadgeDirection = p.Settings.BackdropBadgeDirection.ResolveDefault()
 		p.Settings.BackdropBadgeStyle = p.Settings.BackdropBadgeStyle.Resolve(p.Settings.BackdropBadgeDirection)
+	case "landscape":
+		p.Settings.LandscapeBadgeDirection = p.Settings.LandscapeBadgeDirection.ResolveDefault()
+		p.Settings.LandscapeBadgeStyle = p.Settings.LandscapeBadgeStyle.Resolve(p.Settings.LandscapeBadgeDirection)
 	case "episode":
 		p.Settings.EpisodeBadgeDirection = p.Settings.EpisodeBadgeDirection.ResolveDefault()
 		p.Settings.EpisodeBadgeStyle = p.Settings.EpisodeBadgeStyle.Resolve(p.Settings.EpisodeBadgeDirection)
@@ -1443,6 +1464,12 @@ func cacheVariant(kind string, settings *services.RenderSettings, fanartPrimary 
 			return "_b_f"
 		}
 		return "_b_t"
+	case "landscape":
+		// The language is in the settings suffix (SettingsCacheSuffixWithRatings).
+		if fanartPrimary {
+			return "_a_f"
+		}
+		return "_a_t"
 	case "episode":
 		return ""
 	}
@@ -1454,6 +1481,7 @@ func cacheVariant(kind string, settings *services.RenderSettings, fanartPrimary 
 // best /images entry (selectImageRanked / SelectBackdrop). "" when there is
 // none or the /images list could not be fetched.
 func selectedTmdbArtworkPath(ctx context.Context, tmdb *services.TmdbClient, resolved *services.ResolvedID, kind string, settings *services.RenderSettings, textless bool) (string, error) {
+	kind = artworkKind(kind)
 	switch {
 	case kind == "episode":
 		if resolved.Episode != nil && resolved.Episode.StillPath != nil {
@@ -1489,6 +1517,10 @@ func selectedTmdbArtworkPath(ctx context.Context, tmdb *services.TmdbClient, res
 			}
 		case "logo":
 			selected = services.SelectTmdbImageInLang(images.Logos, settings.LangRound, false)
+		case "backdrop":
+			// Only a landscape has language rounds (languageRounds): a
+			// backdrop with text in the round's language.
+			selected = services.SelectTmdbImageInLang(images.Backdrops, settings.LangRound, false)
 		}
 		if selected == nil {
 			return "", nil
@@ -1513,7 +1545,7 @@ func selectedTmdbArtworkPath(ctx context.Context, tmdb *services.TmdbClient, res
 // poster_path (posters, episodes without a still) or backdrop_path.
 func defaultTmdbArtworkPath(resolved *services.ResolvedID, kind string) string {
 	var p *string
-	switch kind {
+	switch artworkKind(kind) {
 	case "poster", "episode":
 		p = resolved.PosterPath
 	case "backdrop":
@@ -1572,6 +1604,7 @@ func fetchTmdbArtworkCtx(ctx context.Context, tmdb *services.TmdbClient, cacheDi
 // unavailable so the caller moves on; the error says why a request to
 // fanart.tv failed (the walk reports it when no source has artwork).
 func fetchFanartArtworkCtx(ctx context.Context, fanart *services.FanartClient, tvdbClient *services.TVDBClient, resolved *services.ResolvedID, kind string, settings *services.RenderSettings, cacheDir string, externalCacheOnly bool, textlessOnly bool) ([]byte, error) {
+	kind = artworkKind(kind)
 	if kind == "episode" {
 		return nil, nil
 	}

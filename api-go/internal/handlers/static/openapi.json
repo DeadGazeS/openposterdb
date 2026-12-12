@@ -250,7 +250,7 @@
     },
     "/api/key/me/preview/{kind}": {
       "parameters": [
-        {"name": "kind", "in": "path", "required": true, "schema": {"type": "string", "enum": ["poster", "logo", "backdrop", "episode"]}},
+        {"name": "kind", "in": "path", "required": true, "schema": {"type": "string", "enum": ["poster", "logo", "backdrop", "landscape", "episode"]}},
         {"name": "ratings_limit", "in": "query", "schema": {"type": "integer"}},
         {"name": "ratings_order", "in": "query", "schema": {"type": "string"}},
         {"name": "ratings_exclude", "in": "query", "schema": {"type": "string"}},
@@ -318,7 +318,7 @@
     },
     "/api/admin/{kind}": {
       "parameters": [
-        {"name": "kind", "in": "path", "required": true, "schema": {"type": "string", "enum": ["posters", "logos", "backdrops", "episodes"]}},
+        {"name": "kind", "in": "path", "required": true, "schema": {"type": "string", "enum": ["posters", "logos", "backdrops", "landscapes", "episodes"]}},
         {"name": "idType", "in": "query", "required": true, "schema": {"type": "string", "enum": ["imdb", "tmdb", "tvdb"]}},
         {"name": "idValue", "in": "query", "required": true, "schema": {"type": "string"}},
         {"name": "scope", "in": "query", "schema": {"type": "string", "enum": ["title", "variant"]}}
@@ -358,7 +358,7 @@
       "get": {
         "tags": ["Image"],
         "summary": "Render image (catch-all)",
-        "description": "{rest} is `{id_type}/{image_kind}/{id_value}.{ext}` where image_kind is poster-default, logo-default, backdrop-default, or episode-default. Accepts every render-options query parameter documented at `/api/key/me/preview/{kind}`. With ENABLE_CDN_REDIRECTS=true, the response is 302 to `/c/{settings_hash}/...` so a CDN edge can dedupe across users.",
+        "description": "{rest} is `{id_type}/{image_kind}/{id_value}.{ext}` where image_kind is poster-default, logo-default, backdrop-default, landscape-default, or episode-default. Accepts every render-options query parameter documented at `/api/key/me/preview/{kind}`. With ENABLE_CDN_REDIRECTS=true, the response is 302 to `/c/{settings_hash}/...` so a CDN edge can dedupe across users.",
         "parameters": [
           {"name": "lang", "in": "query", "schema": {"type": "string"}},
           {"name": "ratings_limit", "in": "query", "schema": {"type": "integer"}},

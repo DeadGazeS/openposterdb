@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"reflect"
 	"strings"
 	"time"
@@ -339,10 +340,14 @@ func ApplyImportPayloadCtx(ctx context.Context, db *sql.DB, keys *ServiceKeyMana
 		if v := batch["artwork_order"]; v != "" {
 			batch["artwork_order"] = WithoutUnavailableArtwork(v, fanartOK, tvdbOK)
 		}
+		restored := len(batch)
+		// A backup from before landscape: landscape takes its backdrop
+		// values, not the settings this instance had.
+		maps.Copy(batch, LandscapeGlobalsFromBackdrop(batch))
 		if err := setGlobalSettings(ctx, tx, batch); err != nil {
 			return ImportResult{}, err
 		}
-		result.RestoredSettings = len(batch)
+		result.RestoredSettings = restored
 	}
 
 	for _, ek := range p.APIKeys {
@@ -421,6 +426,11 @@ func ApplyImportPayloadCtx(ctx context.Context, db *sql.DB, keys *ServiceKeyMana
 			// not the 40 % minimum that 0 would clamp to.
 			if ek.Settings.TitleLogoSize == 0 {
 				ek.Settings.TitleLogoSize = TitleLogoDefaultSize
+			}
+			// Backups from before landscape carry no landscape values: the
+			// backup's backdrop values, not zeroes.
+			if ek.Settings.LandscapeUnset() {
+				ek.Settings.CopyBackdropToLandscape()
 			}
 			// #10.4: a pre-fix (Version < MinExportVersion) export was produced
 			// before badge_size / badge_alpha / edge_inset columns existed in
