@@ -249,6 +249,23 @@ test.describe('free API key card', () => {
     await expect(curlBlock).toContainText('lang=en')
   })
 
+  test('curl example builds the landscape URL with size and insets', async ({ page, request }) => {
+    await setFreeApiKey(request, true)
+
+    await page.goto('/')
+    await page.locator('text=Try it out').click()
+
+    const curlBlock = page.locator('code:has-text("curl")')
+    await selectOption(page, page.locator('#free-image-type'), 'Landscape')
+    await expect(curlBlock).toContainText('imdb/landscape-default/tt0013442.jpg')
+
+    await selectOption(page, page.locator('#free-image-size'), 'Large')
+    await expect(curlBlock).toContainText('imageSize=large')
+
+    await expect(page.locator('#free-edge-inset-x')).toBeVisible()
+    await expect(page.locator('#free-edge-inset-y')).toBeVisible()
+  })
+
   test('fetch poster shows image result', async ({ page, request }) => {
     const token = await setFreeApiKey(request, true)
 
