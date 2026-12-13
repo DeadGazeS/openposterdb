@@ -49,8 +49,8 @@ func TestCacheKeyRenderEpoch(t *testing.T) {
 func TestRenderEpochCacheSuffix(t *testing.T) {
 	s := DefaultRenderSettings()
 	suffix := SettingsCacheSuffix(&s, "poster", nil)
-	if got := cacheKeyRenderEpoch("imdb/tt1" + suffix); got != RenderEpoch {
-		t.Errorf("suffix %q carries epoch %d, want %d", suffix, got, RenderEpoch)
+	if got := cacheKeyRenderEpoch("imdb/tt1" + suffix); got != RenderEpochFor("poster") {
+		t.Errorf("suffix %q carries epoch %d, want %d", suffix, got, RenderEpochFor("poster"))
 	}
 	if HasRustOnlyCacheToken("imdb/tt1" + suffix) {
 		t.Errorf("current suffix %q looks Rust-era", suffix)
@@ -72,7 +72,7 @@ func TestUpgradeV005_RemovesRustRenders(t *testing.T) {
 		}
 	}
 	rustKey := "imdb/tt1@mil.ptr.sv.lt.dv.bm.shr.bgd.zm"
-	goKey := "imdb/tt1@mil.sh.li.dd.shr.ba80.zm" + RenderEpochCacheSuffix() // current epoch
+	goKey := "imdb/tt1@mil.sh.li.dd.shr.ba80.zm" + RenderEpochCacheSuffix("poster") // current epoch
 	write("posters/" + rustKey + ".jpg")
 	write("posters/" + goKey + ".jpg")
 	write("backdrops/imdb/tt2_b_f@mil.ptr.sv.lt.dv.bl.shr.bgd.zm.jpg")
@@ -131,7 +131,7 @@ func TestSweepRenderCache_EpochPredicate(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	n, f, err := sweepRenderCacheCtx(context.Background(), db, cacheDir, false, func(k string) bool {
+	n, f, err := sweepRenderCacheCtx(context.Background(), db, cacheDir, false, func(_, k string) bool {
 		return cacheKeyRenderEpoch(k) != 2
 	})
 	if err != nil || n != 1 || f != 1 {

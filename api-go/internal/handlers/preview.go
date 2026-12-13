@@ -566,6 +566,10 @@ func (p *PreviewHandler) HandleEpisode(w http.ResponseWriter, r *http.Request) {
 }
 
 // --- Admin image list/file serving ---
+
+// parsePreviewColors reads the `colours` query parameter (`colors`, the
+// American spelling, is still accepted): a JSON object of per-source colour
+// overrides, used for live previews of unsaved changes.
 func parsePreviewColors(r *http.Request) map[string]services.SourceColorSet {
 	raw := r.URL.Query().Get("colours")
 	if raw == "" {

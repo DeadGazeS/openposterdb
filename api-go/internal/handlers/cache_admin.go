@@ -125,6 +125,3 @@ func kindFromType(imageType string) (string, bool) {
 	}
 	return "", false
 }
-
-// parsePreviewColors reads the `colors` query parameter (JSON object of
-// per-source colour overrides) used for live previews of unsaved changes.

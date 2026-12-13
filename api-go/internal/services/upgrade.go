@@ -3,9 +3,11 @@ package services
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -40,26 +42,26 @@ func RunUpgradesCtx(ctx context.Context, db *sql.DB, cacheDir string, externalCa
 	}
 
 	if err := runOnceCtx(ctx, db, "v005_rust_render_cache", func() error {
-		n, f, err := sweepRenderCacheCtx(ctx, db, cacheDir, externalCacheOnly, HasRustOnlyCacheToken)
+		n, f, err := sweepRenderCacheCtx(ctx, db, cacheDir, externalCacheOnly, func(_, key string) bool {
+			return HasRustOnlyCacheToken(key)
+		})
 		slog.Info("Rust-era rendered cache removed", "db_rows", n, "files", f)
 		return err
 	}); err != nil {
 		return err
 	}
 
-	// Render epoch: renders of old titles are never stale, so a change to the
-	// render output only reaches them through this sweep. Recorded (runOnce)
-	// only after it succeeded; a failure is retried on the next boot.
-	if RenderEpoch > 0 {
-		if err := runOnceCtx(ctx, db, "render_epoch_"+strconv.Itoa(RenderEpoch), func() error {
-			n, f, err := sweepRenderCacheCtx(ctx, db, cacheDir, externalCacheOnly, func(key string) bool {
-				return cacheKeyRenderEpoch(key) != RenderEpoch
-			})
-			slog.Info("renders from older epochs removed", "epoch", RenderEpoch, "db_rows", n, "files", f)
-			return err
-		}); err != nil {
-			return err
-		}
+	// Render epochs: renders of old titles are never stale, so a change to
+	// the render output only reaches them through this sweep. Each kind is
+	// compared with its own epoch, so a bump for one kind keeps the others'
+	// renders. Recorded (runOnce) only after it succeeded; a failure is
+	// retried on the next boot.
+	if err := runOnceCtx(ctx, db, renderEpochUpgradeName(), func() error {
+		n, f, err := sweepRenderCacheCtx(ctx, db, cacheDir, externalCacheOnly, renderEpochObsolete)
+		slog.Info("renders from older epochs removed", "epochs", renderEpochs, "db_rows", n, "files", f)
+		return err
+	}); err != nil {
+		return err
 	}
 
 	return nil
@@ -86,6 +88,39 @@ func HasRustOnlyCacheToken(key string) bool {
 	return false
 }
 
+// renderEpochUpgradeName names the sweep after every kind's epoch, so a
+// bump of any one of them runs it again. Single-epoch names (render_epoch_1)
+// were used before epochs were per kind.
+func renderEpochUpgradeName() string {
+	kinds := make([]string, 0, len(renderEpochs))
+	for k := range renderEpochs {
+		kinds = append(kinds, k)
+	}
+	sort.Strings(kinds)
+	var b strings.Builder
+	b.WriteString("render_epochs")
+	for _, k := range kinds {
+		fmt.Fprintf(&b, "_%s%d", k, renderEpochs[k])
+	}
+	return b.String()
+}
+
+// renderEpochObsolete reports whether a render of kind (single letter, as
+// image_meta.image_type) is from an older epoch than its kind's current one.
+// A render of no known kind is obsolete only below every current epoch.
+func renderEpochObsolete(kind, key string) bool {
+	e := cacheKeyRenderEpoch(key)
+	if cur := RenderEpochFor(kind); cur > 0 {
+		return e != cur
+	}
+	for _, cur := range renderEpochs {
+		if e >= cur {
+			return false
+		}
+	}
+	return true
+}
+
 // cacheKeyRenderEpoch returns the render epoch recorded in a cache key (the
 // ".re<n>" segment), or 0 for keys written before epochs existed.
 func cacheKeyRenderEpoch(key string) int {
@@ -104,21 +139,22 @@ func cacheKeyRenderEpoch(key string) int {
 // preview/ are not part of the rendered cache sweeps.
 var renderSubdirs = []string{"posters", "logos", "backdrops", "landscapes", "episodes"}
 
-// sweepRenderCacheCtx deletes image_meta rows and rendered files whose key
-// matches obsolete. Files are skipped under externalCacheOnly.
-func sweepRenderCacheCtx(ctx context.Context, db *sql.DB, cacheDir string, externalCacheOnly bool, obsolete func(string) bool) (dbRows, files int64, err error) {
-	rows, err := db.QueryContext(ctx, "SELECT cache_key FROM image_meta")
+// sweepRenderCacheCtx deletes image_meta rows and rendered files whose kind
+// (single letter, "" when a row has none) and key match obsolete. Files are
+// skipped under externalCacheOnly.
+func sweepRenderCacheCtx(ctx context.Context, db *sql.DB, cacheDir string, externalCacheOnly bool, obsolete func(kind, key string) bool) (dbRows, files int64, err error) {
+	rows, err := db.QueryContext(ctx, "SELECT cache_key, COALESCE(image_type, '') FROM image_meta")
 	if err != nil {
 		return 0, 0, err
 	}
 	var doomed []string
 	for rows.Next() {
-		var key string
-		if err := rows.Scan(&key); err != nil {
+		var key, kind string
+		if err := rows.Scan(&key, &kind); err != nil {
 			rows.Close()
 			return 0, 0, err
 		}
-		if obsolete(key) {
+		if obsolete(kind, key) {
 			doomed = append(doomed, key)
 		}
 	}
@@ -157,6 +193,7 @@ func sweepRenderCacheCtx(ctx context.Context, db *sql.DB, cacheDir string, exter
 	}
 	for _, sub := range renderSubdirs {
 		root := filepath.Join(cacheDir, sub)
+		kind := renderedSubdirs[sub]
 		werr := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
 			if err != nil {
 				if os.IsNotExist(err) {
@@ -168,7 +205,7 @@ func sweepRenderCacheCtx(ctx context.Context, db *sql.DB, cacheDir string, exter
 				return nil
 			}
 			name := strings.TrimSuffix(d.Name(), filepath.Ext(d.Name()))
-			if !obsolete(name) {
+			if !obsolete(kind, name) {
 				return nil
 			}
 			if err := os.Remove(path); err != nil && !os.IsNotExist(err) {

@@ -19,7 +19,12 @@ func SettingsHash(s *RenderSettings) string {
 	if s == nil {
 		return ""
 	}
-	b, _ := json.Marshal(s)
+	// The render epochs are in too: a /c/ URL must change when the render
+	// output does, or CDN edges serve the old image for their whole max-age.
+	b, _ := json.Marshal(struct {
+		Epochs   map[string]int
+		Settings *RenderSettings
+	}{renderEpochs, s})
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:16]) // 32 hex chars
 }

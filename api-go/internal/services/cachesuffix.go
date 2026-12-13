@@ -9,18 +9,48 @@ import (
 
 // --- Cache key suffix construction ---
 
-// RenderEpoch versions the render output. Bump it whenever a change alters
-// the pixels of an existing render (blur, artwork selection, badge drawing):
-// the key changes, so new requests miss, and the "render_epoch_<n>" upgrade
-// deletes the renders of older epochs on the next boot. 0 adds no token.
-const RenderEpoch = 2 // 2: backdrops and landscapes cropped to exactly 16:9
+// renderEpochs version the render output of each image kind. Bump a kind's
+// epoch whenever a change alters the pixels of its existing renders (blur,
+// artwork selection, badge drawing): its keys change, so new requests miss,
+// and the render-epoch upgrade deletes that kind's renders of older epochs on
+// the next boot. Other kinds keep theirs. 0 adds no token.
+var renderEpochs = map[string]int{
+	"poster":    1,
+	"logo":      1,
+	"episode":   1,
+	"backdrop":  2, // 2: cropped to exactly 16:9
+	"landscape": 2, // 2: cropped to exactly 16:9
+}
 
-// RenderEpochCacheSuffix returns the ".re<n>" token of the current epoch.
-func RenderEpochCacheSuffix() string {
-	if RenderEpoch == 0 {
+// RenderEpochFor returns the current render epoch of an image kind, given as
+// its name ("backdrop") or its single letter ("b"); 0 for an unknown kind.
+func RenderEpochFor(kind string) int {
+	return renderEpochs[imageKindName(kind)]
+}
+
+func imageKindName(kind string) string {
+	switch kind {
+	case "p":
+		return "poster"
+	case "l":
+		return "logo"
+	case "b":
+		return "backdrop"
+	case "a":
+		return "landscape"
+	case "e":
+		return "episode"
+	}
+	return kind
+}
+
+// RenderEpochCacheSuffix returns the ".re<n>" token of a kind's epoch.
+func RenderEpochCacheSuffix(kind string) string {
+	e := RenderEpochFor(kind)
+	if e == 0 {
 		return ""
 	}
-	return fmt.Sprintf(".re%d", RenderEpoch)
+	return fmt.Sprintf(".re%d", e)
 }
 
 func BadgeStyleCacheSuffix(style string) string {
@@ -232,7 +262,7 @@ func SettingsCacheSuffixWithRatings(settings *RenderSettings, kind string, image
 		}
 		result = ratingsSuffix + bs + ls + bd + ly + ts + bsz + bw + bh + lgs + shp + bgd + blur + isSuffix
 	}
-	result += RenderEpochCacheSuffix()
+	result += RenderEpochCacheSuffix(kind)
 
 	// Recoloured sources affect the rendered image, so fold them into the cache
 	// key. Defaults produce no token, keeping existing keys stable.
