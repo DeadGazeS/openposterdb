@@ -956,6 +956,10 @@ function toggleExclude(key: string, checked: boolean) {
               Using defaults
             </span>
           </div>
+          <p class="text-xs text-muted-foreground" data-testid="image-settings-hint">
+            Shared by every image type: the language images are picked in, which sites the artwork comes from and in
+            which order, and textless posters with the title's logo.
+          </p>
 
     <!-- Image Settings: Language (always visible) -->
     <div class="space-y-1">
@@ -1217,6 +1221,7 @@ function toggleExclude(key: string, checked: boolean) {
         <KindSettingsPanel
           kind="poster"
           title="Poster"
+          hint="Portrait 2:3 poster with rating badges. The artwork comes from the artwork source list; Fit decides how a poster of another shape fills the frame."
           :preview="posterPreview"
           @preview-load="onPreviewLoad(posterPreview, $event)"
           @preview-error="onPreviewError(posterPreview)"
@@ -1239,6 +1244,7 @@ function toggleExclude(key: string, checked: boolean) {
         <KindSettingsPanel
           kind="logo"
           title="Logo"
+          hint="The title's transparent logo with rating badges, for apps that show the logo over their own background. Kitsu and MAL have no logos."
           :preview="logoPreview"
           @preview-load="onPreviewLoad(logoPreview, $event)"
           @preview-error="onPreviewError(logoPreview)"
@@ -1260,6 +1266,7 @@ function toggleExclude(key: string, checked: boolean) {
         <KindSettingsPanel
           kind="backdrop"
           title="Backdrop (movie/series)"
+          hint="Wide 16:9 background with rating badges. Prefers a backdrop without text, so apps can show their own title over it."
           :preview="backdropPreview"
           @preview-load="onPreviewLoad(backdropPreview, $event)"
           @preview-error="onPreviewError(backdropPreview)"
@@ -1283,7 +1290,7 @@ function toggleExclude(key: string, checked: boolean) {
         <KindSettingsPanel
           kind="landscape"
           title="Landscape (movie/series)"
-          hint="Wide image for apps' landscape tiles (aiometadata Landscape URL Pattern); prefers a backdrop with the title as text."
+          hint="Wide image for apps that show landscape tiles without a title of their own, such as AIOMetadata's Landscape URL Pattern. Prefers a backdrop with the title written on it, otherwise uses a plain backdrop."
           :preview="landscapePreview"
           @preview-load="onPreviewLoad(landscapePreview, $event)"
           @preview-error="onPreviewError(landscapePreview)"
@@ -1307,6 +1314,7 @@ function toggleExclude(key: string, checked: boolean) {
         <KindSettingsPanel
           kind="episode"
           title="Episode"
+          hint="Episode still with rating badges, from TMDB, TheTVDB, or Kitsu in the artwork source order. Blur hides spoilers."
           :preview="episodePreview"
           @preview-load="onPreviewLoad(episodePreview, $event)"
           @preview-error="onPreviewError(episodePreview)"

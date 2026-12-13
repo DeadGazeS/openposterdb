@@ -242,6 +242,17 @@ describe('RenderSettingsForm', () => {
     expect(wrapper.find('.animate-spin').exists()).toBe(false)
   })
 
+  it('describes every settings category', async () => {
+    const wrapper = mountForm()
+    await flushPromises()
+    for (const id of ['image-settings-hint', 'poster-hint', 'logo-hint', 'backdrop-hint', 'landscape-hint', 'episode-hint']) {
+      const hint = wrapper.find(`[data-testid="${id}"]`)
+      expect(hint.exists(), id).toBe(true)
+      expect(hint.text().length, id).toBeGreaterThan(20)
+    }
+    expect(wrapper.find('[data-testid="landscape-hint"]').text()).toContain('AIOMetadata')
+  })
+
   it('shows no aspect ratio readout until the poster image loads', async () => {
     const wrapper = mountForm()
     await flushPromises()
