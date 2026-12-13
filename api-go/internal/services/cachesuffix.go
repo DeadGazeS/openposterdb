@@ -13,7 +13,7 @@ import (
 // the pixels of an existing render (blur, artwork selection, badge drawing):
 // the key changes, so new requests miss, and the "render_epoch_<n>" upgrade
 // deletes the renders of older epochs on the next boot. 0 adds no token.
-const RenderEpoch = 1
+const RenderEpoch = 2 // 2: backdrops and landscapes cropped to exactly 16:9
 
 // RenderEpochCacheSuffix returns the ".re<n>" token of the current epoch.
 func RenderEpochCacheSuffix() string {

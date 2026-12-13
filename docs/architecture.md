@@ -106,7 +106,7 @@ Suffix order comes from `SettingsCacheSuffixWithRatings` (`internal/services/cac
 | Language (landscape, backdrop) | `.lg{lang}` | `.lgen`, `.lgde` | Landscape: the requested language, as the language rounds depend on it. Backdrop: only for a language other than English, as a title without a backdrop free of text gets one in the requested language |
 | Blur (episode) | `.blur` | `.blur` | Episode spoiler blur; only when enabled |
 | Image size | `.z{size}` | `.zm`, `.zl` | `s` = small, `m` = medium (default), `l` = large, `vl` = very-large |
-| Render epoch | `.re{n}` | `.re1` | `RenderEpoch` (`cachesuffix.go`); bumped when a change alters the pixels of existing renders. The `render_epoch_<n>` upgrade deletes renders of older epochs on the next boot |
+| Render epoch | `.re{n}` | `.re2` | `RenderEpoch` (`cachesuffix.go`); bumped when a change alters the pixels of existing renders. The `render_epoch_<n>` upgrade deletes renders of older epochs on the next boot |
 | Colours | `.col{token}` | `.colab12cd34` | 8-char hash of the per-source colour overrides; only when any override is set |
 | Artwork order | `.ao{letters}`, `.aonone` | `.aokmtfv`, `.aotv`, `.aonone` | Artwork source list (`k` Kitsu, `m` MAL, `t` TMDB, `f` Fanart.tv, `v` TheTVDB); none for the default `t,f,v` and for `f,t,v` (the variant marker already tells those apart). Logos leave `k`/`m` out (no logos there). Episodes count only TMDB, TheTVDB, and Kitsu (TheTVDB only with a TheTVDB key), with no token for `t,v` (`t` without a key); `.aonone` (every source off) on every kind |
 | Original language first | `.olf` | `.olf` | Posters, logos, and landscapes: the title's original language before English; only when on |
@@ -185,34 +185,34 @@ Landscape settings are their own `landscape_*` columns / keys, copied once from 
 
 ```
 # TMDB poster, 3 ratings (MAL, IMDb, Letterboxd), default everything, medium image
-imdb/tt0111161@eil.slr.lo.dh.shr.ba80.zm.re1
+imdb/tt0111161@eil.slr.lo.dh.shr.ba80.zm.re2
 
 # Same poster at large image size with larger text (145%)
-imdb/tt0111161@eil.slr.lo.dh.ts145.shr.ba80.zl.re1
+imdb/tt0111161@eil.slr.lo.dh.ts145.shr.ba80.zl.re2
 
 # Fanart textless poster (artwork order f,t,v)
-imdb/tt0111161_f_tl_en@eil.slr.lo.dh.shr.ba80.zm.re1
+imdb/tt0111161_f_tl_en@eil.slr.lo.dh.shr.ba80.zm.re2
 
 # Poster with Kitsu first in the artwork order
-imdb/tt0111161@eil.slr.lo.dh.shr.ba80.zm.re1.aoktfv
+imdb/tt0111161@eil.slr.lo.dh.shr.ba80.zm.re2.aoktfv
 
 # Logo from TMDB with English language, 3 ratings, icon labels
-imdb/tt0111161_l_t_en@eil.stb.li.shr.ba80.zm.re1
+imdb/tt0111161_l_t_en@eil.stb.li.shr.ba80.zm.re2
 
 # Logo from Fanart.tv with English language
-imdb/tt0111161_l_f_en@eil.stb.lo.shr.ba80.zm.re1
+imdb/tt0111161_l_f_en@eil.stb.lo.shr.ba80.zm.re2
 
 # Backdrop from TMDB, 150% text size, edge insets, German, large image
-imdb/tt0111161_b_t@eil.stb.lo.dh.ts150.shr.ba80.eh8.ev3.lgde.zl.re1
+imdb/tt0111161_b_t@eil.stb.lo.dh.ts150.shr.ba80.eh8.ev3.lgde.zl.re2
 
 # Landscape from TMDB, English
-imdb/tt0111161_a_t@eil.stb.lo.dh.shr.ba80.lgen.zm.re1
+imdb/tt0111161_a_t@eil.stb.lo.dh.shr.ba80.lgen.zm.re2
 
 # Episode with 1 rating, blur enabled, medium image
-imdb/episode-tt0903747-S1E1@i.stb.lo.dv.shr.ba80.blur.zm.re1
+imdb/episode-tt0903747-S1E1@i.stb.lo.dv.shr.ba80.blur.zm.re2
 
 # Same episode counted in TheTVDB's DVD order
-imdb/episode-tt0903747-S1E1@i.stb.lo.dv.shr.ba80.zm.re1.entvdb-dvd
+imdb/episode-tt0903747-S1E1@i.stb.lo.dv.shr.ba80.zm.re2.entvdb-dvd
 ```
 
 ### Cross-ID cache

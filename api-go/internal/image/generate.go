@@ -576,17 +576,15 @@ func RenderBackdropSync(backdropBytes []byte, params RenderParams) ([]byte, erro
 		return nil, err
 	}
 
-	bounds := base.Bounds()
-	var canvas *image.RGBA
-	if uint32(bounds.Dx()) != params.TargetWidth {
-		scale := float64(params.TargetWidth) / float64(bounds.Dx())
-		targetH := uint32(math.Round(float64(bounds.Dy()) * scale))
-		canvas = image.NewRGBA(image.Rect(0, 0, int(params.TargetWidth), int(targetH)))
-		draw.ApproxBiLinear.Scale(canvas, canvas.Bounds(), base, bounds, draw.Src, nil)
-	} else {
-		canvas = image.NewRGBA(image.Rect(0, 0, bounds.Dx(), bounds.Dy()))
-		draw.Draw(canvas, canvas.Bounds(), base, bounds.Min, draw.Src)
+	// Backdrops and landscapes are always exactly 16:9 (1280×720, 1920×1080,
+	// 3840×2160): a source of another shape is scaled to cover the frame and
+	// centre-cropped, so a 1280×721 source no longer gives 1920×1081.
+	targetW := int(params.TargetWidth)
+	if targetW <= 0 {
+		targetW = base.Bounds().Dx() // no size given: keep the source width
 	}
+	targetH := int(math.Round(float64(targetW) * 9 / 16))
+	canvas := resizeToFill(base, targetW, targetH)
 
 	if len(params.Badges) == 0 {
 		var buf bytes.Buffer

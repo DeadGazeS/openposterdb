@@ -249,6 +249,8 @@ Heights are representative for a standard ~2:3 source under the default `native`
 | `large` | 3840 × 2160 |
 | `very-large` / `verylarge` | 3840 × 2160 (alias of `large`) |
 
+Backdrops and landscapes are always exactly 16:9: a source of another shape is scaled to cover the frame and centre-cropped.
+
 **Landscape sizes:** the same as the backdrop sizes.
 
 **Episode sizes:**
