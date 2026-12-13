@@ -106,7 +106,7 @@ Suffix order comes from `SettingsCacheSuffixWithRatings` (`internal/services/cac
 | Language (landscape, backdrop) | `.lg{lang}` | `.lgen`, `.lgde` | Landscape: the requested language, as the language rounds depend on it. Backdrop: only for a language other than English, as a title without a backdrop free of text gets one in the requested language |
 | Blur (episode) | `.blur` | `.blur` | Episode spoiler blur; only when enabled |
 | Image size | `.z{size}` | `.zm`, `.zl` | `s` = small, `m` = medium (default), `l` = large, `vl` = very-large |
-| Render epoch | `.re{n}` | `.re2` | `RenderEpoch` (`cachesuffix.go`); bumped when a change alters the pixels of existing renders. The `render_epoch_<n>` upgrade deletes renders of older epochs on the next boot |
+| Render epoch | `.re{n}` | `.re2` | The kind's epoch in `renderEpochs` (`cachesuffix.go`; posters, logos, and episodes 1, backdrops and landscapes 2); bumped for a kind when a change alters the pixels of its existing renders. The `render_epochs_<kind><n>…` upgrade deletes each kind's renders of older epochs on the next boot, and the epochs are part of the `/c/` settings hash |
 | Colours | `.col{token}` | `.colab12cd34` | 8-char hash of the per-source colour overrides; only when any override is set |
 | Artwork order | `.ao{letters}`, `.aonone` | `.aokmtfv`, `.aotv`, `.aonone` | Artwork source list (`k` Kitsu, `m` MAL, `t` TMDB, `f` Fanart.tv, `v` TheTVDB); none for the default `t,f,v` and for `f,t,v` (the variant marker already tells those apart). Logos leave `k`/`m` out (no logos there). Episodes count only TMDB, TheTVDB, and Kitsu (TheTVDB only with a TheTVDB key), with no token for `t,v` (`t` without a key); `.aonone` (every source off) on every kind |
 | Original language first | `.olf` | `.olf` | Posters, logos, and landscapes: the title's original language before English; only when on |
@@ -135,7 +135,7 @@ The variant marker encodes the source and the language, and carries the kind let
 
 ### Database values
 
-SQLite tables (`internal/app/schema_data.go`): `image_meta`, `available_ratings`, `base_access`, `artwork_text_check`, `global_settings`, `api_keys`, `api_key_settings`, `admin_users`, `refresh_tokens`; plus `upgrades` (`internal/services/upgrade.go`), the one-time upgrade steps already run (`runOnceCtx`, e.g. `render_epoch_<n>`).
+SQLite tables (`internal/app/schema_data.go`): `image_meta`, `available_ratings`, `base_access`, `artwork_text_check`, `global_settings`, `api_keys`, `api_key_settings`, `admin_users`, `refresh_tokens`; plus `upgrades` (`internal/services/upgrade.go`), the one-time upgrade steps already run (`runOnceCtx`, e.g. `render_epochs_backdrop2_episode1_landscape2_logo1_poster1`).
 
 The API uses British names (`colours`, `title_logo_position=centre`) and still accepts the American ones (`colors`, `center`). Storage keeps the original names: the `colors` column of `api_key_settings` (`db` tag on `APIKeySettings.Colors`), the `color_<source>_<attr>` rows of `global_settings`, and a stored `center`, which reads as `centre`. Both spellings give the same cache token (`.tlc`).
 
