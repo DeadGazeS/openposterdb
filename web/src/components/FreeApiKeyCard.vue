@@ -15,7 +15,6 @@ import {
   BADGE_SHAPE_LABELS,
   POSTER_FIT_LABELS,
   DEFAULT_ARTWORK_ORDER,
-  parseArtworkOrder,
   normalizeArtworkOrder,
 } from '@/lib/constants'
 import { idTypeExample, idTypeLabel, idTypeChoices, autoIdCandidates, AUTO_ID_TYPE } from '@/lib/idPlaceholders'
@@ -53,7 +52,7 @@ onMounted(() => {
 })
 
 // Auto (the default) works the id type out from the id, as the admin fetch
-// dialog does; a plain number is tried as TVDB, Kitsu, MAL in turn.
+// dialogue does; a plain number is tried as TVDB, Kitsu, MAL in turn.
 const idType = ref<string>(AUTO_ID_TYPE)
 const imageType = ref<'poster' | 'logo' | 'backdrop' | 'landscape' | 'episode'>('poster')
 const idValue = ref('tt0013442')
@@ -272,7 +271,7 @@ const idTypeCandidates = computed(() => {
   return idType.value === AUTO_ID_TYPE ? autoIdCandidates(id, imageType.value) : [idType.value]
 })
 // The type Auto matched on the last successful fetch ("Found as Kitsu"); cleared
-// when the id, the id type or the image type changes.
+// when the id, the id type, or the image type changes.
 const matchedIdType = ref('')
 watch([idValue, idType, imageType], () => { matchedIdType.value = '' })
 // The type shown in the curl example: the type Auto matched, else its first
@@ -425,7 +424,7 @@ async function handleFetch() {
     if (status === 404 || !res.ok || res.headers?.get('X-Error-Status')) {
       const reason = (await failureReason(res))
         || (status === 404 ? 'Not found — check the ID and try again' : `Server error (${status})`)
-      // As in the admin fetch dialog: only a run of 404s is "not found"; another
+      // As in the admin fetch dialogue: only a run of 404s is "not found"; another
       // failure stopped the walk at that type, and the types after it were not tried.
       throw new Error(!auto || types.length < 2
         ? reason

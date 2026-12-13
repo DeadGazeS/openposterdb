@@ -31,7 +31,7 @@ export function titleIdFromCacheValue(cacheValue: string): string {
  * (e.g. legacy api_keys rows where encrypted_key is null), JS receives
  * `undefined` and the chip would otherwise throw at .length and crash the
  * surrounding render (Vue falls back to a <!----> placeholder). Masking as
- * "****" is the right behavior — there's nothing to reveal anyway.
+ * "****" is the right behaviour — there's nothing to reveal anyway.
  */
 export function maskKey(key: string | null | undefined): string {
   if (!key) return '****'

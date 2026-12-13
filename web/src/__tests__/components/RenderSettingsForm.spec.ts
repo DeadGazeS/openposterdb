@@ -263,6 +263,23 @@ describe('RenderSettingsForm', () => {
     expect(readout.text()).toBe('2:3 · 500×750')
   })
 
+  it('shows Failed when the preview image itself fails to load, and clears it on the next load', async () => {
+    const wrapper = mountForm()
+    await flushPromises()
+
+    const img = wrapper.find('img[alt="Poster preview"]')
+    await img.trigger('error')
+    await flushPromises()
+    expect(wrapper.text()).toContain('Failed')
+
+    Object.defineProperty(img.element, 'naturalWidth', { value: 500, configurable: true })
+    Object.defineProperty(img.element, 'naturalHeight', { value: 750, configurable: true })
+    await img.trigger('load')
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('Failed')
+    expect(wrapper.find('[data-testid="poster-aspect-ratio"]').text()).toBe('2:3 · 500×750')
+  })
+
   it('shows error message when preview fetch fails', async () => {
     const fetchPreview = vi.fn().mockResolvedValue({ ok: false })
     const wrapper = mountForm({}, fetchPreview)
@@ -561,6 +578,24 @@ describe('RenderSettingsForm', () => {
     }))
   })
 
+  it('offers and keeps the British "centre" title logo position', async () => {
+    const { wrapper, saveSettings, save } = mountAndSave({ textless: true, title_logo: true, title_logo_position: 'centre' })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="title-logo-options"]').text()).toContain('Centre')
+    await save()
+    expect(saveSettings).toHaveBeenLastCalledWith(expect.objectContaining({ title_logo_position: 'centre' }))
+  })
+
+  it('saves colour overrides as colours', async () => {
+    const colours = { imdb: { accent: '#112233', value: '', border: '', text: '' } }
+    const { saveSettings, save } = mountAndSave({ colours })
+    await flushPromises()
+    await save()
+    const sent = saveSettings.mock.lastCall![0]
+    expect(sent.colours).toEqual(colours)
+    expect(sent).not.toHaveProperty('colors')
+  })
+
   it('clamps a typed title logo size in the field, so what shows is what is saved', async () => {
     const { wrapper } = mountAndSave()
     await wrapper.find('[data-testid="textless-checkbox"]').setValue(true)
@@ -628,7 +663,7 @@ describe('RenderSettingsForm', () => {
     }
   })
 
-  it('initializes eye toggles from ratings_exclude', () => {
+  it('initialises eye toggles from ratings_exclude', () => {
     const wrapper = mountForm({ ratings_exclude: 'rt' })
     expect(wrapper.find('[data-testid="exclude-rt-eye"]').attributes('aria-pressed')).toBe('false')
     expect(wrapper.find('[data-testid="exclude-imdb-eye"]').attributes('aria-pressed')).toBe('true')
@@ -681,14 +716,14 @@ describe('RenderSettingsForm', () => {
     }))
   })
 
-  it('normalizes the auto/legacy poster badge style to a valid select value', async () => {
+  it('normalises the auto/legacy poster badge style to a valid select value', async () => {
     const fetchPreview = makeFetchPreview()
     const wrapper = mountForm({ poster_badge_style: 'd' }, fetchPreview)
     await flushPromises()
 
     // 'd' (Auto) isn't among the four select options (no Auto option is offered),
     // so it must load as 'lr' (horizontal) to keep the select from rendering blank
-    // on a fresh install. Legacy 'h' normalizes the same way. The native <select>
+    // on a fresh install. Legacy 'h' normalises the same way. The native <select>
     // stub reads its value from the Select stub's modelValue prop.
     const posterSelect = wrapper.findAllComponents(SelectStub).find(c => c.find('[data-testid="poster-badge-style-select"]').exists())
     expect(posterSelect?.props('modelValue')).toBe('lr')
@@ -938,7 +973,7 @@ describe('RenderSettingsForm', () => {
   })
 
   it('is not dirty on fresh load (Discard hidden)', async () => {
-    const settings = { ...defaultSettings, colors: { imdb: { accent: '#b4910f', value: '#000000c8', border: '', text: '#ffffff' } } }
+    const settings = { ...defaultSettings, colours: { imdb: { accent: '#b4910f', value: '#000000c8', border: '', text: '#ffffff' } } }
     const wrapper = mount(RenderSettingsForm, {
       props: {
         settings,

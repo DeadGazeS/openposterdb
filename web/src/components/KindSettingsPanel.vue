@@ -31,6 +31,13 @@ const props = defineProps<{
   uid?: string
 }>()
 
+// The preview state belongs to the parent (its fetch updates the same object);
+// the panel reports what the <img> did instead of writing into the prop.
+const emit = defineEmits<{
+  previewLoad: [size: { w: number; h: number } | null]
+  previewError: []
+}>()
+
 const editLayout = defineModel<ImageLayout>('editLayout', { required: true })
 const badgeStyle = defineModel<string>('badgeStyle', { required: true })
 const labelStyle = defineModel<string>('labelStyle', { required: true })
@@ -56,11 +63,7 @@ const previewStyle = computed(() =>
 
 function onPreviewLoad(e: Event) {
   const img = e.target as HTMLImageElement
-  if (img.naturalWidth && img.naturalHeight) {
-    props.preview.size = { w: img.naturalWidth, h: img.naturalHeight }
-  }
-  props.preview.loading = false
-  props.preview.error = false
+  emit('previewLoad', img.naturalWidth && img.naturalHeight ? { w: img.naturalWidth, h: img.naturalHeight } : null)
 }
 
 function gcd(a: number, b: number): number {
@@ -89,7 +92,7 @@ function aspectRatioLabel(size: { w: number; h: number }): string {
             class="rounded border w-full"
             :class="kind === 'logo' ? 'bg-neutral-900' : undefined"
             @load="onPreviewLoad"
-            @error="preview.loading = false; preview.error = true"
+            @error="emit('previewError')"
           />
           <p v-if="preview.error && !preview.loading" class="text-sm text-muted-foreground py-4">Failed</p>
           <div v-if="preview.loading" class="absolute inset-0 flex items-center justify-center rounded">

@@ -122,7 +122,7 @@ function purgeUrl(kind: string, idType: string, idValue: string, scope: PurgeSco
   return scope === 'variant' ? `${path}?scope=variant` : path
 }
 
-/** Serialize non-default color overrides into a compact JSON query value. */
+/** Serialise non-default colour overrides into a compact JSON query value. */
 export function colorsQuery(colors?: Record<string, SourceColors>): string | undefined {
   if (!colors) return undefined
   const compact: Record<string, SourceColors> = {}
@@ -153,7 +153,7 @@ function previewQuery(p: PreviewParams): Record<string, string | number | undefi
     edge_inset_x: p.edgeInsetX,
     edge_inset_y: p.edgeInsetY,
     blur: p.blur ? 'true' : undefined,
-    colors: colorsQuery(p.colors),
+    colours: colorsQuery(p.colours),
   }
 }
 
@@ -166,7 +166,7 @@ export function badgePreview(params: Record<string, string>): Promise<Response> 
   })
 }
 
-/** Preview params as a JSON body: they travel in a POST so the long layout/colors
+/** Preview params as a JSON body: they travel in a POST so the long layout/colours
  * JSON never lands in a URL (reverse proxies cap request-line/header size).
  * undefined entries are dropped; '' is kept (clears a server-side default). */
 function previewBody(p: PreviewParams): Record<string, string | number> {

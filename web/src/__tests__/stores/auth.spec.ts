@@ -529,8 +529,8 @@ function mockFetchStatus(
   })
 }
 
-// Login, key login and setup tell wrong credentials apart from rate limits,
-// a busy server, server errors and network failures, so the views can say so.
+// Login, key login, and setup tell wrong credentials apart from rate limits,
+// a busy server, server errors, and network failures, so the views can say so.
 describe('auth store - failure results', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
@@ -610,7 +610,7 @@ describe('auth store - failure results', () => {
   })
 })
 
-// Only a 401 from the refresh endpoint ends the session; a 500, 503, 429 or a
+// Only a 401 from the refresh endpoint ends the session; a 500, 503, 429, or a
 // network error leaves the refresh cookie alone and is retried later.
 describe('auth store - refresh outcomes', () => {
   beforeEach(() => {

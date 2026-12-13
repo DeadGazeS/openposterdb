@@ -2,8 +2,7 @@
 import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useSavedFlash } from '@/composables/useSavedFlash'
-import { Loader2, Check, Info } from 'lucide-vue-next'
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
+import { Loader2, Check } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
 import BadgeImg from '@/components/BadgeImg.vue'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -46,7 +45,7 @@ const props = withDefaults(defineProps<{
 // The backend's DefaultPosterBadgeStyle is 'd' (Auto) and legacy 'h' values
 // still come back from older installs, but the poster badge-style select
 // intentionally offers only the four concrete directions (no Auto option).
-// Normalize those to 'lr' (the render path already treats 'd'/horizontal as
+// Normalise those to 'lr' (the render path already treats 'd'/horizontal as
 // lr) so a fresh install doesn't render the select blank. The other badge
 // styles (logo/backdrop/episode) keep their valid tb/bt defaults untouched.
 function normalizePosterBadgeStyle(value: string | undefined): string {
@@ -82,7 +81,7 @@ const activeTab = computed<FormTab>({
 })
 
 // Artwork source list (RenderSettings.artwork_order, e.g. "t,f,v"): replaces the
-// Fanart.tv checkbox, the Kitsu / MAL checkboxes and the anime artwork select.
+// Fanart.tv checkbox, the Kitsu / MAL checkboxes, and the anime artwork select.
 // Settings from a server that predates it still carry image_source only.
 function artworkOrderOf(s: RenderSettings): string {
   return s.artwork_order || (s.image_source === 'f' ? 'f,t,v' : 't,f,v')
@@ -93,8 +92,8 @@ const editOriginalLangFirst = ref(props.settings.original_lang_first ?? false)
 // The Kitsu/MAL option only matters while one of them is on.
 const animeSourceOn = computed(() => parseArtworkOrder(editArtworkOrder.value).some(k => k === 'k' || k === 'm'))
 const editKitsuMalRound = ref<'top' | 'all' | 'last'>(props.settings.kitsu_mal_round ?? 'top')
-// Title logo on textless posters (position auto/top/center/bottom, width in % of the poster).
-type TitleLogoPosition = 'auto' | 'top' | 'center' | 'bottom'
+// Title logo on textless posters (position auto/top/centre/bottom, width in % of the poster).
+type TitleLogoPosition = 'auto' | 'top' | 'centre' | 'bottom'
 const editTitleLogo = ref(props.settings.title_logo ?? false)
 const editTitleLogoPosition = ref<TitleLogoPosition>(props.settings.title_logo_position ?? 'auto')
 const editTitleLogoSize = ref(props.settings.title_logo_size ?? 70)
@@ -169,7 +168,7 @@ const editLogoBadgeAlpha = ref(props.settings.logo_badge_alpha ?? 80)
 const editBackdropBadgeAlpha = ref(props.settings.backdrop_badge_alpha ?? 80)
 const editLandscapeBadgeAlpha = ref(props.settings.landscape_badge_alpha ?? 80)
 const editEpisodeBadgeAlpha = ref(props.settings.episode_badge_alpha ?? 80)
-const editColors = ref<Record<string, SourceColors>>({ ...props.settings.colors })
+const editColors = ref<Record<string, SourceColors>>({ ...props.settings.colours })
 
 
 const posterTotal = computed(() => layoutTotal(editPosterLayout.value))
@@ -239,7 +238,7 @@ function applySettings(s: RenderSettings) {
   editBackdropBadgeAlpha.value = s.backdrop_badge_alpha ?? 80
   editLandscapeBadgeAlpha.value = s.landscape_badge_alpha ?? 80
   editEpisodeBadgeAlpha.value = s.episode_badge_alpha ?? 80
-  editColors.value = { ...s.colors }
+  editColors.value = { ...s.colours }
 }
 
 function setColor(sourceKey: string, attr: keyof SourceColors, value: string) {
@@ -332,7 +331,7 @@ function editsSnapshot() {
     backdrop_badge_alpha: editBackdropBadgeAlpha.value,
     landscape_badge_alpha: editLandscapeBadgeAlpha.value,
     episode_badge_alpha: editEpisodeBadgeAlpha.value,
-    colors: editColors.value,
+    colours: editColors.value,
   }
 }
 
@@ -404,7 +403,7 @@ function settingsSnapshot(s: RenderSettings) {
     backdrop_badge_alpha: s.backdrop_badge_alpha ?? 80,
     landscape_badge_alpha: s.landscape_badge_alpha ?? 80,
     episode_badge_alpha: s.episode_badge_alpha ?? 80,
-    colors: s.colors ?? {},
+    colours: s.colours ?? {},
   }
 }
 
@@ -530,7 +529,7 @@ async function save() {
       backdrop_badge_alpha: editBackdropBadgeAlpha.value,
       landscape_badge_alpha: editLandscapeBadgeAlpha.value,
       episode_badge_alpha: editEpisodeBadgeAlpha.value,
-      colors: editColors.value,
+      colours: editColors.value,
     })
     if (err) {
       // Keep the edits: reverting threw away every unsaved change on every
@@ -600,6 +599,18 @@ function makePreviewState(): PreviewState {
   return { src: '', loading: false, error: false, size: null, generation: 0 }
 }
 
+// The preview <img> loaded (size null when it reports no dimensions) or failed.
+function onPreviewLoad(state: PreviewState, size: { w: number; h: number } | null) {
+  if (size) state.size = size
+  state.loading = false
+  state.error = false
+}
+
+function onPreviewError(state: PreviewState) {
+  state.loading = false
+  state.error = true
+}
+
 const posterPreview = ref<PreviewState>(makePreviewState())
 const logoPreview = ref<PreviewState>(makePreviewState())
 const backdropPreview = ref<PreviewState>(makePreviewState())
@@ -656,7 +667,7 @@ function updatePosterPreview() {
     logoSize: editPosterLogoSize.value,
     badgeWidth: editPosterBadgeWidth.value,
     badgeHeight: editPosterBadgeHeight.value,
-    colors: editColors.value,
+    colours: editColors.value,
   }))
 }
 
@@ -674,7 +685,7 @@ function updateLogoPreview() {
     logoSize: editLogoLogoSize.value,
     badgeWidth: editLogoBadgeWidth.value,
     badgeHeight: editLogoBadgeHeight.value,
-    colors: editColors.value,
+    colours: editColors.value,
   }))
 }
 
@@ -695,7 +706,7 @@ function updateBackdropPreview() {
     logoSize: editBackdropLogoSize.value,
     badgeWidth: editBackdropBadgeWidth.value,
     badgeHeight: editBackdropBadgeHeight.value,
-    colors: editColors.value,
+    colours: editColors.value,
   }))
 }
 function updateLandscapePreview() {
@@ -715,7 +726,7 @@ function updateLandscapePreview() {
     logoSize: editLandscapeLogoSize.value,
     badgeWidth: editLandscapeBadgeWidth.value,
     badgeHeight: editLandscapeBadgeHeight.value,
-    colors: editColors.value,
+    colours: editColors.value,
   }))
 }
 
@@ -735,7 +746,7 @@ function updateEpisodePreview() {
     logoSize: editEpisodeLogoSize.value,
     badgeWidth: editEpisodeBadgeWidth.value,
     badgeHeight: editEpisodeBadgeHeight.value,
-    colors: editColors.value,
+    colours: editColors.value,
   }))
 }
 
@@ -800,8 +811,8 @@ watch([editEpisodeLayout, editEpisodeBadgeStyle, editEpisodeLabelStyle, editEpis
 updateAllPreviews()
 
 // The badge previews in the "Rating Colours" rows mirror the poster preview's
-// render params (colors, alpha, shape, label style, order) so live, unsaved
-// changes show up there too. The serialized params are debounced so dragging a
+// render params (colours, alpha, shape, label style, order) so live, unsaved
+// changes show up there too. The serialised params are debounced so dragging a
 // colour picker doesn't trigger a reload per event.
 const galleryParams = ref<Record<string, string>>({})
 let galleryTimer: ReturnType<typeof setTimeout> | null = null
@@ -816,7 +827,7 @@ function buildGalleryParams(): Record<string, string> {
     label_style: editPosterLabelStyle.value,
   }
   const colors = colorsQuery(editColors.value)
-  if (colors) p.colors = colors
+  if (colors) p.colours = colors
   return p
 }
 
@@ -1006,7 +1017,7 @@ function toggleExclude(key: string, checked: boolean) {
           </SelectContent>
         </Select>
         <InfoTip label="More about Kitsu and MAL language rounds" testid="kitsu-mal-round-info">
-          <p>Kitsu and MAL posters have no language tag, so they cannot be matched to your language. Ranked first, they win whenever they have a poster. Below TMDB, Fanart.tv or TheTVDB they wait for the last round, so a poster in your language from those sources wins. "Every round" lets them compete in each round at their list position; "Last round only" always puts them behind any language match.</p>
+          <p>Kitsu and MAL posters have no language tag, so they cannot be matched to your language. Ranked first, they win whenever they have a poster. Below TMDB, Fanart.tv, or TheTVDB they wait for the last round, so a poster in your language from those sources wins. "Every round" lets them compete in each round at their list position; "Last round only" always puts them behind any language match.</p>
         </InfoTip>
       </div>
     </div>
@@ -1022,7 +1033,7 @@ function toggleExclude(key: string, checked: boolean) {
         <Label :for="inputId('textless')">Prefer textless posters</Label>
         <InfoTip label="More about textless posters" testid="textless-info">
           <p>Every source is asked for a poster without text first; a poster with text is only used when none has one. A request never fails because of it.</p>
-          <p>Kitsu and MAL don't mark whether a poster has text. With the text check service running, OpenPosterDB checks their posters automatically, but stylized or very small titles may be missed.</p>
+          <p>Kitsu and MAL don't mark whether a poster has text. With the text check service running, OpenPosterDB checks their posters automatically, but stylised or very small titles may be missed.</p>
         </InfoTip>
       </div>
       <div v-if="currentSettings.text_check" class="pl-6 space-y-0.5 text-xs" data-testid="text-check-status">
@@ -1068,7 +1079,7 @@ function toggleExclude(key: string, checked: boolean) {
               <SelectContent>
                 <SelectItem value="auto">Auto</SelectItem>
                 <SelectItem value="top">Top</SelectItem>
-                <SelectItem value="center">Center</SelectItem>
+                <SelectItem value="centre">Centre</SelectItem>
                 <SelectItem value="bottom">Bottom</SelectItem>
               </SelectContent>
             </Select>
@@ -1121,7 +1132,7 @@ function toggleExclude(key: string, checked: boolean) {
       <TabsContent value="rating-colours" class="mt-3">
         <div class="rounded-md border p-4 space-y-3">
           <p class="text-sm font-semibold">Rating Colours</p>
-          <p class="text-xs text-muted-foreground">Customize each rating source's badge colours. The badge background opacity is set by the background-opacity sliders above.</p>
+          <p class="text-xs text-muted-foreground">Customise each rating source's badge colours. The badge background opacity is set by the background-opacity sliders above.</p>
           <div class="space-y-1 text-xs text-muted-foreground">
             <span class="flex items-center gap-2">
               <span aria-hidden="true">-</span>
@@ -1184,7 +1195,7 @@ function toggleExclude(key: string, checked: boolean) {
                 type="color"
                 :value="(editColors[source.key] && (editColors[source.key] as SourceColors).border) || '#ffffff'"
                 :disabled="!borderEnabled(source.key)"
-                :aria-label="`${source.label} border color`"
+                :aria-label="`${source.label} border colour`"
                 :title="`${source.label} border — outline around the badge`"
                 class="h-7 w-9 shrink-0 cursor-pointer rounded border border-input bg-transparent p-0.5 disabled:cursor-not-allowed disabled:opacity-40"
                 @input="setColor(source.key, 'border', ($event.target as HTMLInputElement).value)"
@@ -1207,6 +1218,8 @@ function toggleExclude(key: string, checked: boolean) {
           kind="poster"
           title="Poster"
           :preview="posterPreview"
+          @preview-load="onPreviewLoad(posterPreview, $event)"
+          @preview-error="onPreviewError(posterPreview)"
           :uid="uid"
           :edit-layout="editPosterLayout"
           @update:edit-layout="editPosterLayout = $event"
@@ -1227,6 +1240,8 @@ function toggleExclude(key: string, checked: boolean) {
           kind="logo"
           title="Logo"
           :preview="logoPreview"
+          @preview-load="onPreviewLoad(logoPreview, $event)"
+          @preview-error="onPreviewError(logoPreview)"
           :uid="uid"
           :edit-layout="editLogoLayout"
           @update:edit-layout="editLogoLayout = $event"
@@ -1246,6 +1261,8 @@ function toggleExclude(key: string, checked: boolean) {
           kind="backdrop"
           title="Backdrop (movie/series)"
           :preview="backdropPreview"
+          @preview-load="onPreviewLoad(backdropPreview, $event)"
+          @preview-error="onPreviewError(backdropPreview)"
           :uid="uid"
           :edit-layout="editBackdropLayout"
           @update:edit-layout="editBackdropLayout = $event"
@@ -1268,6 +1285,8 @@ function toggleExclude(key: string, checked: boolean) {
           title="Landscape (movie/series)"
           hint="Wide image for apps' landscape tiles (aiometadata Landscape URL Pattern); prefers a backdrop with the title as text."
           :preview="landscapePreview"
+          @preview-load="onPreviewLoad(landscapePreview, $event)"
+          @preview-error="onPreviewError(landscapePreview)"
           :uid="uid"
           :edit-layout="editLandscapeLayout"
           @update:edit-layout="editLandscapeLayout = $event"
@@ -1289,6 +1308,8 @@ function toggleExclude(key: string, checked: boolean) {
           kind="episode"
           title="Episode"
           :preview="episodePreview"
+          @preview-load="onPreviewLoad(episodePreview, $event)"
+          @preview-error="onPreviewError(episodePreview)"
           :uid="uid"
           :edit-layout="editEpisodeLayout"
           @update:edit-layout="editEpisodeLayout = $event"

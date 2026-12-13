@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { mount, flushPromises } from '@vue/test-utils'
+import { mount, flushPromises, RouterLinkStub } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
 import ApiKeysView from '@/views/ApiKeysView.vue'
@@ -78,6 +78,7 @@ function mountView() {
     global: {
       plugins: [createPinia(), [VueQueryPlugin, { queryClient }]],
       stubs: {
+        RouterLink: RouterLinkStub,
         // Button stub forwards the click event to the parent listener. The
         // default Vue Test Utils wrapper doesn't propagate the click emit, so
         // toggleSettings / deleteKey / etc. never fire under tests.
@@ -208,7 +209,7 @@ describe('ApiKeysView', () => {
         logo_badge_shape: 'r', backdrop_badge_shape: 'r', episode_badge_shape: 'r',
         poster_badge_alpha: 80, logo_badge_alpha: 80, backdrop_badge_alpha: 80,
         episode_badge_alpha: 80, backdrop_edge_inset_x: 0, backdrop_edge_inset_y: 0,
-        colors: '',
+        colours: '',
       }),
     })
 
@@ -262,7 +263,7 @@ describe('ApiKeysView', () => {
         logo_badge_shape: 'r', backdrop_badge_shape: 'r', episode_badge_shape: 'r',
         poster_badge_alpha: 80, logo_badge_alpha: 80, backdrop_badge_alpha: 80,
         episode_badge_alpha: 80, backdrop_edge_inset_x: 0, backdrop_edge_inset_y: 0,
-        colors: '',
+        colours: '',
       }),
     })
 

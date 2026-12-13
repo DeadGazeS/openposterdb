@@ -443,7 +443,7 @@ describe('ImageListView', () => {
     const wrapper = mountView(mocks)
     await flushPromises()
 
-    // Confirm dialog is not shown until the row's purge button is clicked.
+    // Confirm dialogue is not shown until the row's purge button is clicked.
     expect(wrapper.text()).not.toContain('Purge poster')
 
     const purgeButton = wrapper.findAll('button').find((b) => b.attributes('aria-label') === 'Purge poster')
@@ -487,7 +487,7 @@ describe('ImageListView', () => {
     const wrapper = mountView(mocks)
     await flushPromises()
 
-    // The header button opens the confirm dialog (which adds a second "Clear posters" button).
+    // The header button opens the confirm dialogue (which adds a second "Clear posters" button).
     const trigger = wrapper.findAll('button').find((b) => b.text().trim() === 'Clear posters')
     expect(trigger).toBeDefined()
     await trigger!.trigger('click')
@@ -518,7 +518,7 @@ describe('ImageListView', () => {
     expect(wrapper.text()).toContain('Cleared 1 cached poster.')
   })
 
-  it('shows an error and keeps the dialog open when clear fails', async () => {
+  it('shows an error and keeps the dialogue open when clear fails', async () => {
     const mocks = makeMocks()
     mocks.listFn.mockResolvedValue({ ok: true, json: () => Promise.resolve(sampleResponse) })
     mocks.clearAllFn.mockResolvedValue({ ok: false, status: 500, text: () => Promise.resolve(JSON.stringify({ error: 'boom' })) })
@@ -533,7 +533,7 @@ describe('ImageListView', () => {
 
     expect(mocks.clearAllFn).toHaveBeenCalledTimes(1)
     expect(wrapper.text()).toContain('boom')
-    // Dialog stays open (the confirm button is still present).
+    // Dialogue stays open (the confirm button is still present).
     expect(wrapper.findAll('button').filter((b) => b.text().trim() === 'Clear posters').length).toBe(2)
   })
 
@@ -1104,7 +1104,7 @@ describe('ImageListView', () => {
     expect(titles[0]!.attributes('title')).toBe('Fairy Tail: Final Series')
   })
 
-  // --- 2026-08-11 short-id + more-info dialog -----------------------------
+  // --- 2026-08-11 short-id + more-info dialogue ---------------------------
 
   it('ID Value cell shows only the bare idValue (no variant + suffix tail)', async () => {
     const mocks = makeMocks()
@@ -1193,7 +1193,7 @@ describe('ImageListView', () => {
     expect(breakdownValue(wrapper, 'Label style')).toMatch(/^oicon \/ text/)
   })
 
-  it('clicking the Info button opens the more-info dialog with the parsed breakdown', async () => {
+  it('clicking the Info button opens the more-info dialogue with the parsed breakdown', async () => {
     const mocks = makeMocks()
     const cacheKey = 'imdb/tt9813792_l_f_en@icatmk.stb.lh.ly45615199.ts155.bz90.bw120.bh70.shr.ba90.zm.colc9853ee4'
     mocks.listFn.mockResolvedValue({
@@ -1216,7 +1216,7 @@ describe('ImageListView', () => {
     await infoBtn.trigger('click')
     await flushPromises()
 
-    // Dialog body is rendered. The Dialog stub renders its slot when open=true,
+    // Dialogue body is rendered. The Dialog stub renders its slot when open=true,
     // so the body text is visible.
     const text = wrapper.text()
     expect(text).toContain('imdb')           // idType
@@ -1236,13 +1236,13 @@ describe('ImageListView', () => {
     expect(text).toContain('Layout hash')
     expect(text).toContain('Badge size')
     expect(text).toContain('Badge shape')
-    expect(text).toContain('Colors hash')
+    expect(text).toContain('Colours hash')
     // Setting values for the longer entries:
     expect(text).toContain('45615199')
     expect(text).toContain('c9853ee4')
   })
 
-  it('the breakdown labels the artwork order, original language first and title logo tokens, and reads a textless variant with a language', async () => {
+  it('the breakdown labels the artwork order, original language first, and title logo tokens, and reads a textless variant with a language', async () => {
     const mocks = makeMocks()
     const cacheKey = 'imdb/tt9813792_f_tl_de@im.slr.lo.ly45615199.shr.ba80.aokmtfv.olf.tlb55k.zm'
     mocks.listFn.mockResolvedValue({

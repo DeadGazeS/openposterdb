@@ -61,13 +61,13 @@ async function handleRefresh() {
 
 // Disk = rendered images kept across restarts; the "Memory" tiles and the
 // request counters are in-process and start over after every restart.
-// Shown A–Z by default; each admin can reorder, hide tiles and pick the
-// column count (Customize), stored in their server-side prefs.
+// Shown A–Z by default; each admin can reorder, hide tiles, and pick the
+// column count (Customise), stored in their server-side prefs.
 const cards = [
   {
     key: 'total_images',
     label: 'Total Images',
-    hint: 'Rendered posters, logos, backdrops, landscapes and episode images recorded in the database.',
+    hint: 'Rendered posters, logos, backdrops, landscapes, and episode images recorded in the database.',
   },
   {
     key: 'image_disk_cache_mb',
@@ -97,7 +97,7 @@ const cards = [
   {
     key: 'image_requests',
     label: 'Image Requests',
-    hint: 'Poster, logo, backdrop, landscape and episode requests since the last restart that reached the cache.',
+    hint: 'Poster, logo, backdrop, landscape, and episode requests since the last restart that reached the cache.',
   },
   {
     key: 'mem_cache_hit_rate',
@@ -162,7 +162,7 @@ const editing = ref(false)
 const layoutError = ref('')
 let layoutBeforeEdit: DashboardLayout | null = null
 
-// Prefs are shared with the sidebar (one request). Customize stays disabled
+// Prefs are shared with the sidebar (one request). Customise stays disabled
 // until they're in: editing the default layout and pressing Done used to
 // overwrite the saved one. If prefs fail to load, editing is allowed.
 const { prefs, isPending: prefsPending, savePrefs } = useAdminPrefs()
@@ -270,7 +270,7 @@ function onCleared(message: string) {
             <template v-else>
               <Button variant="outline" size="sm" data-testid="layout-customize" :disabled="prefsPending" @click="startEditing">
                 <LayoutGrid class="size-4 mr-1" />
-                Customize
+                Customise
               </Button>
               <ClearCacheButton @cleared="onCleared" />
               <RefreshButton :fetching="userRefreshing" @refresh="handleRefresh" />
@@ -299,7 +299,7 @@ function onCleared(message: string) {
         </div>
 
         <p v-if="!editing && visibleCards.length === 0" class="text-sm text-muted-foreground">
-          All tiles are hidden. Use Customize to show some.
+          All tiles are hidden. Use Customise to show some.
         </p>
 
         <TooltipProvider :delay-duration="150">

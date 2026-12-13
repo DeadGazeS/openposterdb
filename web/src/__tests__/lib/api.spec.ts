@@ -335,6 +335,17 @@ describe('api', () => {
     expect(url).toContain('blur=true')
   })
 
+  it('adminApi.preview sends colour overrides as colours', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(makeFetchResponse(200))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await adminApi.preview('poster', { ratingsLimit: 3, ratingsOrder: 'imdb', colours: { imdb: { accent: '#112233', value: '', border: '', text: '' } } })
+
+    const body = JSON.parse(fetchMock.mock.calls[0]![1].body)
+    expect(JSON.parse(body.colours)).toEqual({ imdb: { accent: '#112233', value: '', border: '', text: '' } })
+    expect(body).not.toHaveProperty('colors')
+  })
+
   it('adminApi.preview episode omits blur when false', async () => {
     const fetchMock = vi.fn().mockResolvedValue(makeFetchResponse(200))
     vi.stubGlobal('fetch', fetchMock)

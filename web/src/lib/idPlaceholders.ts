@@ -75,10 +75,10 @@ export function idTypeLabel(idType: string): string {
   return idType
 }
 
-/** The fetch dialog's id type that works the type out from the id itself. */
+/** The fetch dialogue's id type that works the type out from the id itself. */
 export const AUTO_ID_TYPE = 'auto'
 
-// idTypeChoices is the fetch dialog's dropdown: Auto first, then the id types
+// idTypeChoices is the fetch dialogue's dropdown: Auto first, then the id types
 // the kind supports.
 export function idTypeChoices(kind: string): readonly string[] {
   return [AUTO_ID_TYPE, ...availableIdTypesForKind(kind)]
@@ -89,7 +89,7 @@ export function idTypeChoices(kind: string): readonly string[] {
 // applies to image URLs): tt… is IMDb, movie-… / series-… is TMDb, and
 // episode-<number>-S1E1 is TMDb, then TVDB.
 // A plain number is ambiguous (TVDB, Kitsu, MAL), so those are tried in that
-// order and the dialog shows which one matched. A slug can only be a Kitsu slug.
+// order and the dialogue shows which one matched. A slug can only be a Kitsu slug.
 //
 // The patterns mirror services.EffectiveIDType (api-go/internal/services/
 // idformat.go) exactly, so Auto never picks a type the server answers with 400.
@@ -105,7 +105,7 @@ export function autoIdCandidates(idValue: string, kind: string): string[] {
   return []
 }
 
-// autoIdHint is the fetch dialog's line under Auto: the id forms the kind takes
+// autoIdHint is the fetch dialogue's line under Auto: the id forms the kind takes
 // and the order Auto tries them in, read from autoIdCandidates so the two never
 // disagree.
 export function autoIdHint(kind: string): string {

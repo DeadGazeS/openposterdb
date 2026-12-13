@@ -134,7 +134,7 @@ describe('enum code → label maps', () => {
 
   it('position maps all eight placement codes', () => {
     expect(Object.keys(POSITION_LABELS)).toHaveLength(8)
-    expect(POSITION_LABELS.bc).toBe('Bottom Center')
+    expect(POSITION_LABELS.bc).toBe('Bottom Centre')
     expect(POSITION_LABELS.tr).toBe('Top Right')
   })
 })

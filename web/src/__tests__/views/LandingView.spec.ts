@@ -33,7 +33,7 @@ describe('LandingView', () => {
   it('renders the title and description', () => {
     const wrapper = mountView()
     expect(wrapper.text()).toContain('OpenPosterDB')
-    expect(wrapper.text()).toContain('Self-hosted poster, logo, and backdrop serving')
+    expect(wrapper.text()).toContain('Self-hosted posters, logos, backdrops, landscapes, and episode stills')
   })
 
   it('renders feature cards', () => {

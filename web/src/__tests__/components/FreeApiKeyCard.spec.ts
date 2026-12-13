@@ -561,7 +561,7 @@ describe('FreeApiKeyCard', () => {
 
   // --- Landscape ---
 
-  it('landscape builds the landscape-default URL, offers small and sends edge insets', async () => {
+  it('landscape builds the landscape-default URL, offers small, and sends edge insets', async () => {
     const wrapper = mountCard(true)
     await setSelectById(wrapper, 'free-image-type', 'landscape')
     await wrapper.find('#free-id-value').setValue('tt0137523')

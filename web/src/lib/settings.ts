@@ -1,7 +1,7 @@
 import type { ImageLayout } from '@/lib/layout'
 
-/** Per-source color overrides. Empty string means "use the default". Accent and
- * value are the badge section colors (default black); border and text round out
+/** Per-source colour overrides. Empty string means "use the default". Accent and
+ * value are the badge section colours (default black); border and text round out
  * the badge. The badge alpha slider controls shared background opacity. */
 export interface SourceColors {
   accent?: string
@@ -12,7 +12,7 @@ export interface SourceColors {
 
 /**
  * Canonical render-settings shape as returned by `GET /api/admin/settings`
- * (layouts serialized as JSON strings, defaults applied). Also the base for
+ * (layouts serialised as JSON strings, defaults applied). Also the base for
  * the save payload and the free-key defaults.
  *
  * Layout fields are typed as `string | ImageLayout` because the per-key GET
@@ -108,7 +108,7 @@ export interface RenderSettings {
   /**
    * Artwork source list: k Kitsu, m MAL, t TMDB, f Fanart.tv, v TheTVDB. First
    * source with an image wins; unlisted sources are off. Replaces image_source,
-   * use_kitsu, use_mal and anime_artwork (the server still derives it from those
+   * use_kitsu, use_mal, and anime_artwork (the server still derives it from those
    * for older stored settings).
    */
   artwork_order?: string
@@ -122,7 +122,7 @@ export interface RenderSettings {
   episode_seasons_renumbered?: boolean
   /** Add the title logo on textless posters. */
   title_logo?: boolean
-  title_logo_position?: 'auto' | 'top' | 'center' | 'bottom'
+  title_logo_position?: 'auto' | 'top' | 'centre' | 'bottom'
   /** Logo width as a percentage of the poster width (40-90). */
   title_logo_size?: number
   /** Also put the title logo on Kitsu/MAL posters the text check found clean. */
@@ -131,7 +131,7 @@ export interface RenderSettings {
   text_check?: { enabled: boolean; reachable: boolean; animetext: boolean; slow?: boolean; outdated?: boolean }
   /** Whether a TheTVDB account is configured (Fanart.tv: fanart_available). */
   tvdb_available?: boolean
-  colors?: Record<string, SourceColors>
+  colours?: Record<string, SourceColors>
 }
 
 /**
@@ -177,7 +177,7 @@ export type SaveSettingsPayload = Omit<
   | 'use_kitsu'
   | 'use_mal'
   | 'anime_artwork'
-  | 'colors'
+  | 'colours'
 > & {
   // Superseded by artwork_order; the server derives the list from them only
   // when artwork_order is missing.
@@ -213,7 +213,7 @@ export type SaveSettingsPayload = Omit<
   landscape_badge_height?: number
   episode_badge_width?: number
   episode_badge_height?: number
-  colors?: Record<string, SourceColors>
+  colours?: Record<string, SourceColors>
 }
 
 /** Defaults served with the free API key (`GET /api/free-key/settings`). */
@@ -223,7 +223,7 @@ export type FreeKeyDefaults = Omit<
   | 'tvdb_available'
   | 'text_check'
   | 'is_default'
-  | 'colors'
+  | 'colours'
   | 'poster_badge_width'
   | 'poster_badge_height'
   | 'logo_badge_width'
@@ -264,5 +264,5 @@ export interface PreviewParams {
   edgeInsetX?: number
   edgeInsetY?: number
   blur?: boolean
-  colors?: Record<string, SourceColors>
+  colours?: Record<string, SourceColors>
 }

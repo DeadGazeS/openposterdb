@@ -17,7 +17,8 @@ export default defineConfigWithVueTs(
     files: ['**/*.{vue,ts,mts,tsx}'],
   },
 
-  globalIgnores(['**/dist/**', '**/dist-ssr/**', '**/coverage/**']),
+  // src/components/ui is vendored from shadcn-vue (copied in by its CLI), not linted.
+  globalIgnores(['**/dist/**', '**/dist-ssr/**', '**/coverage/**', 'src/components/ui/**']),
 
   ...pluginVue.configs['flat/essential'],
   vueTsConfigs.recommended,

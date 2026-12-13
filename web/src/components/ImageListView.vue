@@ -2,7 +2,7 @@
 import { ref, computed, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useQuery } from '@tanstack/vue-query'
-import { ChevronRight, ChevronUp, ChevronDown, Eye, Info, Loader2, Download, Trash2 } from 'lucide-vue-next'
+import { ChevronRight, ChevronUp, ChevronDown, Info, Loader2, Download, Trash2 } from 'lucide-vue-next'
 import { titleIdFromCacheValue } from '@/lib/utils'
 import { artworkSourceLabel } from '@/lib/constants'
 import { idTypeExample, idTypeLabel, idTypeChoices, autoIdCandidates, autoIdHint, AUTO_ID_TYPE } from '@/lib/idPlaceholders'
@@ -39,7 +39,7 @@ interface ImageMeta {
   created_at: number
   updated_at: number
   last_accessed: number
-  // Same value for every cached image of one title (all IDs, slugs and
+  // Same value for every cached image of one title (all IDs, slugs, and
   // settings variants); '' for rows cached before the backend stored it.
   title_key?: string
   // Display name (TMDB / Kitsu / AniList); null for rows cached before it
@@ -182,7 +182,7 @@ async function openPreview(cacheKey: string) {
     if (seq !== previewSeq) return
     setPreviewUrl(URL.createObjectURL(blob))
   } catch {
-    // network error: the dialog shows no image
+    // network error: the dialogue shows no image
   } finally {
     if (seq === previewSeq) previewLoading.value = false
   }
@@ -486,7 +486,7 @@ function relativeTime(epoch: number) {
 // The cache_key is `{idType}/{idValue}{variant}@{ratings}{settings}` (see
 // api-go/internal/image/serve.go cacheVariant + cachesuffix.go). The ID Value
 // column shows just the bare idValue (e.g. `tt9813792` for an IMDb key) so the
-// column stays narrow; the full key is broken down in the more-info dialog.
+// column stays narrow; the full key is broken down in the more-info dialogue.
 function shortIdFromCacheKey(cacheKey: string): string {
   const slash = cacheKey.indexOf('/')
   const after = slash >= 0 ? cacheKey.slice(slash + 1) : cacheKey
@@ -499,7 +499,7 @@ function shortIdFromCacheKey(cacheKey: string): string {
   return stop >= 0 ? after.slice(0, stop) : after
 }
 
-// --- Cache key breakdown for the more-info dialog ---
+// --- Cache key breakdown for the more-info dialogue ---
 //
 // Mirrors the suffix order in api-go/internal/services/cachesuffix.go
 // SettingsCacheSuffixWithRatings. Each setting key uses longest-prefix matching
@@ -559,14 +559,14 @@ const SETTINGS_LABELS: Record<string, { label: string; explanation: string }> = 
   sh:   { label: 'Badge shape',     explanation: 'rounded (r) or pill (p)' },
   ba:   { label: 'Badge alpha',     explanation: 'background opacity' },
   zm:   { label: 'Image size',      explanation: 'default (medium) when no override' },
-  col:  { label: 'Colors hash',     explanation: '8-char SHA-256 of custom color overrides' },
+  col:  { label: 'Colours hash',    explanation: '8-char SHA-256 of custom colour overrides' },
   blur: { label: 'Blur background', explanation: 'episode backdrop blur flag' },
   eh:   { label: 'Edge inset X',    explanation: 'backdrop / landscape horizontal edge inset (% of the width)' },
   ev:   { label: 'Edge inset Y',    explanation: 'backdrop / landscape vertical edge inset (% of the height)' },
   lg:   { label: 'Requested language', explanation: 'landscape: the requested language (backdrops with text in it are preferred)' },
   ao:   { label: 'Artwork sources', explanation: 'artwork source order: k Kitsu, m MAL, t TMDB, f Fanart.tv, v TheTVDB (sources left out are off)' },
-  olf:  { label: 'Original language first', explanation: 'posters, logos and landscapes: the title\'s original language before English' },
-  tl:   { label: 'Title logo',      explanation: 'logo on textless posters: position (a auto, t top, c center, b bottom), width in % of the poster, k = also on Kitsu/MAL posters' },
+  olf:  { label: 'Original language first', explanation: 'posters, logos, and landscapes: the title\'s original language before English' },
+  tl:   { label: 'Title logo',      explanation: 'logo on textless posters: position (a auto, t top, c centre, b bottom), width in % of the poster, k = also on Kitsu/MAL posters' },
 }
 
 // Setting keys ordered longest-first so the prefix match is unambiguous
@@ -676,7 +676,7 @@ function parseCacheKey(cacheKey: string): CacheKeyBreakdown {
   }
 }
 
-// --- More-info dialog state ---
+// --- More-info dialogue state ---
 const moreInfoOpen = ref(false)
 const moreInfoKey = ref('')
 function openMoreInfo(cacheKey: string) {

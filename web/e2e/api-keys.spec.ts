@@ -160,7 +160,7 @@ test.describe('api keys', () => {
     const dismissBtn = page.locator('button:has-text("Dismiss")')
     if (await dismissBtn.isVisible()) await dismissBtn.click()
 
-    // Accept the confirm dialog
+    // Accept the confirm dialogue
     page.on('dialog', (dialog) => dialog.accept())
 
     const row = page.getByTestId('key-row').filter({ hasText: 'to-delete' })

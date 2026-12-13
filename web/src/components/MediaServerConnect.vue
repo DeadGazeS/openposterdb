@@ -16,6 +16,9 @@ const props = defineProps<{
 const JELLYFIN_MANIFEST_URL =
   'https://raw.githubusercontent.com/PNRxA/jellyfin-plugin-openposterdb/main/manifest.json'
 const PLEX_BASE = 'https://plex.openposterdb.com'
+// Failures answer with their real status instead of a 200 error image, so the
+// client's own fallback (AIOStreams' redirect check, AIOMetadata's proxy) works.
+const AIOSTREAMS_PARAMETERS = 'errorImage=0'
 
 const isLegacy = computed(() => !props.apiKey)
 // `{api_key}` is left as a literal placeholder for legacy keys whose raw
@@ -46,6 +49,12 @@ const plexRows = computed(() => [
   { key: 'plex-tv', label: 'TV', url: `${PLEX_BASE}/${effectiveKey.value}/tv` },
 ])
 
+const aiostreamsFields = computed(() => [
+  { key: 'aiostreams-api-key', label: 'OpenPosterDB API Key', value: effectiveKey.value, copyValue: props.apiKey, title: 'Copy AIOStreams API key', disabled: isLegacy.value },
+  { key: 'aiostreams-url', label: 'OpenPosterDB URL', value: baseUrl.value, copyValue: baseUrl.value, title: 'Copy AIOStreams URL', disabled: false },
+  { key: 'aiostreams-parameters', label: 'OpenPosterDB Custom Parameters', value: AIOSTREAMS_PARAMETERS, copyValue: AIOSTREAMS_PARAMETERS, title: 'Copy AIOStreams parameters', disabled: false },
+])
+
 const plexExampleUrl = computed(() => `${PLEX_BASE}/${effectiveKey.value}/movie~badge_style=v&ratings_limit=5`)
 </script>
 
@@ -66,7 +75,12 @@ const plexExampleUrl = computed(() => `${PLEX_BASE}/${effectiveKey.value}/movie~
     <div class="space-y-2">
       <h5 class="font-semibold">AIOMetadata</h5>
       <p class="text-xs text-muted-foreground">
-        Set these URL templates in your AIOMetadata configuration. <code>{type}</code> is <code>movie</code> or <code>series</code>.
+        Choose <strong>Rating Poster Provider → Custom Art URLs</strong> in your AIOMetadata configuration and paste
+        these into its <strong>URL Patterns</strong>. <code>{type}</code> is <code>movie</code> or <code>series</code>.
+      </p>
+      <p class="text-xs text-muted-foreground">
+        With <strong>Proxy Rating &amp; Custom Art</strong> on, add <code>?errorImage=0</code> (or <code>&amp;errorImage=0</code>
+        after other options) so a failed render falls back to the original artwork instead of showing an error image.
       </p>
       <Table>
         <TableHeader>
@@ -121,6 +135,29 @@ const plexExampleUrl = computed(() => `${PLEX_BASE}/${effectiveKey.value}/movie~
           </Table>
         </CollapsibleContent>
       </Collapsible>
+    </div>
+
+
+    <div class="space-y-2" data-testid="connect-aiostreams">
+      <h5 class="font-semibold">AIOStreams</h5>
+      <p class="text-xs text-muted-foreground">
+        Built-in poster service for catalogue posters. Under <strong>Poster Service</strong>, choose <strong>OpenPosterDB</strong>, then set:
+      </p>
+      <div class="grid grid-cols-1 gap-2 text-xs text-muted-foreground">
+        <div v-for="field in aiostreamsFields" :key="field.key" class="flex items-center gap-1">
+          <span class="w-56 shrink-0">{{ field.label }}</span>
+          <code class="flex-1 block bg-muted px-2 py-1 rounded break-all select-all">{{ field.value }}</code>
+          <Button variant="ghost" size="sm" :disabled="field.disabled" :title="field.title" @click="copy(field.copyValue, field.key)">
+            <Check v-if="copyState[field.key] === 'copied'" class="h-4 w-4" />
+            <Copy v-else class="h-4 w-4" />
+          </Button>
+        </div>
+      </div>
+      <p class="text-xs text-muted-foreground">
+        Then switch the poster service on for your catalogues. <code>errorImage=0</code> lets
+        <strong>Use Poster Redirect API</strong> fall back to the original poster when a render fails; add other options
+        with <code>&amp;</code>, e.g. <code>errorImage=0&amp;ratings_limit=3</code>.
+      </p>
     </div>
 
     <div class="space-y-2">
@@ -210,7 +247,7 @@ const plexExampleUrl = computed(() => `${PLEX_BASE}/${effectiveKey.value}/movie~
         </Button>
       </div>
       <p class="text-xs text-muted-foreground">
-        See the <a href="docs/api.md" class="underline">API reference</a> for all available options.
+        See the <router-link to="/docs" class="underline">API reference</router-link> for all available options.
       </p>
     </div>
   </div>
