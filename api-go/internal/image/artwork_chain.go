@@ -166,7 +166,7 @@ func (p ServeParams) fetchBaseArtworkEx(resolved *services.ResolvedID, imageSize
 
 // languageRounds are the language tags the walk asks every source for, one
 // round each: the requested language, then the title's original language and
-// English (original first when the setting says so). Posters, logos and
+// English (original first when the setting says so). Posters, logos, and
 // landscapes (a backdrop with the title as text) have languages; other kinds
 // go straight to the last round.
 func (p ServeParams) languageRounds(resolved *services.ResolvedID) []string {
@@ -505,7 +505,7 @@ func (p ServeParams) textCheckProfile(resolved *services.ResolvedID) string {
 }
 
 // textCheckLangs are the languages the text check reads: the key's poster
-// language, English and the title's original language.
+// language, English, and the title's original language.
 func (p ServeParams) textCheckLangs(resolved *services.ResolvedID) []string {
 	langs := []string{p.Settings.Lang, "en"}
 	if orig := originalLanguage(resolved); orig != "" {
@@ -515,7 +515,7 @@ func (p ServeParams) textCheckLangs(resolved *services.ResolvedID) []string {
 }
 
 // textCheckTitles are the title variants to look for on a poster: the display
-// name, AniList's titles (english, romaji, native, synonyms) and Kitsu's
+// name, AniList's titles (english, romaji, native, synonyms), and Kitsu's
 // canonical title. complete is false when a lookup failed (not "not found").
 // Never nil: the service reads a missing list as a box-only check.
 func (p ServeParams) textCheckTitles(resolved *services.ResolvedID) (titles []string, complete bool) {

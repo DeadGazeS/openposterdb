@@ -66,8 +66,8 @@ func RunUpgradesCtx(ctx context.Context, db *sql.DB, cacheDir string, externalCa
 }
 
 // rustOnlyCacheTokens are cache-key segments only the Rust version wrote:
-// named badge sizes, badge backgrounds and badge positions. The Go keys use
-// .bz<n>, .ba<n> and .ly<hash> instead, so a key holding any of these can
+// named badge sizes, badge backgrounds, and badge positions. The Go keys use
+// .bz<n>, .ba<n>, and .ly<hash> instead, so a key holding any of these can
 // never be requested again.
 var rustOnlyCacheTokens = map[string]bool{
 	"bxs": true, "bs": true, "bm": true, "bl": true, "bxl": true,

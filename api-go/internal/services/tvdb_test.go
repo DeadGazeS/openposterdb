@@ -208,12 +208,12 @@ func TestSelectTVDBArtwork(t *testing.T) {
 		textless   bool
 		want       string
 	}{
-		{"poster", "en", false, "p-eng-high.jpg"},  // highest score in the language
-		{"poster", "de", false, "p-deu.jpg"},       // requested language first
-		{"poster", "fr", false, "p-eng-high.jpg"},  // missing → English
-		{"backdrop", "de", false, "bg-null.jpg"},   // backgrounds prefer untagged
-		{"logo", "ja", false, "logo-eng.png"},      // → English
-		{"episode", "en", false, ""},               // not a TVDB kind here
+		{"poster", "en", false, "p-eng-high.jpg"}, // highest score in the language
+		{"poster", "de", false, "p-deu.jpg"},      // requested language first
+		{"poster", "fr", false, "p-eng-high.jpg"}, // missing → English
+		{"backdrop", "de", false, "bg-null.jpg"},  // backgrounds prefer untagged
+		{"logo", "ja", false, "logo-eng.png"},     // → English
+		{"episode", "en", false, ""},              // not a TVDB kind here
 	}
 	for _, c := range cases {
 		got := SelectTVDBArtwork(r, c.kind, c.lang, c.textless)

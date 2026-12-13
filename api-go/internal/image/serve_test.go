@@ -142,7 +142,7 @@ func TestSampleRenderHasBadges(t *testing.T) {
 	t.Logf("bright pixels: %d", bright)
 }
 
-// TestHighResIconLoad ensures the highRes SVGs rasterize into usable icons and
+// TestHighResIconLoad ensures the highRes SVGs rasterise into usable icons and
 // that a badge using LabelStyleHighRes renders icon pixels.
 func TestHighResIconLoad(t *testing.T) {
 	loadTestFont(t)
@@ -210,7 +210,7 @@ func TestHighResIconLoad(t *testing.T) {
 		t.Fatalf("expected %d badges, got %d", len(badges), len(bis))
 	}
 	for i, bi := range bis {
-		// The left (label) section holds the icon; require colored pixels there.
+		// The left (label) section holds the icon; require coloured pixels there.
 		b := bi.Bounds()
 		iconPx := 0
 		for y := b.Min.Y; y < b.Max.Y; y++ {

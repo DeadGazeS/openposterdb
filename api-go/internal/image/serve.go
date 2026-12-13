@@ -49,7 +49,7 @@ func LoadFont(path string) error {
 }
 
 // GetFontFace returns a fresh font.Face at the label size. opentype.Face is
-// NOT safe for concurrent use — it owns a mutable sfnt.Buffer and rasterizer,
+// NOT safe for concurrent use — it owns a mutable sfnt.Buffer and rasteriser,
 // so a single shared face corrupted its glyph data under parallel requests
 // (panic: index out of range in sfnt.LoadGlyph). Each caller therefore gets
 // its own face; the underlying *sfnt.Font is immutable and safe to share.
@@ -913,7 +913,7 @@ func ServeImage(p ServeParams) ([]byte, string, error) {
 	// external_cache_only, mirroring the Rust image_mem_cache). When the entry
 	// is due for re-validation (60s window) and the release-date staleness says
 	// the cached render is out of date, serve the bytes anyway and refresh in
-	// the background — mirroring the Rust check_caches behavior so ratings
+	// the background — mirroring the Rust check_caches behaviour so ratings
 	// changes propagate through a hot in-memory entry within ~a minute.
 	if p.Caches.ImageMem != nil {
 		if v, ok, due := p.Caches.ImageMem.GetDue(cacheKey); ok {

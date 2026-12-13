@@ -160,7 +160,7 @@ func sampleArtwork(kind string) []byte {
 // kind. Ratings are fetched once from the external providers and persisted in
 // available_ratings so subsequent previews are served from the cache. When no
 // ratings can be fetched (or no providers are configured) it falls back to the
-// built-in sample badge set so every source's colors stay testable.
+// built-in sample badge set so every source's colours stay testable.
 func (p *PreviewHandler) demoBadges(kind string) []services.RatingBadge {
 	idValue := image.DemoIMDBID
 	if kind == "episode" {
@@ -567,7 +567,10 @@ func (p *PreviewHandler) HandleEpisode(w http.ResponseWriter, r *http.Request) {
 
 // --- Admin image list/file serving ---
 func parsePreviewColors(r *http.Request) map[string]services.SourceColorSet {
-	raw := r.URL.Query().Get("colors")
+	raw := r.URL.Query().Get("colours")
+	if raw == "" {
+		raw = r.URL.Query().Get("colors") // American spelling, still accepted
+	}
 	if raw == "" {
 		return nil
 	}

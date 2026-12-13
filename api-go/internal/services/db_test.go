@@ -441,7 +441,7 @@ func TestAnimeArtwork_GlobalRoundTrip(t *testing.T) {
 
 // TestArtworkOrder_CacheSuffix: the default order and the one image_source=f
 // stood for leave the image cache key unchanged (no mass re-render); any other
-// order, the original-language option and the title logo add their token.
+// order, the original-language option, and the title logo add their token.
 func TestArtworkOrder_CacheSuffix(t *testing.T) {
 	base := DefaultRenderSettings()
 	def := SettingsCacheSuffix(&base, "poster", nil)

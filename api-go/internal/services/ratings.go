@@ -418,7 +418,7 @@ type RatingsQuery struct {
 }
 
 // FetchRatingsResult carries the ratings fetch outcome: the auxiliary provider
-// responses, the merged badge list and how many providers were asked / failed
+// responses, the merged badge list, and how many providers were asked / failed
 // (a failure is an error, not "no rating for this title").
 type FetchRatingsResult struct {
 	Mdblist   *MdblistResponse
@@ -618,7 +618,7 @@ func mergeRatings(tmdb *RatingBadge, omdb []RatingBadge, mdb *MdblistResponse, t
 	return out
 }
 
-// omdbBadges extracts IMDb, Rotten Tomatoes and Metacritic from an OMDb
+// omdbBadges extracts IMDb, Rotten Tomatoes, and Metacritic from an OMDb
 // response, skipping OMDb's "N/A" placeholders.
 func omdbBadges(resp *OmdbResponse) []RatingBadge {
 	if resp == nil {
@@ -913,7 +913,7 @@ func indexOf(slice []string, item string) int {
 	return len(slice)
 }
 
-// MarshalRatingBadges serializes a badge list as a compact JSON object mapping
+// MarshalRatingBadges serialises a badge list as a compact JSON object mapping
 // source key → value (e.g. {"imdb":"8.7","tmdb":"92%"}). Used to persist the
 // preview title's ratings in available_ratings so they are fetched only once.
 func MarshalRatingBadges(badges []RatingBadge) string {

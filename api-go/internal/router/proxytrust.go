@@ -117,7 +117,7 @@ func parseProxySettings(raw string) proxySettings {
 	return s
 }
 
-// raw serializes the structured form back to TRUSTED_PROXIES syntax.
+// raw serialises the structured form back to TRUSTED_PROXIES syntax.
 func (s proxySettings) raw() string {
 	var parts []string
 	if s.TrustPrivate {

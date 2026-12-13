@@ -234,7 +234,7 @@ func SettingsCacheSuffixWithRatings(settings *RenderSettings, kind string, image
 	}
 	result += RenderEpochCacheSuffix()
 
-	// Recolored sources affect the rendered image, so fold them into the cache
+	// Recoloured sources affect the rendered image, so fold them into the cache
 	// key. Defaults produce no token, keeping existing keys stable.
 	if len(settings.Colors) > 0 {
 		result += ".col" + ColorsCacheToken(settings.Colors)
@@ -250,7 +250,7 @@ func SettingsCacheSuffixWithRatings(settings *RenderSettings, kind string, image
 	return result
 }
 
-// ColorsCacheToken returns a short stable token for a set of color overrides.
+// ColorsCacheToken returns a short stable token for a set of colour overrides.
 func ColorsCacheToken(colors map[string]SourceColorSet) string {
 	if len(colors) == 0 {
 		return ""

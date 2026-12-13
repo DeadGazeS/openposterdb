@@ -254,7 +254,7 @@ func ConvertLegacyBadgeBackgroundsCtx(ctx context.Context, db *sql.DB) error {
 }
 
 // ConvertLegacyBadgeLayoutsCtx writes *_layout from the legacy *_position,
-// *_badge_direction and *_badge_split columns of api_key_settings. It must run
+// *_badge_direction, and *_badge_split columns of api_key_settings. It must run
 // after the *_layout columns are added and before the position/split columns
 // are dropped. Rows whose layout is no longer the kind default are left alone.
 func ConvertLegacyBadgeLayoutsCtx(ctx context.Context, db *sql.DB) error {

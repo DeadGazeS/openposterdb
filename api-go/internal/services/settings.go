@@ -168,13 +168,13 @@ type RenderSettings struct {
 
 	// AnimeArtwork picks whose artwork a Kitsu/MAL-resolved title uses when
 	// both UseKitsu and UseMAL are on: "id" (the requested ID's provider,
-	// default), "kitsu" or "mal". See image/serve.go
+	// default), "kitsu", or "mal". See image/serve.go
 	// applyAnimeArtworkPreference.
 	AnimeArtwork AnimeArtwork `json:"anime_artwork"`
 
 	// ArtworkOrder is the artwork source list: letters k (Kitsu), m (MAL),
 	// t (TMDB), f (Fanart.tv), v (TheTVDB), first match wins, unlisted sources
-	// are off ("t,f,v" by default). It replaces ImageSource, UseKitsu, UseMAL
+	// are off ("t,f,v" by default). It replaces ImageSource, UseKitsu, UseMAL,
 	// and AnimeArtwork, which are only read to derive it from older stored
 	// settings and requests (LegacyArtworkOrder); the renderer uses this alone.
 	ArtworkOrder string `json:"artwork_order"`
@@ -200,7 +200,7 @@ type RenderSettings struct {
 	TVDBUnavailable bool `json:"-"`
 
 	// TitleLogo adds the title's logo to a textless poster (Textless on).
-	// TitleLogoPosition is auto/top/center/bottom, TitleLogoSize the logo
+	// TitleLogoPosition is auto/top/centre/bottom, TitleLogoSize the logo
 	// width as a percentage of the poster width (40-90).
 	TitleLogo         bool   `json:"title_logo"`
 	TitleLogoPosition string `json:"title_logo_position"`
@@ -216,9 +216,9 @@ type RenderSettings struct {
 	EpisodeNumbering  string `json:"episode_numbering"`
 	SeasonsRenumbered bool   `json:"episode_seasons_renumbered"`
 
-	// Colors holds per-rating-source color overrides. Only non-default colors
+	// Colors holds per-rating-source colour overrides. Only non-default colours
 	// are stored; empty means "use the source default".
-	Colors map[string]SourceColorSet `json:"colors"`
+	Colors map[string]SourceColorSet `json:"colours"`
 }
 
 func DefaultRenderSettings() RenderSettings {
@@ -645,6 +645,9 @@ func ApplyUpdatePayload(s *RenderSettings, payload map[string]json.RawMessage) e
 	before := *s
 	for _, spec := range RenderSettingFields {
 		raw, ok := payload[spec.JSONName]
+		if !ok && spec.GoType == fieldTypeColors {
+			raw, ok = payload["colors"] // American spelling, from older clients
+		}
 		if !ok {
 			continue
 		}
@@ -702,7 +705,7 @@ func RenderSettingsToMap(s *RenderSettings) map[string]string {
 // HandleFreeKeySettings so the per-field enumeration lives in one place.
 // Returned types match the existing wire format: strings for badge/label/direction
 // styles, int32 for percentage/scale fields, layouts pre-marshalled to JSON,
-// colors in the {"color_<source>_accent/value/border/text": "..."} form.
+// colours in the {"color_<source>_accent/value/border/text": "..."} form.
 func SettingsResponseMap(s *RenderSettings) map[string]any {
 	m := map[string]any{
 		"image_source":             string(s.ImageSource),
@@ -772,7 +775,7 @@ func SettingsResponseMap(s *RenderSettings) map[string]any {
 		"logo_badge_alpha":         int32(s.LogoBadgeAlpha),
 		"backdrop_badge_alpha":     int32(s.BackdropBadgeAlpha),
 		"episode_badge_alpha":      int32(s.EpisodeBadgeAlpha),
-		"colors":                   EffectiveSourceColors(s),
+		"colours":                  EffectiveSourceColors(s),
 
 		// Landscape: as backdrop.
 		"landscape_ratings_limit":   s.LandscapeRatingsLimit,

@@ -11,7 +11,7 @@ import (
 
 // SetupLogging installs the process-wide slog text handler at the given
 // level name ("debug", "info", "warn", "error", "off"; default "info").
-// Values are sanitized the same way as config values: anything from the
+// Values are sanitised the same way as config values: anything from the
 // first space, tab, or "(" onward is ignored.
 func SetupLogging(level string) {
 	level = strings.TrimSpace(level)

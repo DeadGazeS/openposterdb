@@ -72,7 +72,7 @@ type APIKeySettings struct {
 	UseKitsu               bool   `json:"use_kitsu"`
 	UseMAL                 bool   `json:"use_mal"`
 	AnimeArtwork           string `json:"anime_artwork"`
-	Colors                 string `json:"colors"`
+	Colors                 string `json:"colours" db:"colors"` // column keeps its original name
 	// ArtworkOrder is the artwork source list; "" (rows saved before it
 	// existed) derives it from ImageSource / UseKitsu / UseMAL / AnimeArtwork.
 	ArtworkOrder      string `json:"artwork_order"`
@@ -144,7 +144,7 @@ func layoutJSONField(raw json.RawMessage) (string, error) {
 	return string(raw), nil
 }
 
-// colorsJSONField normalises the colors field from either form the client may
+// colorsJSONField normalises the colours field from either form the client may
 // send: a JSON object mapping colour keys to SourceColorSet values, or a legacy
 // JSON string holding that object's text. The object form is validated by
 // decoding it and stored as its compact JSON string, because the
@@ -187,11 +187,15 @@ func (s *APIKeySettings) UnmarshalJSON(data []byte) error {
 		BackdropLayout  json.RawMessage `json:"backdrop_layout"`
 		LandscapeLayout json.RawMessage `json:"landscape_layout"`
 		EpisodeLayout   json.RawMessage `json:"episode_layout"`
-		Colors          json.RawMessage `json:"colors"`
+		Colors          json.RawMessage `json:"colours"`
+		LegacyColors    json.RawMessage `json:"colors"` // American spelling, from older clients and backups
 	}
 	raw.apiKeySettingsAlias = (*apiKeySettingsAlias)(s)
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return err
+	}
+	if len(raw.Colors) == 0 {
+		raw.Colors = raw.LegacyColors
 	}
 	fields := []struct {
 		raw  json.RawMessage
@@ -217,7 +221,8 @@ func (s *APIKeySettings) UnmarshalJSON(data []byte) error {
 
 // The api_key_settings column list is derived from APIKeySettings: one
 // column per struct field, named by its json tag (they match by
-// convention), in field order. Adding a per-key setting therefore means a
+// convention; a db tag overrides it, as for colours, whose column is still
+// "colors"), in field order. Adding a per-key setting therefore means a
 // struct field plus its ALTER TABLE migration — the SELECT / Scan / INSERT
 // / ON CONFLICT lists below follow automatically, and
 // TestFullBootstrap_AllTableColumnsPresent checks the migration exists.
@@ -225,6 +230,10 @@ var apiKeySettingsColumns = func() []string {
 	t := reflect.TypeOf(APIKeySettings{})
 	cols := make([]string, t.NumField())
 	for i := range cols {
+		if db := t.Field(i).Tag.Get("db"); db != "" {
+			cols[i] = db
+			continue
+		}
 		cols[i] = strings.Split(t.Field(i).Tag.Get("json"), ",")[0]
 	}
 	return cols

@@ -137,7 +137,7 @@ func loadIcon(path string) (*image.RGBA, error) {
 var maskAttrRe = regexp.MustCompile(`\s*mask="url\(#[^)]*\)"`)
 
 // stripMasks removes <mask> definitions and mask="url(#...)" references.
-// oksvg/tdewolff rasterizers cannot apply SVG masks; the highRes source SVGs
+// oksvg/tdewolff rasterisers cannot apply SVG masks; the highRes source SVGs
 // only use masks as bounding-rect clips around the artwork, so stripping them
 // is visually lossless (verified: renders match ksvg renderer to <0.3%).
 func stripMasks(svg string) string {
@@ -152,7 +152,7 @@ func stripMasks(svg string) string {
 	return maskAttrRe.ReplaceAllString(out.String(), "")
 }
 
-// loadSVG rasterizes an SVG file into a high-resolution RGBA image, fitting the
+// loadSVG rasterises an SVG file into a high-resolution RGBA image, fitting the
 // artwork into a size x size square while preserving aspect ratio.
 func loadSVG(path string, size int) (*image.RGBA, error) {
 	data, err := os.ReadFile(path)
@@ -286,7 +286,7 @@ func OfficialIconForBadge(badge *services.RatingBadge) *image.RGBA {
 	return nil
 }
 
-// HighResIconForBadge returns the 250px rasterized SVG logo for a badge, falling
+// HighResIconForBadge returns the 250px rasterised SVG logo for a badge, falling
 // back to the official PNG when a source has no highRes SVG (e.g. ebert).
 func HighResIconForBadge(badge *services.RatingBadge) *image.RGBA {
 	iconCacheMu.RLock()

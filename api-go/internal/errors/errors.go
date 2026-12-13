@@ -84,7 +84,7 @@ func NewUpstreamStatus(msg string, status int) *AppError {
 }
 
 // ClientMessage returns the error message safe for client exposure: 5xx
-// errors are sanitized to "Internal server error" so internal details (SQL
+// errors are sanitised to "Internal server error" so internal details (SQL
 // errors, provider errors, panic traces) don't leak to API callers. 4xx
 // errors pass through verbatim because the caller needs the message to fix
 // their request. Centralised here so httpx.WriteAppError produces identical

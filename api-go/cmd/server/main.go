@@ -280,7 +280,7 @@ func main() {
 	if err := server.Shutdown(ctx); err != nil {
 		slog.Error("server shutdown error", "error", err)
 	}
-	// Detached renders, refreshes and cross-id copies started by requests:
+	// Detached renders, refreshes, and cross-id copies started by requests:
 	// let them finish (bounded) so their cache files and image_meta rows
 	// aren't cut off half-way.
 	bgCtx, bgCancel := context.WithTimeout(context.Background(), 20*time.Second)

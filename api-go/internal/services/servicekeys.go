@@ -1,8 +1,8 @@
 package services
 
 import (
-	"context"
 	"bytes"
+	"context"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
@@ -803,7 +803,7 @@ func checkKeyShape(key string) error {
 	if len(key) < 6 {
 		return fmt.Errorf("key is too short (%d chars)", len(key))
 	}
-	// Provider keys are tokens of letters, digits and - _ . ; anything else
+	// Provider keys are tokens of letters, digits, and - _ . ; anything else
 	// (spaces, control characters, URL syntax) is a paste error — and used
 	// to make the check request fail to build, which counted as "valid".
 	for _, r := range key {

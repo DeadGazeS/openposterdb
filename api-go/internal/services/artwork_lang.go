@@ -31,7 +31,7 @@ func SelectTmdbImageInLang(images []TmdbImage, lang string, hasTargetRatio bool)
 // TmdbMainImageInLang returns the title's main image (TMDB's poster_path)
 // when the list tags it lang: within a language round it is preferred over
 // the top-voted image, as the main poster was before the rounds. nil when the
-// main image is unknown, untagged or in another language (or region, when
+// main image is unknown, untagged, or in another language (or region, when
 // lang names one).
 func TmdbMainImageInLang(images []TmdbImage, mainPath *string, lang string) *TmdbImage {
 	base := LangBase(lang)
@@ -77,7 +77,7 @@ func SelectFanartImageInLang(posters []FanartPoster, lang string) *FanartPoster 
 	return nil
 }
 
-// SelectTVDBArtworkInLang returns the highest scored TheTVDB poster, logo or
+// SelectTVDBArtworkInLang returns the highest scored TheTVDB poster, logo, or
 // background ("backdrop", a landscape's language round) tagged lang
 // (Portuguese counts for both of its tags); "" without one. Untagged art is
 // left to the walk's last round.

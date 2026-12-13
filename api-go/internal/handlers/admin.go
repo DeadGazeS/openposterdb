@@ -246,7 +246,7 @@ func HandleUpdateSettings(db *sql.DB, freeKeyLocked, fanartAvailable, tvdbAvaila
 			return
 		}
 		if err := services.PruneStaleColorSettingsCtx(r.Context(), db, globals, batch); err != nil {
-			slog.Warn("failed to prune stale color settings", "error", err)
+			slog.Warn("failed to prune stale colour settings", "error", err)
 		}
 
 		slog.Debug("global settings updated", "image_source", s.ImageSource, "lang", s.Lang, "ratings_order", s.RatingsOrder)
@@ -261,7 +261,7 @@ func HandleListImages(db *sql.DB, imageType string) http.HandlerFunc {
 			return
 		}
 
-		// ?key=imdb/tt1: the rows of one requested id (the fetch dialog).
+		// ?key=imdb/tt1: the rows of one requested id (the fetch dialogue).
 		if key := r.URL.Query().Get("key"); key != "" {
 			items, err := services.ImageMetaForTitleCtx(r.Context(), db, imageType, key)
 			if err != nil {

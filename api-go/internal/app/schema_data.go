@@ -496,7 +496,7 @@ var Migrations = []Migration{
 	},
 	{
 		// Per-key override for RenderSettings.UseKitsu (see NOTES.md #13/#14):
-		// previously not modeled per-key at all, so the checkbox on a per-key
+		// previously not modelled per-key at all, so the checkbox on a per-key
 		// settings form silently no-opped regardless of what was saved.
 		SQL:           "ALTER TABLE api_key_settings ADD COLUMN use_kitsu INTEGER NOT NULL DEFAULT 1",
 		ExpectedError: "duplicate column",
@@ -513,7 +513,7 @@ var Migrations = []Migration{
 	},
 	{
 		// Artwork source list (artwork_order: k,m,t,f,v) replacing image_source,
-		// use_kitsu, use_mal and anime_artwork. '' = derive from those columns.
+		// use_kitsu, use_mal, and anime_artwork. '' = derive from those columns.
 		SQL:           "ALTER TABLE api_key_settings ADD COLUMN artwork_order TEXT NOT NULL DEFAULT ''",
 		ExpectedError: "duplicate column",
 	},

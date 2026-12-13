@@ -95,7 +95,7 @@ func TestPosterPreviewArtworkDecodesJPEG(t *testing.T) {
 //
 //   - For the 2:3 demo poster every fit renders the full poster onto the same
 //     2:3 canvas — the real pipeline does the same (a 2:3 source needs no
-//     crop, bars or fill), so all four being identical is honest, not a bug.
+//     crop, bars, or fill), so all four being identical is honest, not a bug.
 //   - For non-2:3 artwork the fit logic must still visibly differ: native
 //     keeps the source aspect, cover/pad/blur fill the 2:3 canvas differently.
 func TestPreviewFitModesMatchRealRender(t *testing.T) {

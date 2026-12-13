@@ -78,7 +78,7 @@ func placeTitleLogo(canvas *image.RGBA, logo image.Image, badgeRects map[string]
 		switch pos {
 		case services.TitleLogoTop:
 			y0 = yLo
-		case services.TitleLogoCenter:
+		case services.TitleLogoCentre:
 			y0 = min(max((ch-h)/2, yLo), yHi-h)
 		default:
 			y0 = yHi - h

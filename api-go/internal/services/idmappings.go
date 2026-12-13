@@ -895,7 +895,7 @@ func (a AnimeIDs) RatingsIDs() (imdbID *string, tmdbID uint64, mediaType MediaTy
 }
 
 // AnimeByIMDb returns the anime-list entry an IMDb id belongs to, for Kitsu /
-// MAL artwork of a title requested by IMDb, TMDB or TVDB id. Entries standing
+// MAL artwork of a title requested by IMDb, TMDB, or TVDB id. Entries standing
 // for several titles are skipped, and so is a film that only carries its
 // franchise show's IMDb id; of several seasons sharing one id the first
 // listed is used.

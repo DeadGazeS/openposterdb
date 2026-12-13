@@ -731,7 +731,7 @@ func TestSelfSettings_NoTextCheckStatus(t *testing.T) {
 	}
 }
 
-// Per-key landscape settings are validated, normalised and clamped exactly
+// Per-key landscape settings are validated, normalised, and clamped exactly
 // like the backdrop ones.
 func TestUpdateKeySettings_LandscapeValidation(t *testing.T) {
 	db := newHandlersTestDB(t)

@@ -8,7 +8,7 @@ import (
 // rustPHCVector was produced independently of this package (Node's
 // crypto.argon2Sync, argon2id v19) with the parameters the Rust argon2 crate
 // uses by default (m=19456 KiB, t=2, p=1, 32-byte tag), password
-// "hunter2-rust" and salt "0123456789abcdef".
+// "hunter2-rust", and salt "0123456789abcdef".
 const rustPHCVector = "$argon2id$v=19$m=19456,t=2,p=1$MDEyMzQ1Njc4OWFiY2RlZg$uQK7PTS7RvQEeuHXEGpwFtFS3a2wz+9jZdD72dVq39A"
 
 func TestVerifyPassword_RustPHCHash(t *testing.T) {

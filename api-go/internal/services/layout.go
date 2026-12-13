@@ -198,7 +198,7 @@ func containsString(list []string, s string) bool {
 	return slices.Contains(list, s)
 }
 
-// MarshalLayout serializes a layout to JSON.
+// MarshalLayout serialises a layout to JSON.
 func MarshalLayout(l *ImageLayout) (string, error) {
 	if l == nil {
 		l = &ImageLayout{}

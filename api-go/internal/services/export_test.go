@@ -128,7 +128,7 @@ func TestExportImportRoundTrip(t *testing.T) {
 		t.Errorf("per-key settings not restored: %+v (err %v)", ks, err)
 	}
 	if ks == nil || !strings.Contains(ks.Colors, `"imdb"`) || !strings.Contains(ks.Colors, "#ff0000") {
-		t.Errorf("per-key colors not restored: %+v (err %v)", ks, err)
+		t.Errorf("per-key colours not restored: %+v (err %v)", ks, err)
 	}
 
 	// Export without keys should exclude them.

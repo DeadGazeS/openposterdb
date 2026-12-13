@@ -21,7 +21,7 @@ var secretQueryParams = []string{
 // RedactURLSecrets replaces the values of known secret-bearing query
 // parameters inside any *url.Error it is given, so upstream API keys never
 // appear in log output. The url.Error is mutated in place, which also
-// sanitizes the error for every caller downstream.
+// sanitises the error for every caller downstream.
 func RedactURLSecrets(err error) error {
 	if err == nil {
 		return nil

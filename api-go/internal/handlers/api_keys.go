@@ -253,7 +253,7 @@ func validateKeySettingsLayouts(s *services.APIKeySettings) error {
 }
 
 // keySettingsUpdate is a decoded per-key settings PUT body. Body holds the
-// payload as APIKeySettings (layouts / colors normalised by its
+// payload as APIKeySettings (layouts / colours normalised by its
 // UnmarshalJSON); present records which top-level JSON keys the client
 // actually sent, so mergeKeySettingsUpdate can keep the stored value for
 // every omitted field — without a hand-maintained pointer field per setting.
@@ -270,6 +270,10 @@ func (u *keySettingsUpdate) UnmarshalJSON(data []byte) error {
 	u.present = make(map[string]bool, len(keys))
 	for k := range keys {
 		u.present[k] = true
+	}
+	// "colors" is the American spelling older clients send.
+	if u.present["colors"] {
+		u.present["colours"] = true
 	}
 	u.Body = services.APIKeySettings{}
 	return json.Unmarshal(data, &u.Body)
@@ -327,7 +331,7 @@ func loadKeySettingsBase(ctx context.Context, db *sql.DB, apiKeyID int64) (*serv
 
 // mergeKeySettingsUpdate overlays the client payload onto the stored (or
 // effective-default) settings: every field the payload omits keeps the
-// stored value, and every field it sends — including an explicit 0, false
+// stored value, and every field it sends — including an explicit 0, false,
 // or "" — is taken as-is. Driven by APIKeySettings' json tags, so a new
 // per-key field gets preserve-on-omit automatically. Colors additionally
 // keep the stored value when sent as null / "" (legacy clients).
@@ -476,7 +480,7 @@ func validateAndNormalizeKeySettings(s *services.APIKeySettings) error {
 	if s.Colors != "" {
 		var colors map[string]services.SourceColorSet
 		if err := json.Unmarshal([]byte(s.Colors), &colors); err != nil {
-			return fmt.Errorf("invalid colors: not valid JSON")
+			return fmt.Errorf("invalid colours: not valid JSON")
 		}
 		if err := services.ValidateSourceColors(colors); err != nil {
 			return err
@@ -484,7 +488,7 @@ func validateAndNormalizeKeySettings(s *services.APIKeySettings) error {
 		normalized := services.NormalizeSourceColors(colors)
 		out, err := json.Marshal(normalized)
 		if err != nil {
-			return fmt.Errorf("invalid colors: %w", err)
+			return fmt.Errorf("invalid colours: %w", err)
 		}
 		s.Colors = string(out)
 	}
@@ -560,7 +564,7 @@ func HandleResetKeySettings(db *sql.DB) http.HandlerFunc {
 	}
 }
 
-// HandleSelfKeyInfo returns the logged-in API key's name, prefix and — when
+// HandleSelfKeyInfo returns the logged-in API key's name, prefix, and — when
 // the row has an encrypted_key — the raw key itself, so the self-service
 // "Connect a media server" panel can fill in real URLs. The caller already
 // proved possession of this exact key at /api/auth/key-login.

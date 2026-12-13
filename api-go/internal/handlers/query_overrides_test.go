@@ -7,7 +7,7 @@ import (
 )
 
 // Unknown style values in the query must not reach the cache key: each
-// distinct garbage value used to be a new render, disk file and image_meta
+// distinct garbage value used to be a new render, disk file, and image_meta
 // row (cache flood through the public free key).
 func TestApplyQueryOverrides_GarbageStylesShareCacheKey(t *testing.T) {
 	base := services.RenderSettings{}

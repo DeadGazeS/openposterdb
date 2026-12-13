@@ -35,7 +35,7 @@ func SettingsHash(s *RenderSettings) string {
 type HashRegistry struct {
 	// served maps a /c/ URL (CDNServedKey) to the cache entry the
 	// authenticated route rendered for it. /c/ serves only from this index —
-	// it never resolves ids, fetches ratings or renders, so a settings hash
+	// it never resolves ids, fetches ratings, or renders, so a settings hash
 	// (deterministic, computable for the defaults) can't be used to make
 	// the server do upstream work without an API key.
 	served *MemCache
@@ -49,7 +49,7 @@ type CDNServed struct {
 	ReleaseDate *string // drives the response max-age (ComputeCDNMaxAge)
 }
 
-// CDNServedKey identifies one /c/ URL: settings hash, id, kind and the
+// CDNServedKey identifies one /c/ URL: settings hash, id, kind, and the
 // ?imageSize the redirect carries (not part of the settings hash).
 func CDNServedKey(hash, idType, kind, idValue, imageSize string) string {
 	return hash + "|" + idType + "|" + kind + "|" + idValue + "|" + imageSize

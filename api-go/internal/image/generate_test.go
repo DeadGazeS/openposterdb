@@ -86,7 +86,7 @@ func TestPosterBlurFillIsBlurred(t *testing.T) {
 		t.Fatal("blur fill should differ from pad's black bars")
 	}
 
-	// Top-bar area (centered horizontally): pad is pure black, blur shows a
+	// Top-bar area (centred horizontally): pad is pure black, blur shows a
 	// (blurred) copy of the artwork.
 	barPixel := image.Pt(150, 5)
 	if r, g, b, _ := pad.At(barPixel.X, barPixel.Y).RGBA(); r != 0 || g != 0 || b != 0 {
