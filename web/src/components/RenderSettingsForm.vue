@@ -15,6 +15,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { formTabFromQuery, type FormTab } from '@/lib/formTabs'
 import RatingsOrderList from '@/components/RatingsOrderList.vue'
 import InfoTip from '@/components/InfoTip.vue'
 import ArtworkSourcesList from '@/components/ArtworkSourcesList.vue'
@@ -61,8 +62,6 @@ function normalizePosterBadgeStyle(value: string | undefined): string {
 // be embedded inside a parent that also uses `?tab=` (e.g. the per-key
 // settings panel inside the api-keys list) without the two layers
 // overwriting each other.
-type FormTab = 'image-settings' | 'rating-order' | 'rating-colours' | 'poster' | 'logo' | 'backdrop' | 'landscape' | 'episode'
-const validFormTabs: FormTab[] = ['image-settings', 'rating-order', 'rating-colours', 'poster', 'logo', 'backdrop', 'landscape', 'episode']
 
 const route = useRoute()
 const router = useRouter()
@@ -71,7 +70,7 @@ const activeTab = computed<FormTab>({
   get() {
     const raw = route.query[queryKey.value]
     const q = Array.isArray(raw) ? raw[0] : raw
-    return (validFormTabs as string[]).includes(q ?? '') ? (q as FormTab) : 'image-settings'
+    return formTabFromQuery(q)
   },
   set(v) {
     const next = { ...route.query }
