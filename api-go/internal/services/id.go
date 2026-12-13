@@ -517,7 +517,7 @@ func resolveIMDBCtx(ctx context.Context, imdbID string, tmdb *TmdbClient) (*Reso
 		}, nil
 	}
 
-	return nil, apperr.NewIDNotFound(fmt.Sprintf("%s (not found on TMDB, TheTVDB or the anime list)", imdbID))
+	return nil, apperr.NewIDNotFound(fmt.Sprintf("%s (not found on TMDB, TheTVDB, or the anime list)", imdbID))
 }
 
 func resolveTMDBCtx(ctx context.Context, idValue string, tmdb *TmdbClient) (*ResolvedID, error) {

@@ -17,7 +17,7 @@ log = logging.getLogger("ocr")
 
 MAX_SIDE = 1280
 # Second, coarser detection pass, run only when the poster could still be
-# "clean" (title logo): it finds stylized titles the fine pass misses.
+# "clean" (title logo): it finds stylised titles the fine pass misses.
 CLEAN_SIDE = 640
 MAX_BOXES = 40
 # "general" profile: detection at these long sides besides MAX_SIDE. Real sizes:

@@ -149,7 +149,7 @@ func sampleArtwork(kind string) []byte {
 	switch kind {
 	case "logo":
 		return image.SampleLogoPNG
-	case "backdrop", "episode":
+	case "backdrop", "landscape", "episode":
 		return image.SampleBackdropPNG
 	default:
 		return image.SamplePosterPNG
@@ -160,7 +160,7 @@ func sampleArtwork(kind string) []byte {
 // kind. Ratings are fetched once from the external providers and persisted in
 // available_ratings so subsequent previews are served from the cache. When no
 // ratings can be fetched (or no providers are configured) it falls back to the
-// built-in sample badge set so every source's colors stay testable.
+// built-in sample badge set so every source's colours stay testable.
 func (p *PreviewHandler) demoBadges(kind string) []services.RatingBadge {
 	idValue := image.DemoIMDBID
 	if kind == "episode" {
@@ -294,7 +294,7 @@ func (p *PreviewHandler) previewBuild(w http.ResponseWriter, r *http.Request, ki
 		targetWidth = resolvedSize.PosterTargetWidth()
 	case "logo":
 		targetWidth = resolvedSize.LogoTargetWidth()
-	case "backdrop":
+	case "backdrop", "landscape":
 		targetWidth = resolvedSize.BackdropTargetWidth()
 	case "episode":
 		targetWidth = resolvedSize.EpisodeTargetWidth()
@@ -488,7 +488,17 @@ func (p *PreviewHandler) HandleLogo(w http.ResponseWriter, r *http.Request) {
 }
 
 func (p *PreviewHandler) HandleBackdrop(w http.ResponseWriter, r *http.Request) {
-	b, ok := p.previewBuild(w, r, "backdrop")
+	p.handleBackdropLike(w, r, "backdrop")
+}
+
+// HandleLandscape previews a landscape: a backdrop render with the landscape
+// default layout (the body's layout/limits describe the landscape settings).
+func (p *PreviewHandler) HandleLandscape(w http.ResponseWriter, r *http.Request) {
+	p.handleBackdropLike(w, r, "landscape")
+}
+
+func (p *PreviewHandler) handleBackdropLike(w http.ResponseWriter, r *http.Request, kind string) {
+	b, ok := p.previewBuild(w, r, kind)
 	if !ok {
 		return
 	}
@@ -556,8 +566,15 @@ func (p *PreviewHandler) HandleEpisode(w http.ResponseWriter, r *http.Request) {
 }
 
 // --- Admin image list/file serving ---
+
+// parsePreviewColors reads the `colours` query parameter (`colors`, the
+// American spelling, is still accepted): a JSON object of per-source colour
+// overrides, used for live previews of unsaved changes.
 func parsePreviewColors(r *http.Request) map[string]services.SourceColorSet {
-	raw := r.URL.Query().Get("colors")
+	raw := r.URL.Query().Get("colours")
+	if raw == "" {
+		raw = r.URL.Query().Get("colors") // American spelling, still accepted
+	}
 	if raw == "" {
 		return nil
 	}

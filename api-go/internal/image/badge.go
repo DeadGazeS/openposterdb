@@ -28,7 +28,7 @@ func sourceColor(source *services.RatingSource) color.RGBA {
 }
 
 // sectionColors computes the badge background. The label section uses the
-// source accent (default black) and the value section uses the value color
+// source accent (default black) and the value section uses the value colour
 // (default black); both share the badge alpha (0–100). Alpha 0 means no box.
 // Colors are returned as non-premultiplied NRGBA so image/draw's Over blending
 // composites them correctly (color.RGBA is non-premultiplied and overflows).
@@ -137,7 +137,7 @@ func newScaledDims(badgeScale float32) scaledDims {
 // safeGlyphAdvance returns the advance width for a rune, or 0 if the font
 // cannot produce it. Inter-Bold.ttf contains a glyph whose data is malformed,
 // and golang.org/x/image/sfnt panics ("index out of range") when that glyph is
-// rasterized instead of returning a missing-glyph sentinel. Recovering here
+// rasterised instead of returning a missing-glyph sentinel. Recovering here
 // lets a single bad rune be skipped instead of crashing the whole request.
 func safeGlyphAdvance(face font.Face, r rune) fixed.Int26_6 {
 	defer func() {
@@ -305,7 +305,7 @@ func roundedRectPath(z *vector.Rasterizer, x0, y0, x1, y1 float32, r float32, co
 	z.ClosePath()
 }
 
-// roundedRectMask rasterizes a rounded rectangle into an alpha mask covering
+// roundedRectMask rasterises a rounded rectangle into an alpha mask covering
 // the full (w, h) canvas, with the rectangle placed at (x0,y0,x1,y1).
 func roundedRectMask(w, h int, x0, y0, x1, y1 int, r float32, corners uint8) *image.Alpha {
 	mask := image.NewAlpha(image.Rect(0, 0, w, h))
@@ -329,7 +329,7 @@ func fillRoundedRect(img *image.RGBA, x0, y0, x1, y1 int, r float32, corners uin
 // ringMask returns an alpha mask that is opaque on the stroke of a rounded
 // rectangle of `radius` whose edges are inset by `inset` px — i.e. outside the
 // inner rounded rect but inside the outer one. The anti-aliased edge blend is
-// preserved so the border composites smoothly over the section colors.
+// preserved so the border composites smoothly over the section colours.
 func ringMask(w, h, x0, y0, x1, y1 int, radius float32, inset int, corners uint8) *image.Alpha {
 	outer := roundedRectMask(w, h, x0, y0, x1, y1, radius, corners)
 	inner := roundedRectMask(w, h, x0+inset, y0+inset, x1-inset, y1-inset, radius-float32(inset), corners)
@@ -433,7 +433,7 @@ func iconForBadge(badge *services.RatingBadge, labelStyle services.LabelStyle) *
 	return IconForSource(badge.Source)
 }
 
-// colorOverride returns the effective color override for a badge, or nil when
+// colorOverride returns the effective colour override for a badge, or nil when
 // none is set. Rotten Tomatoes badges look up their specific logo variant key
 // (e.g. "rt_cf") and fall back to the parent source key (e.g. "rt") for
 // settings saved before the variants were split out.
@@ -466,7 +466,7 @@ func renderBadgeInner(badge *services.RatingBadge, fontFace, labelFontFace font.
 		if c, ok := services.ParseHexColor(override.Text); ok && override.Text != "" {
 			textCol = c
 		}
-		// Border is opt-in per source: only drawn when a color is set.
+		// Border is opt-in per source: only drawn when a colour is set.
 		if c, ok := services.ParseHexColor(override.Border); ok && override.Border != "" {
 			borderCol = &c
 		}
@@ -732,7 +732,7 @@ func RenderVerticalBadge(badge *services.RatingBadge, fontFace, labelFontFace fo
 		if c, ok := services.ParseHexColor(override.Text); ok && override.Text != "" {
 			textCol = c
 		}
-		// Border is opt-in per source: only drawn when a color is set.
+		// Border is opt-in per source: only drawn when a colour is set.
 		if c, ok := services.ParseHexColor(override.Border); ok && override.Border != "" {
 			borderCol = &c
 		}

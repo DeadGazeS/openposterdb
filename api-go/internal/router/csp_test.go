@@ -8,7 +8,7 @@ import (
 )
 
 // The web UI is served with a CSP that forbids inline/third-party scripts.
-// (Checked end to end in a headless browser: landing, docs, login, settings
+// (Checked end to end in a headless browser: landing, docs, login, settings,
 // and logout render without violations.)
 func TestStatic_ContentSecurityPolicy(t *testing.T) {
 	r := newStaticRouter(t)

@@ -20,7 +20,7 @@ var settingEnums = map[string][]string{
 	"poster_fit":       {"native", "cover", "pad", "blur"},
 	"anime_artwork":    {"id", "kitsu", "mal"},
 
-	"title_logo_position": {"auto", "top", "center", "bottom"},
+	"title_logo_position": {"auto", "top", "centre", "center", "bottom"},
 }
 
 // ValidateSettingEnum checks an enum-valued settings field (by JSON name).
@@ -55,7 +55,7 @@ func ValidateUsername(username string) error {
 		return fmt.Errorf("Invalid username: must be 1-128 characters and not contain whitespace/control characters")
 	}
 	for _, c := range username {
-		// unicode.IsSpace also covers U+0085, U+00A0 and the U+2000 block
+		// unicode.IsSpace also covers U+0085, U+00A0, and the U+2000 block
 		// (en/em/thin spaces, U+3000 …), which looked like ASCII spaces.
 		if c <= 32 || isControl(c) || unicode.IsSpace(c) || unicode.Is(unicode.Zs, c) {
 			return fmt.Errorf("Invalid username: must be 1-128 characters and not contain whitespace/control characters")

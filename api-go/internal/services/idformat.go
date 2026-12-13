@@ -16,7 +16,7 @@ var (
 
 var idFormHelp = map[string]string{
 	"imdb":  "tt0137523 or episode-tt0903747-S1E1",
-	"tmdb":  "movie-550, series-1396 or episode-1396-S1E1",
+	"tmdb":  "movie-550, series-1396, or episode-1396-S1E1",
 	"tvdb":  "81189 or episode-81189-S3E5",
 	"kitsu": "13658 or a slug such as fairy-tail-2018",
 	"mal":   "a number such as 35972",

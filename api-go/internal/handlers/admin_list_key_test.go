@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// ?key= answers the rows of one requested id (the fetch dialog), of the
+// ?key= answers the rows of one requested id (the fetch dialogue), of the
 // route's kind only; a failing lookup is a 500.
 func TestHandleListImages_KeyLookup(t *testing.T) {
 	db := newHandlersTestDB(t)

@@ -9,18 +9,48 @@ import (
 
 // --- Cache key suffix construction ---
 
-// RenderEpoch versions the render output. Bump it whenever a change alters
-// the pixels of an existing render (blur, artwork selection, badge drawing):
-// the key changes, so new requests miss, and the "render_epoch_<n>" upgrade
-// deletes the renders of older epochs on the next boot. 0 adds no token.
-const RenderEpoch = 1
+// renderEpochs version the render output of each image kind. Bump a kind's
+// epoch whenever a change alters the pixels of its existing renders (blur,
+// artwork selection, badge drawing): its keys change, so new requests miss,
+// and the render-epoch upgrade deletes that kind's renders of older epochs on
+// the next boot. Other kinds keep theirs. 0 adds no token.
+var renderEpochs = map[string]int{
+	"poster":    1,
+	"logo":      1,
+	"episode":   1,
+	"backdrop":  2, // 2: cropped to exactly 16:9
+	"landscape": 2, // 2: cropped to exactly 16:9
+}
 
-// RenderEpochCacheSuffix returns the ".re<n>" token of the current epoch.
-func RenderEpochCacheSuffix() string {
-	if RenderEpoch == 0 {
+// RenderEpochFor returns the current render epoch of an image kind, given as
+// its name ("backdrop") or its single letter ("b"); 0 for an unknown kind.
+func RenderEpochFor(kind string) int {
+	return renderEpochs[imageKindName(kind)]
+}
+
+func imageKindName(kind string) string {
+	switch kind {
+	case "p":
+		return "poster"
+	case "l":
+		return "logo"
+	case "b":
+		return "backdrop"
+	case "a":
+		return "landscape"
+	case "e":
+		return "episode"
+	}
+	return kind
+}
+
+// RenderEpochCacheSuffix returns the ".re<n>" token of a kind's epoch.
+func RenderEpochCacheSuffix(kind string) string {
+	e := RenderEpochFor(kind)
+	if e == 0 {
 		return ""
 	}
-	return fmt.Sprintf(".re%d", RenderEpoch)
+	return fmt.Sprintf(".re%d", e)
 }
 
 func BadgeStyleCacheSuffix(style string) string {
@@ -87,7 +117,10 @@ func layoutToken(l *ImageLayout) string {
 		fmt.Fprintf(h, ";u:%s", strings.Join(u, ","))
 	}
 	if l.IsEven() {
-		fmt.Fprint(h, ";d:even") // only when set: existing tokens stay
+		// Only when set: other tokens stay. "2": the spread changed (a full
+		// side's share goes round the others again), so renders of the first
+		// even distribution aren't served for the new one.
+		fmt.Fprint(h, ";d:even2")
 	}
 	return fmt.Sprintf("%x", h.Sum(nil))[:8]
 }
@@ -130,6 +163,8 @@ func SettingsCacheSuffix(settings *RenderSettings, kind string, imageSizeStr *st
 		ratingsSuffix = RatingsCacheSuffix(settings.RatingsOrder, settings.RatingsExclude, settings.LogoRatingsLimit)
 	case "backdrop":
 		ratingsSuffix = RatingsCacheSuffix(settings.RatingsOrder, settings.RatingsExclude, settings.BackdropRatingsLimit)
+	case "landscape":
+		ratingsSuffix = RatingsCacheSuffix(settings.RatingsOrder, settings.RatingsExclude, settings.LandscapeRatingsLimit)
 	case "episode":
 		ratingsSuffix = RatingsCacheSuffix(settings.RatingsOrder, settings.RatingsExclude, settings.EpisodeRatingsLimit)
 	}
@@ -182,7 +217,32 @@ func SettingsCacheSuffixWithRatings(settings *RenderSettings, kind string, image
 		shp := BadgeShapeCacheSuffix(string(settings.BackdropBadgeShape))
 		bgd := BadgeAlphaCacheSuffix(int32(settings.BackdropBadgeAlpha))
 		ei := EdgeInsetCacheSuffix(settings.BackdropEdgeInsetX, settings.BackdropEdgeInsetY)
-		result = ratingsSuffix + bs + ls + bd + ly + ts + bsz + bw + bh + lgs + shp + bgd + ei + isSuffix
+		// A title without a backdrop free of text gets one in the requested
+		// language (SelectBackdrop), so the language is in the key. English
+		// (the default) adds nothing: existing keys stay.
+		lang := ""
+		if settings.Lang != "" && settings.Lang != "en" {
+			lang = ".lg" + settings.Lang
+		}
+		result = ratingsSuffix + bs + ls + bd + ly + ts + bsz + bw + bh + lgs + shp + bgd + ei + lang + isSuffix
+
+	case "landscape":
+		// The backdrop tokens with the landscape values, plus the language:
+		// a landscape is chosen by the title's text language.
+		bs := BadgeStyleCacheSuffix(string(settings.LandscapeBadgeStyle.ForShape(settings.LandscapeBadgeShape)))
+		ls := LabelStyleCacheSuffix(string(settings.LandscapeLabelStyle))
+		bd := BadgeDirectionCacheSuffix(string(settings.LandscapeBadgeDirection))
+		ly := LayoutCacheSuffix(&settings.LandscapeLayout, "landscape")
+		ts := ScaleCacheSuffix("ts", settings.LandscapeTextSize)
+		bsz := ScaleCacheSuffix("bz", settings.LandscapeBadgeSize)
+		bw := ScaleCacheSuffix("bw", settings.LandscapeBadgeWidth)
+		bh := ScaleCacheSuffix("bh", settings.LandscapeBadgeHeight)
+		lgs := ScaleCacheSuffix("ls", settings.LandscapeLogoSize)
+		shp := BadgeShapeCacheSuffix(string(settings.LandscapeBadgeShape))
+		bgd := BadgeAlphaCacheSuffix(int32(settings.LandscapeBadgeAlpha))
+		ei := EdgeInsetCacheSuffix(settings.LandscapeEdgeInsetX, settings.LandscapeEdgeInsetY)
+		lang := ".lg" + settings.Lang
+		result = ratingsSuffix + bs + ls + bd + ly + ts + bsz + bw + bh + lgs + shp + bgd + ei + lang + isSuffix
 
 	case "episode":
 		bs := BadgeStyleCacheSuffix(string(settings.EpisodeBadgeStyle.ForShape(settings.EpisodeBadgeShape)))
@@ -202,9 +262,9 @@ func SettingsCacheSuffixWithRatings(settings *RenderSettings, kind string, image
 		}
 		result = ratingsSuffix + bs + ls + bd + ly + ts + bsz + bw + bh + lgs + shp + bgd + blur + isSuffix
 	}
-	result += RenderEpochCacheSuffix()
+	result += RenderEpochCacheSuffix(kind)
 
-	// Recolored sources affect the rendered image, so fold them into the cache
+	// Recoloured sources affect the rendered image, so fold them into the cache
 	// key. Defaults produce no token, keeping existing keys stable.
 	if len(settings.Colors) > 0 {
 		result += ".col" + ColorsCacheToken(settings.Colors)
@@ -220,7 +280,7 @@ func SettingsCacheSuffixWithRatings(settings *RenderSettings, kind string, image
 	return result
 }
 
-// ColorsCacheToken returns a short stable token for a set of color overrides.
+// ColorsCacheToken returns a short stable token for a set of colour overrides.
 func ColorsCacheToken(colors map[string]SourceColorSet) string {
 	if len(colors) == 0 {
 		return ""

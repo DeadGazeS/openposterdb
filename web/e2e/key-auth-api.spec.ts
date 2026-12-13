@@ -1,9 +1,9 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, type APIRequestContext } from '@playwright/test'
 
 test.describe('API key auth - API level security', () => {
   /** Create admin + API key, return raw key, session JWT, and admin JWT. */
   async function setupKeyAndAdmin(
-    request: any,
+    request: APIRequestContext,
   ): Promise<{ apiKey: string; sessionToken: string; jwt: string }> {
     await request.post('/api/auth/setup', {
       data: { username: 'admin', password: 'testpassword123' },
@@ -147,7 +147,8 @@ test.describe('API key auth - API level security', () => {
     ]
 
     for (const { method, path } of adminEndpoints) {
-      const res = await (request as any)[method.toLowerCase()](path, {
+      const res = await request.fetch(path, {
+        method,
         headers: { Authorization: `Bearer ${sessionToken}` },
       })
       expect(res.status()).toBe(401)

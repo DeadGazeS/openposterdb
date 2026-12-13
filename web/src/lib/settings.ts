@@ -1,7 +1,7 @@
 import type { ImageLayout } from '@/lib/layout'
 
-/** Per-source color overrides. Empty string means "use the default". Accent and
- * value are the badge section colors (default black); border and text round out
+/** Per-source colour overrides. Empty string means "use the default". Accent and
+ * value are the badge section colours (default black); border and text round out
  * the badge. The badge alpha slider controls shared background opacity. */
 export interface SourceColors {
   accent?: string
@@ -12,7 +12,7 @@ export interface SourceColors {
 
 /**
  * Canonical render-settings shape as returned by `GET /api/admin/settings`
- * (layouts serialized as JSON strings, defaults applied). Also the base for
+ * (layouts serialised as JSON strings, defaults applied). Also the base for
  * the save payload and the free-key defaults.
  *
  * Layout fields are typed as `string | ImageLayout` because the per-key GET
@@ -34,36 +34,48 @@ export interface RenderSettings {
   poster_layout: string | ImageLayout
   logo_ratings_limit: number
   backdrop_ratings_limit: number
+  landscape_ratings_limit: number
   poster_badge_style: string
   logo_badge_style: string
   backdrop_badge_style: string
+  landscape_badge_style: string
   poster_label_style: string
   logo_label_style: string
   backdrop_label_style: string
+  landscape_label_style: string
   poster_badge_direction: string
   poster_fit: string
   poster_text_size: number
   logo_text_size: number
   backdrop_text_size: number
+  landscape_text_size: number
   poster_badge_size: number
   logo_badge_size: number
   backdrop_badge_size: number
+  landscape_badge_size: number
   poster_badge_width: number
   poster_badge_height: number
   logo_badge_width: number
   logo_badge_height: number
   backdrop_badge_width: number
+  landscape_badge_width: number
   backdrop_badge_height: number
+  landscape_badge_height: number
   episode_badge_width: number
   episode_badge_height: number
   poster_logo_size: number
   logo_logo_size: number
   backdrop_logo_size: number
+  landscape_logo_size: number
   logo_layout: string | ImageLayout
   backdrop_layout: string | ImageLayout
+  landscape_layout: string | ImageLayout
   backdrop_badge_direction: string
+  landscape_badge_direction: string
   backdrop_edge_inset_x: number
+  landscape_edge_inset_x: number
   backdrop_edge_inset_y: number
+  landscape_edge_inset_y: number
   episode_ratings_limit: number
   episode_badge_style: string
   episode_label_style: string
@@ -76,10 +88,12 @@ export interface RenderSettings {
   poster_badge_shape: string
   logo_badge_shape: string
   backdrop_badge_shape: string
+  landscape_badge_shape: string
   episode_badge_shape: string
   poster_badge_alpha: number
   logo_badge_alpha: number
   backdrop_badge_alpha: number
+  landscape_badge_alpha: number
   episode_badge_alpha: number
   // Kitsu/MAL fallback opt-ins (default true on the server). Each flag
   // independently gates whether its source appears in the standard
@@ -94,7 +108,7 @@ export interface RenderSettings {
   /**
    * Artwork source list: k Kitsu, m MAL, t TMDB, f Fanart.tv, v TheTVDB. First
    * source with an image wins; unlisted sources are off. Replaces image_source,
-   * use_kitsu, use_mal and anime_artwork (the server still derives it from those
+   * use_kitsu, use_mal, and anime_artwork (the server still derives it from those
    * for older stored settings).
    */
   artwork_order?: string
@@ -108,7 +122,7 @@ export interface RenderSettings {
   episode_seasons_renumbered?: boolean
   /** Add the title logo on textless posters. */
   title_logo?: boolean
-  title_logo_position?: 'auto' | 'top' | 'center' | 'bottom'
+  title_logo_position?: 'auto' | 'top' | 'centre' | 'bottom'
   /** Logo width as a percentage of the poster width (40-90). */
   title_logo_size?: number
   /** Also put the title logo on Kitsu/MAL posters the text check found clean. */
@@ -117,7 +131,7 @@ export interface RenderSettings {
   text_check?: { enabled: boolean; reachable: boolean; animetext: boolean; slow?: boolean; outdated?: boolean }
   /** Whether a TheTVDB account is configured (Fanart.tv: fanart_available). */
   tvdb_available?: boolean
-  colors?: Record<string, SourceColors>
+  colours?: Record<string, SourceColors>
 }
 
 /**
@@ -134,30 +148,36 @@ export type SaveSettingsPayload = Omit<
   | 'ratings_limit'
   | 'logo_ratings_limit'
   | 'backdrop_ratings_limit'
+  | 'landscape_ratings_limit'
   | 'episode_ratings_limit'
   | 'poster_layout'
   | 'logo_layout'
   | 'backdrop_layout'
+  | 'landscape_layout'
   | 'episode_layout'
   | 'poster_badge_direction'
   | 'backdrop_badge_direction'
+  | 'landscape_badge_direction'
   | 'episode_badge_direction'
   | 'poster_badge_size'
   | 'logo_badge_size'
   | 'backdrop_badge_size'
+  | 'landscape_badge_size'
   | 'episode_badge_size'
   | 'poster_badge_width'
   | 'poster_badge_height'
   | 'logo_badge_width'
   | 'logo_badge_height'
   | 'backdrop_badge_width'
+  | 'landscape_badge_width'
   | 'backdrop_badge_height'
+  | 'landscape_badge_height'
   | 'episode_badge_width'
   | 'episode_badge_height'
   | 'use_kitsu'
   | 'use_mal'
   | 'anime_artwork'
-  | 'colors'
+  | 'colours'
 > & {
   // Superseded by artwork_order; the server derives the list from them only
   // when artwork_order is missing.
@@ -167,27 +187,33 @@ export type SaveSettingsPayload = Omit<
   ratings_limit?: number
   logo_ratings_limit?: number
   backdrop_ratings_limit?: number
+  landscape_ratings_limit?: number
   episode_ratings_limit?: number
   poster_layout: ImageLayout
   logo_layout: ImageLayout
   backdrop_layout: ImageLayout
+  landscape_layout: ImageLayout
   episode_layout: ImageLayout
   poster_badge_direction?: string
   backdrop_badge_direction?: string
+  landscape_badge_direction?: string
   episode_badge_direction?: string
   poster_badge_size?: number
   logo_badge_size?: number
   backdrop_badge_size?: number
+  landscape_badge_size?: number
   episode_badge_size?: number
   poster_badge_width?: number
   poster_badge_height?: number
   logo_badge_width?: number
   logo_badge_height?: number
   backdrop_badge_width?: number
+  landscape_badge_width?: number
   backdrop_badge_height?: number
+  landscape_badge_height?: number
   episode_badge_width?: number
   episode_badge_height?: number
-  colors?: Record<string, SourceColors>
+  colours?: Record<string, SourceColors>
 }
 
 /** Defaults served with the free API key (`GET /api/free-key/settings`). */
@@ -197,13 +223,15 @@ export type FreeKeyDefaults = Omit<
   | 'tvdb_available'
   | 'text_check'
   | 'is_default'
-  | 'colors'
+  | 'colours'
   | 'poster_badge_width'
   | 'poster_badge_height'
   | 'logo_badge_width'
   | 'logo_badge_height'
   | 'backdrop_badge_width'
+  | 'landscape_badge_width'
   | 'backdrop_badge_height'
+  | 'landscape_badge_height'
   | 'episode_badge_width'
   | 'episode_badge_height'
 > & {
@@ -212,8 +240,8 @@ export type FreeKeyDefaults = Omit<
   tvdb_available?: boolean
 }
 
-/** The four image kinds the preview endpoints render. */
-export type PreviewKind = 'poster' | 'logo' | 'backdrop' | 'episode'
+/** The five image kinds the preview endpoints render. */
+export type PreviewKind = 'poster' | 'logo' | 'backdrop' | 'landscape' | 'episode'
 
 /** Query parameters for the preview endpoints. Fields that do not apply to a
  * kind are ignored by the backend. */
@@ -236,5 +264,5 @@ export interface PreviewParams {
   edgeInsetX?: number
   edgeInsetY?: number
   blur?: boolean
-  colors?: Record<string, SourceColors>
+  colours?: Record<string, SourceColors>
 }

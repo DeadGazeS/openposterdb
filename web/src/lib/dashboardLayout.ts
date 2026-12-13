@@ -1,4 +1,4 @@
-// Dashboard tile layout: order, hidden tiles and column count. Stored per
+// Dashboard tile layout: order, hidden tiles, and column count. Stored per
 // admin user in the server-side prefs (key `dashboard_layout`, JSON string).
 // Pure functions so the merge / move / sort rules are unit-tested.
 

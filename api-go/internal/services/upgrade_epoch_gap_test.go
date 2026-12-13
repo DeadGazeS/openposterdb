@@ -2,7 +2,6 @@ package services
 
 import (
 	"database/sql"
-	"strconv"
 	"testing"
 )
 
@@ -10,12 +9,9 @@ import (
 // upgrades row only after f succeeded), so the next boot retries it; once a
 // run succeeds the epoch is recorded and the old-epoch render is gone.
 func TestRunUpgrades_FailedEpochSweepNotRecorded(t *testing.T) {
-	if RenderEpoch <= 0 {
-		t.Skip("no render epoch")
-	}
 	db := upgradeTestDB(t)
 	cacheDir := t.TempDir()
-	epochName := "render_epoch_" + strconv.Itoa(RenderEpoch)
+	epochName := renderEpochUpgradeName()
 
 	// Every other upgrade done; the epoch sweep still pending.
 	if err := RunUpgrades(db, cacheDir, false); err != nil {

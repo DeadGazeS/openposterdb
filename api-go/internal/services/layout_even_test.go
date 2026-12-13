@@ -116,3 +116,26 @@ func TestImageLayout_OrderOrDefaultCompletes(t *testing.T) {
 		t.Error("a partial order whose unlisted sides hold badges kept its old token")
 	}
 }
+
+// The even distribution changed (a full side's share goes round the others
+// again), so even layouts rendered before carry a token the new ones must not
+// reuse: cached and /c/ copies would keep the old spread.
+func TestLayoutToken_EvenChangedSinceFirstRelease(t *testing.T) {
+	l := ImageLayout{
+		Top:        SideSlot{PerRow: 1, Rows: 1, Start: "c"},
+		Left:       SideSlot{PerRow: 1, Rows: 3, Start: "t"},
+		Right:      SideSlot{PerRow: 1, Rows: 3, Start: "t"},
+		Order:      []string{"top", "left", "right", "bottom"},
+		Distribute: DistributeEven,
+	}
+	h := sha256.New()
+	for _, side := range SideNames {
+		s := l.SideSlot(side)
+		fmt.Fprintf(h, "%s:%d:%d:%s;", side, s.PerRow, s.Rows, s.Start)
+	}
+	fmt.Fprintf(h, "o:%s", l.FillOrder())
+	fmt.Fprint(h, ";d:even")
+	if layoutToken(&l) == fmt.Sprintf("%x", h.Sum(nil))[:8] {
+		t.Error("even layout kept the token of the first even distribution")
+	}
+}

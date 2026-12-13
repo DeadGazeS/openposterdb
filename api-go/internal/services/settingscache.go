@@ -14,7 +14,7 @@ import (
 // decodes) from SQLite on every request — cache hits included.
 //
 // Invalidation is a per-database generation counter bumped by every
-// services-layer write to api_keys, api_key_settings or global_settings
+// services-layer write to api_keys, api_key_settings, or global_settings
 // (bumpSettingsGen). An entry is only served if it was computed at the
 // current generation, so admin changes take effect on the next request. The
 // TTL only bounds staleness for writes that bypass the services layer.

@@ -206,7 +206,7 @@ func TestRunCoalescedPanicRecovers(t *testing.T) {
 		_, err := set.RunCoalesced("panic-key", func() ([]byte, error) {
 			close(started)
 			<-release // hold the leader inside fn so the waiter can join
-			panic("boom: rasterizer blew up")
+			panic("boom: rasteriser blew up")
 		})
 		leaderDone <- err
 	}()

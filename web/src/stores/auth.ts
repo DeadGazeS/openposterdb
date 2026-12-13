@@ -19,7 +19,7 @@ export const useAuthStore = defineStore('auth', () => {
   const disablePublicPages = ref(false)
 
   // Global default render settings the free key serves with. Fetched lazily and
-  // memoized so the card (rendered on both the landing and login pages) reads it
+  // memoised so the card (rendered on both the landing and login pages) reads it
   // once per session; the backend serves it from cache, so no repeat DB reads.
   const freeKeyDefaults = ref<FreeKeyDefaults | null>(null)
   let freeKeyDefaultsPromise: Promise<void> | null = null
@@ -68,7 +68,7 @@ export const useAuthStore = defineStore('auth', () => {
   // restoreSession runs once per page load: with no token in memory it asks
   // the server for one using the refresh cookie (if the browser has one).
   // Only a definite answer (a token or a 401) settles it; after a server
-  // error, busy server or network error the next navigation asks again, and
+  // error, busy server, or network error the next navigation asks again, and
   // the refresh cookie is left alone.
   let sessionRestore: Promise<boolean> | null = null
   function restoreSession(): Promise<boolean> {

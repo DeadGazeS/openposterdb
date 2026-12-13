@@ -84,7 +84,7 @@ func SetGlobalSettingsBatch(db *sql.DB, settings map[string]string) error {
 }
 
 // RemoveGlobalSettings deletes the given keys from global_settings. Used to
-// drop settings that are no longer set (e.g. per-source color overrides that
+// drop settings that are no longer set (e.g. per-source colour overrides that
 // were reset to their default), since SetGlobalSettingsBatch only upserts.
 func RemoveGlobalSettingsCtx(ctx context.Context, db *sql.DB, keys []string) error {
 	defer bumpSettingsGen(db) // invalidate the settings cache (settingscache.go)
@@ -109,9 +109,9 @@ func RemoveGlobalSettings(db *sql.DB, keys []string) error {
 	return RemoveGlobalSettingsCtx(context.Background(), db, keys)
 }
 
-// PruneStaleColorSettings deletes per-source color rows (color_<key>_<attr>)
+// PruneStaleColorSettings deletes per-source colour rows (color_<key>_<attr>)
 // that exist in the current globals but are absent from the new batch. This
-// keeps reset colors / toggled-off borders from resurrecting on the next load,
+// keeps reset colours / toggled-off borders from resurrecting on the next load,
 // because the batch only carries non-default overrides.
 func PruneStaleColorSettingsCtx(ctx context.Context, db *sql.DB, globals, batch map[string]string) error {
 	var stale []string

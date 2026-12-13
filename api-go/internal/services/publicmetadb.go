@@ -16,7 +16,7 @@ import (
 )
 
 // PublicMetaDB: a keyless fallback for Rotten Tomatoes (critics and
-// audience), Metacritic, Letterboxd and Roger Ebert, looked up by TMDB id.
+// audience), Metacritic, Letterboxd, and Roger Ebert, looked up by TMDB id.
 // Lookups are batched (up to 150 titles a request, after a short gather
 // window); when several rows disagree on a score the most common value wins
 // (ties: the most recently updated). A 429 pauses all lookups for its

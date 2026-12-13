@@ -125,7 +125,7 @@ func TestResolveWithFallback_IMDBSourceFromTMDB(t *testing.T) {
 }
 
 // TestResolveWithFallback_BareNumberNeedsItsType: a plain number is no IMDb
-// id, and whether TVDB, Kitsu or MAL is meant can't be told from the form,
+// id, and whether TVDB, Kitsu, or MAL is meant can't be told from the form,
 // so imdb/81189 is a 400 without any lookup (the old blind chain guessed
 // TVDB after two wasted lookups). tvdb/81189 resolves.
 func TestResolveWithFallback_BareNumberNeedsItsType(t *testing.T) {
@@ -162,7 +162,7 @@ func TestResolveWithFallback_AllMiss(t *testing.T) {
 
 // TestResolveWithFallback_OneLookupByForm: imdb/movie-99 is resolved as the
 // TMDB id its form names, with exactly one lookup. A miss is not retried as
-// other id types (the old chain tried imdb, tmdb and tvdb in turn, which
+// other id types (the old chain tried imdb, tmdb, and tvdb in turn, which
 // doubled the wait while a provider was unreachable).
 func TestResolveWithFallback_OneLookupByForm(t *testing.T) {
 	var hits []string

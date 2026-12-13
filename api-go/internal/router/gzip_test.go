@@ -96,7 +96,7 @@ func TestAcceptsGzip(t *testing.T) {
 		"GZIP":         true,
 		"deflate,gzip": true,
 		"br":           false,
-		"gzip;q=0":     true, // q=0 means deprioritized but still accepted
+		"gzip;q=0":     true, // q=0 means deprioritised but still accepted
 	}
 	for h, want := range cases {
 		if got := acceptsGzip(h); got != want {

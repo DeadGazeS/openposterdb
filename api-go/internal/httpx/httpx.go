@@ -29,7 +29,7 @@ func WriteError(w http.ResponseWriter, status int, message string) {
 
 // WriteAppError writes an *errors.AppError as a JSON {"error": message}
 // response using the AppError's status + client-safe message. For non-AppError
-// errors (or nil) it falls back to a 500 with a sanitized message — never
+// errors (or nil) it falls back to a 500 with a sanitised message — never
 // leaks the raw err.Error() to API callers, mirroring the central sanitisation
 // rule in errors.AppError.ClientMessage. Prefer this over WriteError(w, 500,
 // err.Error()) wherever a handler returns an error it didn't construct itself.

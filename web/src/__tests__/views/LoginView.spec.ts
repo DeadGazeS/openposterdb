@@ -27,6 +27,11 @@ vi.mock('@/stores/auth', () => ({
   useAuthStore: () => mockAuthStore,
 }))
 
+const signInAgain = vi.hoisted(() => ({ take: vi.fn(() => false) }))
+vi.mock('@/lib/staleBuild', () => ({
+  takeSignInAgainNote: signInAgain.take,
+}))
+
 function mountView() {
   return mount(LoginView, {
     global: {
@@ -47,6 +52,7 @@ function mountView() {
 
 describe('LoginView', () => {
   beforeEach(() => {
+    signInAgain.take.mockReturnValue(false)
     setActivePinia(createPinia())
     vi.clearAllMocks()
     mockAuthStore.checkSetupRequired.mockResolvedValue(false)
@@ -246,5 +252,18 @@ describe('LoginView', () => {
     expect(wrapper.find('input#username').exists()).toBe(true)
     expect(wrapper.find('input#apikey').exists()).toBe(false)
     expect(wrapper.text()).toContain('Sign in with API key instead')
+  })
+
+  it('says why after an update ended a key session', async () => {
+    signInAgain.take.mockReturnValue(true)
+    const wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.find('[data-testid="sign-in-again"]').text()).toContain('was updated')
+  })
+
+  it('shows no update note otherwise', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.find('[data-testid="sign-in-again"]').exists()).toBe(false)
   })
 })

@@ -116,10 +116,20 @@ func effectiveProbe() RenderSettings {
 	s.ArtworkOrder = "m,k,t,v"
 	s.OriginalLangFirst = true
 	s.KitsuMALRound = KitsuMALAll
-	s.TitleLogo, s.TitleLogoPosition, s.TitleLogoSize = true, TitleLogoCenter, 60
+	s.TitleLogo, s.TitleLogoPosition, s.TitleLogoSize = true, TitleLogoCentre, 60
 	s.TitleLogoKitsuMAL = true
 	s.EpisodeNumbering = "tvdb-dvd"
 	s.SeasonsRenumbered = true
+	s.LandscapeRatingsLimit = 8
+	s.LandscapeBadgeStyle = BadgeStyleValueTB
+	s.LandscapeLabelStyle = LabelStyleText
+	s.LandscapeTextSize, s.LandscapeBadgeSize, s.LandscapeLogoSize = 115, 125, 135
+	s.LandscapeBadgeWidth, s.LandscapeBadgeHeight = 145, 155
+	s.LandscapeLayout = lay("landscape")
+	s.LandscapeBadgeDirection = BadgeDirectionVertical
+	s.LandscapeEdgeInsetX, s.LandscapeEdgeInsetY = 11, 13
+	s.LandscapeBadgeShape = BadgeShapePill
+	s.LandscapeBadgeAlpha = 50
 	return s
 }
 
@@ -144,7 +154,7 @@ func TestEffectiveSettings_CarriesEveryPerKeyField(t *testing.T) {
 	probe := effectiveProbe()
 	def, want := jsonFields(t, DefaultRenderSettings()), jsonFields(t, probe)
 	for _, col := range APIKeySettingsColumns() {
-		if col == "api_key_id" || col == "colors" { // colors merge with globals; covered elsewhere
+		if col == "api_key_id" || col == "colors" { // colours merge with globals; covered elsewhere
 			continue
 		}
 		if _, ok := want[col]; !ok {

@@ -15,7 +15,7 @@ import { fullFillOrder, layoutTotal } from '@/lib/layout'
 
 const model = defineModel<ImageLayout>({ required: true })
 
-const props = withDefaults(defineProps<{
+withDefaults(defineProps<{
   kind: string
   testPrefix?: string
 }>(), {

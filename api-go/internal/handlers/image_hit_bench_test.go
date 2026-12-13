@@ -16,7 +16,7 @@ import (
 
 // BenchmarkHandleImage_WarmHit measures a public image request whose render
 // is already in the memory cache: API key + settings resolution, ID and
-// ratings cache lookups, cache-key build and the hit itself, against a real
+// ratings cache lookups, cache-key build, and the hit itself, against a real
 // (file-backed, WAL) SQLite database.
 func BenchmarkHandleImage_WarmHit(b *testing.B) {
 	slog.SetDefault(slog.New(slog.NewTextHandler(io.Discard, nil)))

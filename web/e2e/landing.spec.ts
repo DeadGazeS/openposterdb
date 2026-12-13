@@ -9,7 +9,7 @@ test.describe('landing page', () => {
 
     await page.goto('/')
     await expect(page.locator('h1')).toContainText('OpenPosterDB')
-    await expect(page.locator('text=Self-hosted poster, logo, and backdrop serving')).toBeVisible()
+    await expect(page.locator('text=Self-hosted posters, logos, backdrops, landscapes, and episode stills')).toBeVisible()
   })
 
   test('landing page has sign in link that navigates to /login', async ({ page, request }) => {

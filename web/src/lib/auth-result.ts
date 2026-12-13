@@ -1,4 +1,4 @@
-// Outcome of a login, key login or setup request. The backend answers these
+// Outcome of a login, key login, or setup request. The backend answers these
 // with distinct status codes; the views turn the reason into a message.
 export type AuthFailureReason =
   | 'unauthorized' // 401: wrong credentials or unknown key
@@ -16,7 +16,7 @@ export type AuthResult =
 export type AuthFailure = Extract<AuthResult, { ok: false }>
 
 // Refresh outcome: only 'unauthorized' (a 401) ends the session; a server
-// error, busy server, rate limit or network error says nothing about it.
+// error, busy server, rate limit, or network error says nothing about it.
 export type RefreshResult = 'refreshed' | 'unauthorized' | 'unavailable'
 
 /** Retry-After in whole seconds (the backend sends the delta-seconds form). */

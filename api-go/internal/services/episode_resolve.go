@@ -110,7 +110,7 @@ func (s *episodeShow) tvdbID() uint64 {
 	return s.tvdb
 }
 
-// resolveEpisodeCtx resolves "episode-<show>-S<s>E<e>" for an IMDb, TMDB or
+// resolveEpisodeCtx resolves "episode-<show>-S<s>E<e>" for an IMDb, TMDB, or
 // TheTVDB show id. The numbers are counted as clients.EpisodeNumbering says;
 // an episode that source doesn't have is looked up in the other one by the
 // same numbers (TMDB lacks some TheTVDB seasons and the reverse). A source
@@ -197,7 +197,7 @@ func (s *episodeShow) fillEpisode(r *ResolvedID) {
 }
 
 // fromTVDBEpisode builds the result of an episode TheTVDB has, found in the
-// given order, matched to TMDB's copy when there is one (its still, ids and
+// given order, matched to TMDB's copy when there is one (its still, ids, and
 // numbers for ratings). TMDB failing during the match keeps TheTVDB's
 // episode, marked degraded so it is redone once TMDB is back.
 func (s *episodeShow) fromTVDBEpisode(ep *TVDBEpisode, order string, reqSeason, reqEpisode uint32) (*ResolvedID, error) {

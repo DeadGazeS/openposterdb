@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, type APIRequestContext, type Page } from '@playwright/test'
 
 /**
  * Live API tests — require real API keys (TMDB, OMDb/MDBList, optionally Fanart).
@@ -20,7 +20,7 @@ const TEST_IMDB_ID = 'tt0111161'
 const TEST_TMDB_ID = '278'
 
 /** Set up admin, create an API key, return raw key + admin JWT. */
-async function setupAdminAndKey(request: any): Promise<{ apiKey: string; jwt: string }> {
+async function setupAdminAndKey(request: APIRequestContext): Promise<{ apiKey: string; jwt: string }> {
   await request.post('/api/auth/setup', {
     data: { username: 'admin', password: 'testpassword123' },
   })
@@ -144,7 +144,7 @@ test.describe('live API - poster generation', () => {
     const body = await res.json()
     expect(body.total).toBeGreaterThan(0)
     const found = body.items.some(
-      (p: any) => p.cache_key.includes('imdb') && p.cache_key.includes(TEST_IMDB_ID),
+      (p: { cache_key: string }) => p.cache_key.includes('imdb') && p.cache_key.includes(TEST_IMDB_ID),
     )
     expect(found).toBe(true)
   })
@@ -353,6 +353,41 @@ test.describe('live API - backdrop generation', () => {
   })
 })
 
+test.describe('live API - landscape generation', () => {
+  test('landscape route returns a JPEG or the error image, never 400/404', async ({ request }) => {
+    const { apiKey } = await setupAdminAndKey(request)
+
+    const res = await request.get(`/${apiKey}/imdb/landscape-default/${TEST_IMDB_ID}.jpg`, {
+      timeout: 60_000,
+    })
+
+    // Dummy provider keys give the error image; a route that is unknown or
+    // rejects the request would answer 404/400.
+    expect(res.status()).not.toBe(400)
+    expect(res.status()).not.toBe(404)
+
+    if (!isRealImage(res)) {
+      test.skip(true, 'Provider keys not configured or no landscape available')
+      return
+    }
+
+    expect(res.headers()['content-type']).toBe('image/jpeg')
+    const body = await res.body()
+    expect(body[0]).toBe(0xff)
+    expect(body[1]).toBe(0xd8)
+  })
+
+  test('landscape with imageSize=small is accepted', async ({ request }) => {
+    const { apiKey } = await setupAdminAndKey(request)
+
+    const res = await request.get(
+      `/${apiKey}/imdb/landscape-default/${TEST_IMDB_ID}.jpg?imageSize=small`,
+      { timeout: 60_000 },
+    )
+    expect(res.status()).not.toBe(400)
+  })
+})
+
 test.describe('live API - UI poster fetch', () => {
   test('fetch poster from admin UI and verify it appears in table', async ({ page, request }) => {
     const { apiKey } = await setupAdminAndKey(request)
@@ -388,7 +423,7 @@ test.describe('live API - UI poster fetch', () => {
     await expect(submitButton).toBeEnabled()
     await submitButton.click()
 
-    // After fetch, a preview dialog opens — wait for it then close it
+    // After fetch, a preview dialogue opens — wait for it then close it
     const previewDialog = page.locator('[role="dialog"][data-state="open"]')
     await expect(previewDialog).toBeVisible({ timeout: 60_000 })
     await page.keyboard.press('Escape')
@@ -401,7 +436,7 @@ test.describe('live API - UI poster fetch', () => {
 
 test.describe('live API - UI fetch shows preview immediately', () => {
   /** Login and navigate to a given admin page. */
-  async function loginAndNavigate(page: any, request: any, section: string) {
+  async function loginAndNavigate(page: Page, request: APIRequestContext, section: string) {
     await setupAdminAndKey(request)
 
     await page.goto('/login')
@@ -416,13 +451,13 @@ test.describe('live API - UI fetch shows preview immediately', () => {
   }
 
   /** Fetch via UI and assert preview image is visible immediately. */
-  async function fetchAndExpectPreview(page: any, imdbId: string) {
+  async function fetchAndExpectPreview(page: Page, imdbId: string) {
     await page.click('button:has-text("Fetch")')
     const modal = page.getByRole('dialog')
     await modal.locator('input[placeholder="tt1234567"]').fill(imdbId)
     await modal.locator('button[type="submit"]:has-text("Fetch")').click()
 
-    // Preview dialog should open with a visible image — not "Failed to load"
+    // Preview dialogue should open with a visible image — not "Failed to load"
     const previewDialog = page.getByRole('dialog')
     await expect(previewDialog.locator('img')).toBeVisible({ timeout: 60_000 })
     await expect(previewDialog.getByText('Failed to load')).not.toBeVisible()

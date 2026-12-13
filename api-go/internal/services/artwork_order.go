@@ -258,19 +258,25 @@ func ArtworkOrderCacheSuffix(s *RenderSettings, kind string) string {
 const (
 	TitleLogoAuto   = "auto"
 	TitleLogoTop    = "top"
-	TitleLogoCenter = "center"
-	TitleLogoBottom = "bottom"
+	TitleLogoCentre = "centre"
+	// titleLogoCenterLegacy is the American spelling, still accepted from
+	// saved URLs and settings; it reads as TitleLogoCentre.
+	titleLogoCenterLegacy = "center"
+	TitleLogoBottom       = "bottom"
 
 	TitleLogoMinSize     = 40
 	TitleLogoMaxSize     = 90
 	TitleLogoDefaultSize = 70
 )
 
-// ParseTitleLogoPosition maps anything unknown to "auto".
+// ParseTitleLogoPosition maps "center" to "centre" and anything unknown to
+// "auto". The cache token is the first letter, so both spellings share it.
 func ParseTitleLogoPosition(s string) string {
-	switch strings.ToLower(s) {
-	case TitleLogoTop, TitleLogoCenter, TitleLogoBottom:
-		return strings.ToLower(s)
+	switch v := strings.ToLower(s); v {
+	case TitleLogoTop, TitleLogoCentre, TitleLogoBottom:
+		return v
+	case titleLogoCenterLegacy:
+		return TitleLogoCentre
 	}
 	return TitleLogoAuto
 }
@@ -292,9 +298,10 @@ func (s *RenderSettings) TitleLogoActive(kind string) bool {
 }
 
 // OriginalLangCacheSuffix and TitleLogoCacheSuffix add a token only when the
-// option is on, so existing keys stay valid.
+// option is on, so existing keys stay valid. The language order applies to
+// the kinds with language rounds: posters, logos, and landscapes.
 func OriginalLangCacheSuffix(s *RenderSettings, kind string) string {
-	if s.OriginalLangFirst && (kind == "poster" || kind == "logo") {
+	if s.OriginalLangFirst && (kind == "poster" || kind == "logo" || kind == "landscape") {
 		return ".olf"
 	}
 	return ""

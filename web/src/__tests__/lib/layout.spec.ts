@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { fullFillOrder, parseLayout } from '@/lib/layout'
+import { defaultLayout, fullFillOrder, parseLayout } from '@/lib/layout'
 
 describe('parseLayout', () => {
   // The server sends unused sides as Go zero values (start ""). Kept as-is,
@@ -46,5 +46,12 @@ describe('parseLayout', () => {
     expect(parseLayout('{"distribute":"zigzag"}', 'poster').distribute).toBeUndefined()
     expect(fullFillOrder(['top', 'top', 'nope'])).toEqual(['top', 'bottom', 'left', 'right'])
     expect(fullFillOrder(undefined)).toEqual(['bottom', 'top', 'left', 'right'])
+  })
+})
+
+describe('defaultLayout', () => {
+  it('landscape starts from the backdrop layout', () => {
+    expect(defaultLayout('landscape')).toEqual(defaultLayout('backdrop'))
+    expect(defaultLayout('landscape').top).toEqual({ per_row: 5, rows: 1, start: 'r' })
   })
 })

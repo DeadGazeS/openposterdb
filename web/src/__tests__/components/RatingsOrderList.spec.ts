@@ -55,7 +55,7 @@ describe('RatingsOrderList', () => {
     expect(indices[2]!.text()).toBe('3')
   })
 
-  it('renders colored dots from ALL_RATING_SOURCES', () => {
+  it('renders coloured dots from ALL_RATING_SOURCES', () => {
     const wrapper = mountWithModel(['imdb'])
     const dot = wrapper.find('.rounded-full')
     // Style is set via :style binding — check that backgroundColor is set

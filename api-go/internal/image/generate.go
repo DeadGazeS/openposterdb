@@ -32,7 +32,7 @@ const maxTallAspect = 3
 // tiny file claiming e.g. 50000x50000 pixels (a decompression bomb) is
 // rejected before the decoder allocates gigabytes for it.
 //
-// SVG (TMDB serves some logos, often its best version, as SVG) is rasterized
+// SVG (TMDB serves some logos, often its best version, as SVG) is rasterised
 // to at most svgLogoMaxSide pixels on the long side.
 func decodeImage(b []byte) (image.Image, error) {
 	if isSVG(b) {
@@ -55,11 +55,11 @@ func decodeImage(b []byte) (image.Image, error) {
 	return img, err
 }
 
-// svgLogoMaxSide is the long side an SVG is rasterized to: well above the
+// svgLogoMaxSide is the long side an SVG is rasterised to: well above the
 // largest logo a render draws, so the later downscale stays sharp.
 const svgLogoMaxSide = 2000
 
-// svgRasters keeps rasterized SVG logos by content hash: a refresh burst
+// svgRasters keeps rasterised SVG logos by content hash: a refresh burst
 // renders the same logo on many posters, and drawing it at svgLogoMaxSide
 // each time is the slow part. Callers only read the image.
 var svgRasters = services.NewMemCache(64<<20, 64, 0, 30*time.Minute)
@@ -79,7 +79,7 @@ func cachedSVGRaster(b []byte) (image.Image, error) {
 }
 
 // isSVG reports whether b is an SVG document: "<svg" first, or within the
-// first 4 KB after an XML declaration, comment or doctype.
+// first 4 KB after an XML declaration, comment, or doctype.
 func isSVG(b []byte) bool {
 	// A UTF-8 byte order mark and leading whitespace may come first.
 	head := strings.TrimSpace(strings.TrimPrefix(string(b[:min(len(b), 4096)]), string(rune(0xFEFF))))
@@ -576,17 +576,15 @@ func RenderBackdropSync(backdropBytes []byte, params RenderParams) ([]byte, erro
 		return nil, err
 	}
 
-	bounds := base.Bounds()
-	var canvas *image.RGBA
-	if uint32(bounds.Dx()) != params.TargetWidth {
-		scale := float64(params.TargetWidth) / float64(bounds.Dx())
-		targetH := uint32(math.Round(float64(bounds.Dy()) * scale))
-		canvas = image.NewRGBA(image.Rect(0, 0, int(params.TargetWidth), int(targetH)))
-		draw.ApproxBiLinear.Scale(canvas, canvas.Bounds(), base, bounds, draw.Src, nil)
-	} else {
-		canvas = image.NewRGBA(image.Rect(0, 0, bounds.Dx(), bounds.Dy()))
-		draw.Draw(canvas, canvas.Bounds(), base, bounds.Min, draw.Src)
+	// Backdrops and landscapes are always exactly 16:9 (1280×720, 1920×1080,
+	// 3840×2160): a source of another shape is scaled to cover the frame and
+	// centre-cropped, so a 1280×721 source no longer gives 1920×1081.
+	targetW := int(params.TargetWidth)
+	if targetW <= 0 {
+		targetW = base.Bounds().Dx() // no size given: keep the source width
 	}
+	targetH := int(math.Round(float64(targetW) * 9 / 16))
+	canvas := resizeToFill(base, targetW, targetH)
 
 	if len(params.Badges) == 0 {
 		var buf bytes.Buffer

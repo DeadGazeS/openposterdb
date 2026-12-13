@@ -229,6 +229,7 @@ test.describe('settings', () => {
       ['poster-label-style-select', 'poster'],
       ['logo-label-style-select', 'logo'],
       ['backdrop-label-style-select', 'backdrop'],
+      ['landscape-label-style-select', 'landscape'],
     ] as const) {
       await page.getByTestId(`form-tab-${tab}`).click()
       const select = page.getByTestId(testId)
@@ -253,6 +254,22 @@ test.describe('settings', () => {
     await page.getByTestId('form-tab-poster').click()
 
     await expect(page.getByTestId('poster-label-style-select')).toContainText('Text')
+  })
+
+  test('landscape label style persists after change and reload', async ({ page }) => {
+    await goToImage(page)
+    await page.getByTestId('form-tab-landscape').click()
+    await expect(page.getByTestId('landscape-hint')).toBeVisible()
+
+    await selectOption(page, page.getByTestId('landscape-label-style-select'), 'Text')
+    await page.getByTestId('save-settings-button').click()
+    await expect(page.locator('text=Saved')).toBeVisible({ timeout: 5000 })
+
+    await page.reload()
+    await expect(page.getByTestId('page-title')).toContainText('Image')
+    await page.getByTestId('form-tab-landscape').click()
+
+    await expect(page.getByTestId('landscape-label-style-select')).toContainText('Text')
   })
 
   // The e2e backend has no TheTVDB key: TheTVDB numbering is stored (here

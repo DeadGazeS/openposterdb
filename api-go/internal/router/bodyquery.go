@@ -42,7 +42,7 @@ func QueryFromBody(next http.Handler) http.Handler {
 				q.Set(k, fmt.Sprint(t))
 			case nil:
 			default:
-				httpx.WriteError(w, 400, "Parameter "+k+" must be a string, number or boolean")
+				httpx.WriteError(w, 400, "Parameter "+k+" must be a string, number, or boolean")
 				return
 			}
 		}

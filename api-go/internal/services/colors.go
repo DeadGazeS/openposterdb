@@ -7,9 +7,9 @@ import (
 	"strings"
 )
 
-// SourceColorSet holds per-rating-source color overrides. An empty string means
-// "use the default". Colors are hex (#RRGGBB or #RRGGBBAA). Accent and value are
-// the badge section colors (default black); the per-kind badge alpha controls
+// SourceColorSet holds per-rating-source colour overrides. An empty string means
+// "use the default". Colours are hex (#RRGGBB or #RRGGBBAA). Accent and value are
+// the badge section colours (default black); the per-kind badge alpha controls
 // their shared opacity.
 type SourceColorSet struct {
 	Accent string `json:"accent"`
@@ -19,8 +19,8 @@ type SourceColorSet struct {
 }
 
 // RatingVariant describes a Rotten Tomatoes logo variant that carries its own
-// color settings. Rotten Tomatoes picks its logo from the score, so each
-// variant (e.g. "Certified Fresh") is its own color row in the UI.
+// colour settings. Rotten Tomatoes picks its logo from the score, so each
+// variant (e.g. "Certified Fresh") is its own colour row in the UI.
 type RatingVariant struct {
 	Key      string
 	Source   *RatingSource
@@ -39,7 +39,7 @@ var rtVariants = []RatingVariant{
 	{Key: "rta_neg", Source: SourceRtAudience, Label: "Audience · Rotten", MinScore: 0},
 }
 
-// RTVariantByKey returns the Rotten Tomatoes variant for a color key, or nil.
+// RTVariantByKey returns the Rotten Tomatoes variant for a colour key, or nil.
 func RTVariantByKey(key string) *RatingVariant {
 	for i := range rtVariants {
 		if rtVariants[i].Key == key {
@@ -49,7 +49,7 @@ func RTVariantByKey(key string) *RatingVariant {
 	return nil
 }
 
-// IsColorKey reports whether key is a valid color-settings key (a rating source
+// IsColorKey reports whether key is a valid colour-settings key (a rating source
 // key or a Rotten Tomatoes variant key).
 func IsColorKey(key string) bool {
 	if SourceFromKey(key) != nil {
@@ -58,7 +58,7 @@ func IsColorKey(key string) bool {
 	return RTVariantByKey(key) != nil
 }
 
-// AllColorKeys returns every key that can carry per-source color settings:
+// AllColorKeys returns every key that can carry per-source colour settings:
 // the rating source keys plus the Rotten Tomatoes logo variant keys.
 func AllColorKeys() []string {
 	keys := AllSourceKeys()
@@ -80,7 +80,7 @@ func badgeScorePercent(value string) uint32 {
 	return 0
 }
 
-// RatingColorKey returns the color-settings key for a badge. Rotten Tomatoes
+// RatingColorKey returns the colour-settings key for a badge. Rotten Tomatoes
 // badges map to their specific logo variant based on the score; all other
 // sources map to the source key.
 func RatingColorKey(badge *RatingBadge) string {
@@ -98,7 +98,7 @@ func RatingColorKey(badge *RatingBadge) string {
 	return badge.Source.Key
 }
 
-// DefaultColorSetForKey returns the default color set for a color key, mapping
+// DefaultColorSetForKey returns the default colour set for a colour key, mapping
 // Rotten Tomatoes variant keys to their parent source defaults.
 func DefaultColorSetForKey(key string) SourceColorSet {
 	if v := RTVariantByKey(key); v != nil {
@@ -115,7 +115,7 @@ func (c SourceColorSet) HasAny() bool {
 	return c.Accent != "" || c.Value != "" || c.Border != "" || c.Text != ""
 }
 
-// DefaultSourceColors returns the default colors for a source. Both the accent
+// DefaultSourceColors returns the default colours for a source. Both the accent
 // and value sections default to black; the badge alpha controls their opacity.
 // The border is empty by default (no border drawn); users opt into a border.
 func DefaultSourceColors(source *RatingSource) SourceColorSet {
@@ -130,7 +130,7 @@ func DefaultSourceColors(source *RatingSource) SourceColorSet {
 // darkValueHex is the default rating-value background: near-black at 78% alpha.
 const darkValueHex = "#000000c8"
 
-// EffectiveSourceColors returns the effective color set for every color key
+// EffectiveSourceColors returns the effective colour set for every colour key
 // (rating sources plus Rotten Tomatoes logo variants), filling in defaults for
 // any unset override.
 func EffectiveSourceColors(settings *RenderSettings) map[string]SourceColorSet {
@@ -159,7 +159,7 @@ func EffectiveSourceColors(settings *RenderSettings) map[string]SourceColorSet {
 	return out
 }
 
-// ValidateSourceColors checks that every provided color is a valid hex value.
+// ValidateSourceColors checks that every provided colour is a valid hex value.
 func ValidateSourceColors(colors map[string]SourceColorSet) error {
 	for key, c := range colors {
 		if !IsColorKey(key) {
@@ -170,7 +170,7 @@ func ValidateSourceColors(colors map[string]SourceColorSet) error {
 				continue
 			}
 			if _, ok := ParseHexColor(v); !ok {
-				return fmt.Errorf("invalid %s color for %s: %q (expected #RRGGBB or #RRGGBBAA)", name, key, v)
+				return fmt.Errorf("invalid %s colour for %s: %q (expected #RRGGBB or #RRGGBBAA)", name, key, v)
 			}
 		}
 	}
@@ -178,7 +178,7 @@ func ValidateSourceColors(colors map[string]SourceColorSet) error {
 }
 
 // NormalizeSourceColors strips entries that match the source defaults, so only
-// real overrides are stored — keeping cache keys stable for default colors.
+// real overrides are stored — keeping cache keys stable for default colours.
 func NormalizeSourceColors(colors map[string]SourceColorSet) map[string]SourceColorSet {
 	var out map[string]SourceColorSet
 	for _, key := range AllColorKeys() {
@@ -210,7 +210,7 @@ func NormalizeSourceColors(colors map[string]SourceColorSet) map[string]SourceCo
 	return out
 }
 
-// ParseHexColor parses #RRGGBB or #RRGGBBAA into an RGBA color.
+// ParseHexColor parses #RRGGBB or #RRGGBBAA into an RGBA colour.
 func ParseHexColor(s string) (color.RGBA, bool) {
 	s = strings.TrimPrefix(strings.TrimSpace(s), "#")
 	var r, g, b, a uint64
@@ -245,7 +245,7 @@ func ParseHexColor(s string) (color.RGBA, bool) {
 	return color.RGBA{R: uint8(r), G: uint8(g), B: uint8(b), A: uint8(a)}, true
 }
 
-// HexString renders an RGBA color as #RRGGBBAA (or #RRGGBB when opaque).
+// HexString renders an RGBA colour as #RRGGBBAA (or #RRGGBB when opaque).
 func HexString(c color.RGBA) string {
 	if c.A == 255 {
 		return fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B)

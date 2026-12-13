@@ -18,7 +18,7 @@ type memEntry struct {
 	elem        *list.Element
 }
 
-// MemCache is a thread-safe in-memory cache with weight-based capacity, TTL and
+// MemCache is a thread-safe in-memory cache with weight-based capacity, TTL, and
 // idle-TTL eviction — the Go counterpart of the Rust implementation's moka
 // caches. A zero maxBytes/maxEntries means "unlimited" for that dimension.
 type MemCache struct {

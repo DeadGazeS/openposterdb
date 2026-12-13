@@ -28,6 +28,7 @@ export function defaultLayout(kind: string): ImageLayout {
     case 'logo':
       return { top: emptySlot(), right: emptySlot(), bottom: { per_row: 5, rows: 1, start: 'c' }, left: emptySlot(), order }
     case 'backdrop':
+    case 'landscape':
       return { top: { per_row: 5, rows: 1, start: 'r' }, right: emptySlot(), bottom: emptySlot(), left: emptySlot(), order }
     case 'episode':
       return { top: emptySlot(), right: { per_row: 1, rows: 1, start: 't' }, bottom: emptySlot(), left: emptySlot(), order }

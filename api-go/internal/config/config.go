@@ -251,7 +251,7 @@ func envUint64OrDefault(key string, def uint64) uint64 {
 	return n
 }
 
-// ParseByteSize parses a size like "20GB", "500 MiB", "1.5T" or plain bytes
+// ParseByteSize parses a size like "20GB", "500 MiB", "1.5T", or plain bytes
 // ("1073741824"). Units are binary (1 GB = 1024³ bytes). "" or "0" is 0.
 func ParseByteSize(s string) (int64, error) {
 	s = strings.ToUpper(strings.TrimSpace(s))

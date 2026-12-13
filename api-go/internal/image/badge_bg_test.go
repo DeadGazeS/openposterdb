@@ -10,9 +10,9 @@ import (
 // fill spanning the full badge height. Before the fix only the label and value
 // content rects were filled, leaving the padding/gap strips between and below
 // the sections transparent (the artwork showed through the middle and bottom
-// of the badge). The badge is rendered with distinct opaque section colors
+// of the badge). The badge is rendered with distinct opaque section colours
 // (label = accent red, value = green) so a probe row tells both "opaque" and
-// "which section color" apart.
+// "which section colour" apart.
 func TestVerticalBadgeFullHeightBackground(t *testing.T) {
 	loadTestFont(t)
 	badges := []services.RatingBadge{
@@ -31,7 +31,7 @@ func TestVerticalBadgeFullHeightBackground(t *testing.T) {
 	cases := []struct {
 		name      string
 		style     services.BadgeStyle
-		probeRows map[int]bool // y -> expect label (accent) color; false = value color
+		probeRows map[int]bool // y -> expect label (accent) colour; false = value colour
 	}{
 		{
 			// tb: top pad [0,8], label [8,66] (text ink ~[22,48]),
@@ -40,9 +40,9 @@ func TestVerticalBadgeFullHeightBackground(t *testing.T) {
 			name:  "tb",
 			style: services.BadgeStyleLogoTB,
 			probeRows: map[int]bool{
-				4:   true,  // top padding -> label color
-				60:  true,  // label section, below the label text -> label color
-				120: false, // value section, below the value text -> value color
+				4:   true,  // top padding -> label colour
+				60:  true,  // label section, below the label text -> label colour
+				120: false, // value section, below the value text -> value colour
 			},
 		},
 		{
@@ -52,9 +52,9 @@ func TestVerticalBadgeFullHeightBackground(t *testing.T) {
 			name:  "bt",
 			style: services.BadgeStyleValueTB,
 			probeRows: map[int]bool{
-				4:   false, // top padding -> value color
-				12:  false, // value section, above the value text -> value color
-				120: true,  // label section, below the label text -> label color
+				4:   false, // top padding -> value colour
+				12:  false, // value section, above the value text -> value colour
+				120: true,  // label section, below the label text -> label colour
 			},
 		},
 	}

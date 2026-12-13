@@ -24,10 +24,18 @@ interface PreviewState {
 }
 
 const props = defineProps<{
-  kind: 'poster' | 'logo' | 'backdrop' | 'episode'
+  kind: 'poster' | 'logo' | 'backdrop' | 'landscape' | 'episode'
   title: string
+  hint?: string
   preview: PreviewState
   uid?: string
+}>()
+
+// The preview state belongs to the parent (its fetch updates the same object);
+// the panel reports what the <img> did instead of writing into the prop.
+const emit = defineEmits<{
+  previewLoad: [size: { w: number; h: number } | null]
+  previewError: []
 }>()
 
 const editLayout = defineModel<ImageLayout>('editLayout', { required: true })
@@ -55,11 +63,7 @@ const previewStyle = computed(() =>
 
 function onPreviewLoad(e: Event) {
   const img = e.target as HTMLImageElement
-  if (img.naturalWidth && img.naturalHeight) {
-    props.preview.size = { w: img.naturalWidth, h: img.naturalHeight }
-  }
-  props.preview.loading = false
-  props.preview.error = false
+  emit('previewLoad', img.naturalWidth && img.naturalHeight ? { w: img.naturalWidth, h: img.naturalHeight } : null)
 }
 
 function gcd(a: number, b: number): number {
@@ -77,6 +81,7 @@ function aspectRatioLabel(size: { w: number; h: number }): string {
 <template>
   <div class="rounded-md border p-4 space-y-3">
     <p class="text-sm font-semibold">{{ title }}</p>
+    <p v-if="hint" class="text-xs text-muted-foreground" :data-testid="`${kind}-hint`">{{ hint }}</p>
     <div class="flex flex-col md:flex-row gap-4 items-start">
       <div class="flex flex-col items-center gap-1.5 shrink-0">
         <div class="relative w-[320px] shrink-0" :style="previewStyle">
@@ -87,7 +92,7 @@ function aspectRatioLabel(size: { w: number; h: number }): string {
             class="rounded border w-full"
             :class="kind === 'logo' ? 'bg-neutral-900' : undefined"
             @load="onPreviewLoad"
-            @error="preview.loading = false; preview.error = true"
+            @error="emit('previewError')"
           />
           <p v-if="preview.error && !preview.loading" class="text-sm text-muted-foreground py-4">Failed</p>
           <div v-if="preview.loading" class="absolute inset-0 flex items-center justify-center rounded">
@@ -246,40 +251,40 @@ function aspectRatioLabel(size: { w: number; h: number }): string {
           {{ POSTER_FIT_DESCRIPTIONS[fit] ?? 'How non-2:3 posters are fit to the standard 2:3 frame so clients don\'t crop them.' }}
         </p>
       </div>
-      <div v-if="kind === 'backdrop'" class="space-y-2">
+      <div v-if="kind === 'backdrop' || kind === 'landscape'" class="space-y-2">
         <div class="flex items-center gap-4">
           <div class="space-y-1">
-            <Label :for="inputId('backdrop-edge-inset-y')" class="text-xs font-normal text-muted-foreground">Space from edge</Label>
+            <Label :for="inputId(`${kind}-edge-inset-y`)" class="text-xs font-normal text-muted-foreground">Space from edge</Label>
             <div class="flex items-center gap-1">
               <Input
-                :id="inputId('backdrop-edge-inset-y')"
+                :id="inputId(`${kind}-edge-inset-y`)"
                 v-model.number="edgeInsetY"
                 type="number"
                 :min="0"
                 :max="50"
                 class="w-[80px]"
-                data-testid="backdrop-edge-inset-y"
+                :data-testid="`${kind}-edge-inset-y`"
               />
               <span class="text-xs text-muted-foreground">%</span>
             </div>
           </div>
           <div class="space-y-1">
-            <Label :for="inputId('backdrop-edge-inset-x')" class="text-xs font-normal text-muted-foreground">Space from edge</Label>
+            <Label :for="inputId(`${kind}-edge-inset-x`)" class="text-xs font-normal text-muted-foreground">Space from edge</Label>
             <div class="flex items-center gap-1">
               <Input
-                :id="inputId('backdrop-edge-inset-x')"
+                :id="inputId(`${kind}-edge-inset-x`)"
                 v-model.number="edgeInsetX"
                 type="number"
                 :min="0"
                 :max="50"
                 class="w-[80px]"
-                data-testid="backdrop-edge-inset-x"
+                :data-testid="`${kind}-edge-inset-x`"
               />
               <span class="text-xs text-muted-foreground">%</span>
             </div>
           </div>
         </div>
-        <p class="text-xs text-muted-foreground">Inset ratings from the image edge (% of size) — useful when a player crops the backdrop.</p>
+        <p class="text-xs text-muted-foreground">Inset ratings from the image edge (% of size) — useful when a player crops the image.</p>
       </div>
       <div v-if="kind === 'episode'" class="flex items-center gap-2">
         <Checkbox v-model="blur" :id="inputId('episode-blur')" data-testid="episode-blur-checkbox" />

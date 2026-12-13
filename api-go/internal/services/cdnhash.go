@@ -19,7 +19,12 @@ func SettingsHash(s *RenderSettings) string {
 	if s == nil {
 		return ""
 	}
-	b, _ := json.Marshal(s)
+	// The render epochs are in too: a /c/ URL must change when the render
+	// output does, or CDN edges serve the old image for their whole max-age.
+	b, _ := json.Marshal(struct {
+		Epochs   map[string]int
+		Settings *RenderSettings
+	}{renderEpochs, s})
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:16]) // 32 hex chars
 }
@@ -35,7 +40,7 @@ func SettingsHash(s *RenderSettings) string {
 type HashRegistry struct {
 	// served maps a /c/ URL (CDNServedKey) to the cache entry the
 	// authenticated route rendered for it. /c/ serves only from this index —
-	// it never resolves ids, fetches ratings or renders, so a settings hash
+	// it never resolves ids, fetches ratings, or renders, so a settings hash
 	// (deterministic, computable for the defaults) can't be used to make
 	// the server do upstream work without an API key.
 	served *MemCache
@@ -49,7 +54,7 @@ type CDNServed struct {
 	ReleaseDate *string // drives the response max-age (ComputeCDNMaxAge)
 }
 
-// CDNServedKey identifies one /c/ URL: settings hash, id, kind and the
+// CDNServedKey identifies one /c/ URL: settings hash, id, kind, and the
 // ?imageSize the redirect carries (not part of the settings hash).
 func CDNServedKey(hash, idType, kind, idValue, imageSize string) string {
 	return hash + "|" + idType + "|" + kind + "|" + idValue + "|" + imageSize

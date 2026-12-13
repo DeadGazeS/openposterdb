@@ -206,7 +206,7 @@ describe('DashboardView', () => {
     vi.unstubAllGlobals()
   })
 
-  it('formats uptime, database size and hit rate', async () => {
+  it('formats uptime, database size, and hit rate', async () => {
     mockAdminApi.getStats.mockResolvedValue({ ok: true, json: () => Promise.resolve(sampleStats) })
     const wrapper = mountView()
     await flushPromises()
@@ -250,7 +250,7 @@ describe('DashboardView', () => {
     expect(wrapper.find('[data-testid="stats-grid"]').classes()).toContain('lg:grid-cols-3')
   })
 
-  it('applies the saved layout: order, hidden tiles and columns', async () => {
+  it('applies the saved layout: order, hidden tiles, and columns', async () => {
     withPrefs({
       dashboard_layout: JSON.stringify({ order: ['uptime_seconds', 'total_images'], hidden: ['total_api_keys'], columns: 4 }),
     })
@@ -263,9 +263,9 @@ describe('DashboardView', () => {
     expect(wrapper.find('[data-testid="stats-grid"]').classes()).toContain('lg:grid-cols-4')
   })
 
-  // Customize before the saved layout arrived used to edit the default
+  // Customise before the saved layout arrived used to edit the default
   // layout, and Done then overwrote the saved one.
-  it('Customize waits for the saved layout to load', async () => {
+  it('Customise waits for the saved layout to load', async () => {
     let resolvePrefs!: (v: unknown) => void
     mockAdminApi.getStats.mockResolvedValue({ ok: true, json: () => Promise.resolve(sampleStats) })
     mockAdminApi.getPrefs.mockImplementation(() => new Promise((r) => { resolvePrefs = r }))

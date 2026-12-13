@@ -1,4 +1,5 @@
 import { createRouter, createWebHistory, type RouteLocationNormalized } from 'vue-router'
+import { isBuildStale, isChunkLoadError, noteSignInAgain, reloadForNewBuild } from '@/lib/staleBuild'
 import { useAuthStore } from '@/stores/auth'
 import { IMAGE_LIST_KINDS, IMAGE_LIST_TITLES } from '@/lib/api'
 
@@ -203,6 +204,26 @@ const router = createRouter({
   ],
 })
 
+// After a deploy (seen when the tab came back into view), the next navigation
+// loads its target fresh so the new build is used. Leaving a page drops its
+// unsaved state anyway, so nothing is lost that navigating wouldn't lose. A
+// key session lives in memory only and stays in the page.
+export function staleBuildGuard(to: RouteLocationNormalized): boolean {
+  if (!isBuildStale() || useAuthStore().isApiKeySession) return true
+  return !reloadForNewBuild(to.fullPath)
+}
+
+// A page file from an older build is gone after a deploy: load the target
+// page fresh so the new build is used, instead of the navigation failing. A
+// key session ends with the reload; the login page then says why.
+export function handleNavigationError(err: unknown, to: RouteLocationNormalized): void {
+  if (!isChunkLoadError(err)) return
+  if (useAuthStore().isApiKeySession) noteSignInAgain()
+  reloadForNewBuild(to.fullPath)
+}
+
+router.beforeEach(staleBuildGuard)
 router.beforeEach(routeGuard)
+router.onError(handleNavigationError)
 
 export default router

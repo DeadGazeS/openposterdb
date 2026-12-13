@@ -10,7 +10,7 @@ const features = [
   {
     icon: Image,
     title: "Posters & Backdrops",
-    desc: "Generate and serve posters, logos, and backdrops for movies, shows, episodes, and collections.",
+    desc: "Posters, logos, backdrops, landscapes, and episode stills for movies, shows, and anime, rendered on demand.",
   },
   {
     icon: KeyRound,
@@ -20,12 +20,12 @@ const features = [
   {
     icon: Zap,
     title: "Fast & Cached",
-    desc: "In-memory caching and on-disk storage for instant poster delivery.",
+    desc: "Memory, disk, and database caches with background refresh; offline ID mapping saves API calls.",
   },
   {
     icon: Shield,
     title: "RPDB Compatible",
-    desc: "Drop-in replacement for RPDB with full API compatibility.",
+    desc: "Drop-in replacement for RPDB: same URL shape, so Plex, Jellyfin, and AIOMetadata setups switch over.",
   },
 ];
 
@@ -54,11 +54,11 @@ const posters = [
 
 const positions = [
   { src: "/examples/pos-tl.webp", label: "Top left" },
-  { src: "/examples/pos-tc.webp", label: "Top center" },
+  { src: "/examples/pos-tc.webp", label: "Top centre" },
   { src: "/examples/pos-tr.webp", label: "Top right" },
   { src: "/examples/pos-r.webp", label: "Right" },
   { src: "/examples/pos-bl.webp", label: "Bottom left" },
-  { src: "/examples/pos-bc.webp", label: "Bottom center" },
+  { src: "/examples/pos-bc.webp", label: "Bottom centre" },
   { src: "/examples/pos-br.webp", label: "Bottom right" },
   { src: "/examples/pos-l.webp", label: "Left" },
 ];
@@ -79,6 +79,11 @@ const dataProviders = [
   { name: "MDBList", url: "https://mdblist.com/", keyUrl: "https://mdblist.com/preferences/", desc: "Aggregated ratings from multiple sources" },
   { name: "OMDb", url: "https://www.omdbapi.com/", keyUrl: "https://www.omdbapi.com/apikey.aspx", desc: "Alternative ratings source" },
   { name: "Fanart.tv", url: "https://fanart.tv/", keyUrl: "https://fanart.tv/get-an-api-key/", desc: "Fan art, logos, and backdrops" },
+  { name: "TheTVDB", url: "https://thetvdb.com/", keyUrl: "https://thetvdb.com/api-information", desc: "Series artwork, textless posters, and episode numbering" },
+  { name: "Trakt", url: "https://trakt.tv/", keyUrl: "https://trakt.tv/oauth/applications", desc: "Trakt ratings, including episodes" },
+  { name: "Kitsu", url: "https://kitsu.io/", desc: "Anime posters, backdrops, and episode stills" },
+  { name: "AniList", url: "https://anilist.co/", desc: "MyAnimeList ID lookups" },
+  { name: "PublicMetaDB", url: "https://publicmetadb.com/", desc: "Optional keyless ratings to fill gaps" },
   { name: "RPDB", url: "https://ratingposterdb.com/", desc: "The original inspiration for this project" },
   { name: "Simple Icons", url: "https://simpleicons.org/", desc: "SVG icons for popular brands" },
 ];
@@ -91,6 +96,8 @@ const ratingSources = [
   { name: "Trakt", url: "https://trakt.tv/" },
   { name: "Letterboxd", url: "https://letterboxd.com/" },
   { name: "MyAnimeList", url: "https://myanimelist.net/" },
+  { name: "MDBList", url: "https://mdblist.com/" },
+  { name: "Roger Ebert", url: "https://www.rogerebert.com/" },
 ];
 
 const ratingIcons = [
@@ -184,7 +191,7 @@ const episodes = [
           <h1 class="text-4xl font-bold tracking-tight sm:text-5xl">OpenPosterDB</h1>
           <p class="text-xs text-muted-foreground">v{{ version }}</p>
           <p class="text-lg text-muted-foreground max-w-xl mx-auto">
-            Self-hosted poster, logo, and backdrop serving for your media server.
+            Self-hosted posters, logos, backdrops, landscapes, and episode stills with rating badges for your media server.
           </p>
           <div class="pt-4">
             <NavButtons />
@@ -298,7 +305,7 @@ const episodes = [
         <div class="space-y-4 text-center">
           <h2 class="text-2xl font-semibold">Backdrops</h2>
           <p class="text-sm text-muted-foreground max-w-lg mx-auto">
-            Backdrops get rating badges in the top-right corner for a clean overlay.
+            Backdrops get rating badges along the top edge by default. Landscapes are 16:9 backdrops that prefer one with the title as text, for wide tiles.
           </p>
           <div class="flex flex-wrap justify-center gap-4">
             <div v-for="b in backdrops" :key="b.src" class="space-y-1">
@@ -334,11 +341,11 @@ const episodes = [
           </div>
         </div>
 
-        <!-- Badge Position -->
+        <!-- Badge Layout -->
         <div class="space-y-4 text-center">
-          <h2 class="text-2xl font-semibold">Badge Position</h2>
+          <h2 class="text-2xl font-semibold">Badge Layout</h2>
           <p class="text-sm text-muted-foreground max-w-lg mx-auto">
-            Place rating badges anywhere on the poster &mdash; corners, edges, or centered.
+            Choose how many badges sit on each side of the image and where each side starts &mdash; corners, edges, or centred.
           </p>
           <div class="grid grid-cols-2 sm:grid-cols-4 gap-4 justify-items-center">
             <div v-for="p in positions" :key="p.src" class="space-y-2">
@@ -358,8 +365,8 @@ const episodes = [
         <div class="space-y-4 text-center">
           <h2 class="text-2xl font-semibold">Badge Style</h2>
           <p class="text-sm text-muted-foreground max-w-lg mx-auto">
-            Horizontal badges show the source icon and score side by side. Vertical badges stack
-            them.
+            Horizontal badges show the source icon and score side by side, vertical badges stack
+            them. Either can put the logo or the number first.
           </p>
           <div class="flex flex-wrap items-end justify-center gap-6">
             <div v-for="s in styles" :key="s.src" class="space-y-2">
@@ -379,7 +386,7 @@ const episodes = [
         <div class="space-y-4 text-center">
           <h2 class="text-2xl font-semibold">Label Style</h2>
           <p class="text-sm text-muted-foreground max-w-lg mx-auto">
-            Show rating sources as colored icons, text labels, or official provider logos.
+            Show rating sources as white icons, text labels, official provider logos, or high-resolution logos.
           </p>
           <div class="flex flex-wrap items-end justify-center gap-6">
             <div v-for="l in labels" :key="l.src" class="space-y-2">
@@ -400,7 +407,7 @@ const episodes = [
           <div class="space-y-2">
             <h2 class="text-2xl font-semibold">Badge Size</h2>
             <p class="text-sm text-muted-foreground max-w-lg mx-auto">
-              Control how large the rating badges appear on your images.
+              Text, badge, and logo size each scale from 50% to 400%, per image type.
             </p>
           </div>
 

@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import FreeApiKeyCard from '@/components/FreeApiKeyCard.vue'
 import { commonAuthMessage } from '@/lib/auth-result'
+import { takeSignInAgainNote } from '@/lib/staleBuild'
 
 const auth = useAuthStore()
 const router = useRouter()
@@ -17,6 +18,8 @@ const username = ref('')
 const password = ref('')
 const apiKeyInput = ref('')
 const error = ref('')
+// Set when a reload for a new build ended a key session (kept in memory only).
+const signInAgain = takeSignInAgainNote()
 const loading = ref(false)
 const checking = ref(true)
 
@@ -113,6 +116,9 @@ function toggleMode() {
           </div>
         </template>
 
+        <p v-if="signInAgain && !error" data-testid="sign-in-again" class="text-sm text-muted-foreground">
+          OpenPosterDB was updated. Please sign in again.
+        </p>
         <p v-if="error" class="text-sm text-destructive">{{ error }}</p>
         <Button type="submit" class="w-full" :disabled="loading">
           {{ loading ? 'Signing in...' : 'Sign in' }}

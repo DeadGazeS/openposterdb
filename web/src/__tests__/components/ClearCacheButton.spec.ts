@@ -26,18 +26,18 @@ function mountButton() {
 }
 
 async function openAndConfirm(wrapper: ReturnType<typeof mountButton>) {
-  // Only the trigger is shown until clicked (dialog is closed).
+  // Only the trigger is shown until clicked (dialogue is closed).
   await wrapper.find('button').trigger('click')
   await flushPromises()
   const clearButtons = wrapper.findAll('button').filter((b) => b.text().trim() === 'Clear Cache and Images')
-  await clearButtons[clearButtons.length - 1]!.trigger('click') // the dialog confirm
+  await clearButtons[clearButtons.length - 1]!.trigger('click') // the dialogue confirm
   await flushPromises()
 }
 
 describe('ClearCacheButton', () => {
   beforeEach(() => vi.clearAllMocks())
 
-  it('does not show the dialog until the button is clicked', () => {
+  it('does not show the dialogue until the button is clicked', () => {
     mockAdminApi.purgeAll.mockReturnValue(new Promise(() => {}))
     const wrapper = mountButton()
     expect(wrapper.findAll('button').length).toBe(1)

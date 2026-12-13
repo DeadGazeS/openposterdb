@@ -169,7 +169,7 @@ func TestArtworkOrderCacheSuffix_OnlySourcesTheKindCanUse(t *testing.T) {
 	if got := ArtworkOrderCacheSuffix(&s, "logo"); got != "" {
 		t.Errorf("logo: %q", got)
 	}
-	// Episodes come from TMDB, TheTVDB and Kitsu; Fanart.tv and MAL don't count.
+	// Episodes come from TMDB, TheTVDB, and Kitsu; Fanart.tv and MAL don't count.
 	if got := ArtworkOrderCacheSuffix(&s, "episode"); got != ".aoktv" {
 		t.Errorf("episode: %q", got)
 	}
@@ -179,7 +179,7 @@ func TestArtworkOrderCacheSuffix_OnlySourcesTheKindCanUse(t *testing.T) {
 	}
 }
 
-// An episode's image depends on the order of TMDB, TheTVDB and Kitsu, so
+// An episode's image depends on the order of TMDB, TheTVDB, and Kitsu, so
 // orders that differ there must not share a cache entry. Orders that only
 // move Fanart.tv or MAL keep the default key (existing entries stay valid).
 func TestArtworkOrderCacheSuffix_EpisodeOrder(t *testing.T) {
@@ -213,7 +213,7 @@ func TestArtworkOrderNone(t *testing.T) {
 		}
 	}
 	if got := NormalizeArtworkOrder(" None "); got != ArtworkOrderNone {
-		t.Errorf("normalize: %q", got)
+		t.Errorf("normalise: %q", got)
 	}
 	s := RenderSettings{ArtworkOrder: "none"}
 	if got := s.ArtworkSources(); len(got) != 0 {

@@ -84,7 +84,7 @@ func gaussianBlurRGBA(img *image.RGBA) {
 	}
 }
 
-// gauss3 returns the per-channel [1,2,1]/4 blend of (center, a, b). The sum
+// gauss3 returns the per-channel [1,2,1]/4 blend of (centre, a, b). The sum
 // is taken in uint16: in uint8, 2*255 + 255 + 255 wrapped around and turned
 // white into 63. Works on premultiplied color.RGBA the same way as on NRGBA
 // (the weighted average commutes with premultiplication).

@@ -72,7 +72,7 @@ func ListImageMetaByKindCtx(ctx context.Context, db *sql.DB, imageType, sortBy, 
 		sortBy = "created_at"
 	}
 	// Callers send the direction in either case (the web UI sends lowercase
-	// "asc"/"desc") — normalize before the allowlist check, otherwise every
+	// "asc"/"desc") — normalise before the allowlist check, otherwise every
 	// lowercase value silently fell back to DESC and direction flips were
 	// no-ops at the SQL level.
 	sortDir = strings.ToUpper(sortDir)
@@ -112,7 +112,7 @@ func ListImageMetaByKindCtx(ctx context.Context, db *sql.DB, imageType, sortBy, 
 
 // ImageMetaForTitleCtx returns the rows of one requested id ("imdb/tt1"): the
 // key itself and its variants ("imdb/tt1_t_en@…", not "imdb/tt12"), the most
-// recently updated first. The fetch dialog shows the source and requesting key
+// recently updated first. The fetch dialogue shows the source and requesting key
 // of what it just fetched without searching the list page.
 func ImageMetaForTitleCtx(ctx context.Context, db *sql.DB, imageType, key string) ([]ImageMetaItem, error) {
 	FlushImageAccess(db)
@@ -250,7 +250,7 @@ func UpsertImageMeta(db *sql.DB, cacheKey string, releaseDate *string, imageType
 var imageAccessFlushInterval = 60 * time.Second
 
 type accessRecorder struct {
-	flushMu   sync.Mutex // serializes flushes (the shutdown flush waits for a running one)
+	flushMu   sync.Mutex // serialises flushes (the shutdown flush waits for a running one)
 	mu        sync.Mutex
 	pending   map[string]int64 // cache_key -> unix seconds of the latest serve
 	pendingBy map[string]int64 // cache_key -> API key (id) that requested it last; 0 unknown
@@ -387,6 +387,8 @@ func ImageSubdir(key string) string {
 		return "logos"
 	case "backdrop", "b":
 		return "backdrops"
+	case "landscape", "a":
+		return "landscapes"
 	case "episode", "e":
 		return "episodes"
 	}

@@ -1,12 +1,8 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, type APIRequestContext } from '@playwright/test'
 
 test.describe('API key login flow', () => {
   /** Create an admin + API key via the API, return the raw key. */
-  async function createApiKey(request: typeof test extends (
-    ...args: infer _
-  ) => void
-    ? never
-    : any): Promise<string> {
+  async function createApiKey(request: APIRequestContext): Promise<string> {
     // Ensure admin exists
     await request.post('/api/auth/setup', {
       data: { username: 'admin', password: 'testpassword123' },

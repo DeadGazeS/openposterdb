@@ -496,7 +496,7 @@ var Migrations = []Migration{
 	},
 	{
 		// Per-key override for RenderSettings.UseKitsu (see NOTES.md #13/#14):
-		// previously not modeled per-key at all, so the checkbox on a per-key
+		// previously not modelled per-key at all, so the checkbox on a per-key
 		// settings form silently no-opped regardless of what was saved.
 		SQL:           "ALTER TABLE api_key_settings ADD COLUMN use_kitsu INTEGER NOT NULL DEFAULT 1",
 		ExpectedError: "duplicate column",
@@ -513,7 +513,7 @@ var Migrations = []Migration{
 	},
 	{
 		// Artwork source list (artwork_order: k,m,t,f,v) replacing image_source,
-		// use_kitsu, use_mal and anime_artwork. '' = derive from those columns.
+		// use_kitsu, use_mal, and anime_artwork. '' = derive from those columns.
 		SQL:           "ALTER TABLE api_key_settings ADD COLUMN artwork_order TEXT NOT NULL DEFAULT ''",
 		ExpectedError: "duplicate column",
 	},
@@ -614,4 +614,14 @@ var Migrations = []Migration{
 		// the key; the profile of an old row follows from its version.
 		Func: migrateTextCheckProfile,
 	},
+	{
+		// Landscape image kind: 14 per-key landscape_* columns filled from
+		// the backdrop_* ones, and the global backdrop_* keys copied to
+		// landscape_* while none exists (services.MigrateLandscapeSettingsCtx).
+		Func: migrateLandscapeSettings,
+	},
+}
+
+func migrateLandscapeSettings(db *sql.DB) error {
+	return services.MigrateLandscapeSettingsCtx(context.Background(), db)
 }

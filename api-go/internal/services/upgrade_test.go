@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -70,9 +69,7 @@ func TestRunUpgrades_CreatesUpgradesTable(t *testing.T) {
 		"v004_badge_size_int_columns",
 		"v005_rust_render_cache",
 	}
-	if RenderEpoch > 0 {
-		want = append(want, "render_epoch_"+strconv.Itoa(RenderEpoch))
-	}
+	want = append(want, renderEpochUpgradeName())
 	var got []string
 	for rows.Next() {
 		var name string
@@ -701,8 +698,5 @@ func TestUpgradeV004_FailureKeepsLegacyColumn(t *testing.T) {
 // upgradeCount is the number of upgrades rows a full RunUpgrades records:
 // v001…v005 plus the render-epoch sweep when the epoch is above 0.
 func upgradeCount() int {
-	if RenderEpoch > 0 {
-		return 6
-	}
-	return 5
+	return 6
 }

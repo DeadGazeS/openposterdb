@@ -33,7 +33,7 @@ func HandleIcon(w http.ResponseWriter, r *http.Request) {
 // matches the previews. `source` is the rating source key; `value` is the
 // rating shown (for Rotten Tomatoes the value also selects the logo variant).
 // Optional query params mirror the preview endpoint so live, unsaved form
-// changes (colors, alpha, shape, label style, order) are reflected:
+// changes (colours, alpha, shape, label style, order) are reflected:
 // colors, badge_alpha, badge_shape, label_style, ratings_order,
 // ratings_exclude, ratings_limit.
 func HandleBadgePreview(db *sql.DB) http.HandlerFunc {

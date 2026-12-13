@@ -55,7 +55,7 @@ func TestHandleStats_DiskCacheSize(t *testing.T) {
 	}
 }
 
-// Uptime, database size and the memory image cache's request counters.
+// Uptime, database size, and the memory image cache's request counters.
 func TestHandleStats_UptimeDatabaseAndHitRate(t *testing.T) {
 	db := newHandlersTestDB(t)
 	caches := &services.MemCacheSet{ImageMem: services.NewMemCache(0, 0, time.Hour, 0)}

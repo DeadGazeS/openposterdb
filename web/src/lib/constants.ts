@@ -87,7 +87,7 @@ export const SOURCE_BADGE_SAMPLES: Record<string, { value: string; label: string
   ebert: [{ value: '4.0', label: 'Roger Ebert' }],
 }
 
-/** The six Rotten Tomatoes logo variants, each with its own badge color
+/** The six Rotten Tomatoes logo variants, each with its own badge colour
  * settings (keys match the backend `RatingColorKey`). */
 export const RT_COLOR_VARIANTS = [
   { key: 'rt_cf', label: 'Rotten Tomatoes (Critics) · Certified Fresh', color: '#b92308' },
@@ -98,7 +98,7 @@ export const RT_COLOR_VARIANTS = [
   { key: 'rta_neg', label: 'Rotten Tomatoes (Audience) · Rotten', color: '#b92308' },
 ] as const
 
-/** Rows for the "Rating Colors" section: the non-Rotten-Tomatoes sources plus
+/** Rows for the "Rating Colours" section: the non-Rotten-Tomatoes sources plus
  * one row per Rotten Tomatoes logo variant, in the natural source order. */
 export const RATING_COLOR_ROWS = [
   { key: 'imdb', label: 'IMDb', color: '#b4910f' },
@@ -130,7 +130,7 @@ export const POSTER_FIT_DESCRIPTIONS: Record<string, string> = {
   pad: 'Fit the whole poster inside the 2:3 frame and fill the leftover bars with solid black.',
 }
 export const POSITION_LABELS: Record<string, string> = {
-  bc: 'Bottom Center', tc: 'Top Center', l: 'Left', r: 'Right',
+  bc: 'Bottom Centre', tc: 'Top Centre', l: 'Left', r: 'Right',
   tl: 'Top Left', tr: 'Top Right', bl: 'Bottom Left', br: 'Bottom Right',
 }
 

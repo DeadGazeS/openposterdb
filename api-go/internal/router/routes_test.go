@@ -105,11 +105,13 @@ var routeProbes = []probe{
 	{"GET", "/api/admin/preview/poster", 401},
 	{"GET", "/api/admin/preview/logo", 401},
 	{"GET", "/api/admin/preview/backdrop", 401},
+	{"GET", "/api/admin/preview/landscape", 401},
 	{"GET", "/api/admin/preview/episode", 401},
 	// key self-service previews
 	{"GET", "/api/key/me/preview/poster", 401},
 	{"GET", "/api/key/me/preview/logo", 401},
 	{"GET", "/api/key/me/preview/backdrop", 401},
+	{"GET", "/api/key/me/preview/landscape", 401},
 	{"GET", "/api/key/me/preview/episode", 401},
 	// kind routes: list/clear
 	{"GET", "/api/admin/posters", 401},
@@ -118,6 +120,8 @@ var routeProbes = []probe{
 	{"DELETE", "/api/admin/logos", 401},
 	{"GET", "/api/admin/backdrops", 401},
 	{"DELETE", "/api/admin/backdrops", 401},
+	{"GET", "/api/admin/landscapes", 401},
+	{"DELETE", "/api/admin/landscapes", 401},
 	{"GET", "/api/admin/episodes", 401},
 	{"DELETE", "/api/admin/episodes", 401},
 	// kind routes: item image/purge (posters + episodes: /image subroute)
@@ -127,13 +131,16 @@ var routeProbes = []probe{
 	{"GET", "/api/admin/episodes/tmdb/1/image", 401},
 	{"DELETE", "/api/admin/episodes/tmdb/1", 401},
 	{"POST", "/api/admin/episodes/tmdb/1/fetch", 401},
-	// kind routes: item image/purge (logos + backdrops: image on base path)
+	// kind routes: item image/purge (logos, backdrops, landscapes: image on base path)
 	{"GET", "/api/admin/logos/tmdb/1", 401},
 	{"DELETE", "/api/admin/logos/tmdb/1", 401},
 	{"POST", "/api/admin/logos/tmdb/1/fetch", 401},
 	{"GET", "/api/admin/backdrops/tmdb/1", 401},
 	{"DELETE", "/api/admin/backdrops/tmdb/1", 401},
 	{"POST", "/api/admin/backdrops/tmdb/1/fetch", 401},
+	{"GET", "/api/admin/landscapes/tmdb/1", 401},
+	{"DELETE", "/api/admin/landscapes/tmdb/1", 401},
+	{"POST", "/api/admin/landscapes/tmdb/1/fetch", 401},
 	// free key + icons (open)
 	{"GET", "/api/free-key/settings", 200},
 	{"GET", "/api/icons/bogus/key", -1}, // handler JSON 404 proves route exists

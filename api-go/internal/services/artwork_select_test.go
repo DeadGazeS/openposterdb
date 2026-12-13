@@ -170,3 +170,25 @@ func TestSelectFanartImage_Tiers(t *testing.T) {
 		t.Error("empty list must not select")
 	}
 }
+
+// TheTVDB tags backgrounds with a language like posters: a landscape's
+// language round takes a background in that language (movies file them under
+// the series type too); untagged ones are left to the last round.
+func TestSelectTVDBArtworkInLang_Backdrop(t *testing.T) {
+	deu, eng := "deu", "eng"
+	r := &TVDBRecord{IsMovie: true, Artworks: []TVDBArtwork{
+		{Type: tvdbArtMovieBackground, Image: "https://artworks.thetvdb.com/none.jpg", Score: 9},
+		{Type: tvdbArtSeriesBackground, Image: "https://artworks.thetvdb.com/de.jpg", Language: &deu, Score: 1},
+		{Type: tvdbArtMovieBackground, Image: "https://artworks.thetvdb.com/en.jpg", Language: &eng, Score: 5},
+		{Type: tvdbArtMoviePoster, Image: "https://artworks.thetvdb.com/de-poster.jpg", Language: &deu, Score: 9},
+	}}
+	if got := SelectTVDBArtworkInLang(r, "backdrop", "de"); got != "https://artworks.thetvdb.com/de.jpg" {
+		t.Errorf("de: %q", got)
+	}
+	if got := SelectTVDBArtworkInLang(r, "backdrop", "en"); got != "https://artworks.thetvdb.com/en.jpg" {
+		t.Errorf("en: %q", got)
+	}
+	if got := SelectTVDBArtworkInLang(r, "backdrop", "fr"); got != "" {
+		t.Errorf("fr: %q, want none (untagged is the last round's)", got)
+	}
+}
