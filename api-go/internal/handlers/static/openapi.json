@@ -1,58 +1,570 @@
 {
   "openapi": "3.0.3",
   "info": {
-    "title": "openposterdb API",
-    "description": "HTTP API for OpenPosterDB. The full per-route surface lives in api-go/internal/router/routes.go; this document covers the endpoints you most often need to know about from a client or external tool.",
+    "title": "OpenPosterDB API",
+    "description": "HTTP API of OpenPosterDB, a self-hosted, RPDB-compatible service for posters, logos, backdrops, landscapes, and episode images with rating badges. Image routes take an API key in the path; the management API under `/api/` returns JSON (`{\"error\": ...}` on failure; unknown `/api/` paths are a JSON 404). Admin routes need the token from `/api/auth/login` as `Authorization: Bearer`; `/api/key/me` routes the token from `/api/auth/key-login`. The image parameters are described in detail in docs/api.md.",
     "version": "1.x"
   },
   "servers": [{"url": "/"}],
   "tags": [
-    {"name": "Auth"},
-    {"name": "API Keys"},
-    {"name": "Settings"},
-    {"name": "Cache"},
-    {"name": "Preview"},
-    {"name": "Icons"},
-    {"name": "Image"},
-    {"name": "Admin"}
+    {"name": "Image", "description": "Public image routes (API key in the path)"},
+    {"name": "Auth", "description": "Admin and API-key sessions"},
+    {"name": "API Keys", "description": "Manage API keys and their settings (admin)"},
+    {"name": "Own Key", "description": "Self-service for an API-key session"},
+    {"name": "Settings", "description": "Global settings, provider keys, network, backup (admin)"},
+    {"name": "Cache", "description": "Cached images (admin)"},
+    {"name": "Preview", "description": "Settings previews (admin)"},
+    {"name": "Icons", "description": "Rating source icons and sample badges (public)"},
+    {"name": "Admin", "description": "Dashboard, preferences, update check"},
+    {"name": "Health", "description": "Probes and this spec"}
   ],
   "components": {
     "securitySchemes": {
-      "adminAuth": {"type": "apiKey", "in": "cookie", "name": "token"},
-      "keyAuth": {"type": "http", "scheme": "bearer", "bearerFormat": "JWT"}
+      "adminAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "Admin session token from /api/auth/login, /api/auth/setup, or /api/auth/refresh (a `token` cookie is accepted too)."
+      },
+      "keyAuth": {"type": "http", "scheme": "bearer", "bearerFormat": "JWT", "description": "API-key session token from /api/auth/key-login."},
+      "refreshCookie": {"type": "apiKey", "in": "cookie", "name": "refresh_token", "description": "HttpOnly refresh cookie set by login, setup, and refresh."}
+    },
+    "parameters": {
+      "lang": {
+        "name": "lang",
+        "in": "query",
+        "schema": {"type": "string"},
+        "description": "Image language for this request, e.g. `de` or `pt-BR`. An invalid code is ignored."
+      },
+      "imageSize": {
+        "name": "imageSize",
+        "in": "query",
+        "schema": {"type": "string", "enum": ["small", "medium", "large", "very-large", "verylarge"]},
+        "description": "Output size (default `medium`). `small` only for backdrops, landscapes, and episodes; anything else is a 400."
+      },
+      "ratings_limit": {
+        "name": "ratings_limit",
+        "in": "query",
+        "schema": {"type": "integer", "minimum": 0, "maximum": 10},
+        "description": "Maximum number of badges (0 = none). Default: the layout's capacity. On the image route, a value outside 0-10 makes the request ignore all other render parameters (`lang` and `imageSize` still apply)."
+      },
+      "ratings_order": {
+        "name": "ratings_order",
+        "in": "query",
+        "schema": {"type": "string"},
+        "description": "Comma-separated rating keys in display order: `imdb`, `tmdb`, `rt`, `rta`, `mc`, `trakt`, `lb`, `mal`, `mdblist`, `ebert`. Present but empty clears the stored order."
+      },
+      "ratings_exclude": {
+        "name": "ratings_exclude",
+        "in": "query",
+        "schema": {"type": "string"},
+        "description": "Comma-separated rating keys to hide (same keys as `ratings_order`). Present but empty clears the stored list."
+      },
+      "badge_style": {
+        "name": "badge_style",
+        "in": "query",
+        "schema": {"type": "string", "enum": ["d", "h", "v", "lr", "rl", "tb", "bt"]},
+        "description": "Badge style: `h`/`lr` logo left, `rl` value left, `v`/`tb` logo on top, `bt` value on top, `d` default (follows the badge direction)."
+      },
+      "label_style": {
+        "name": "label_style",
+        "in": "query",
+        "schema": {"type": "string", "enum": ["t", "i", "o", "h"]},
+        "description": "Label: `t` text, `i` white icons, `o` official logos, `h` high-resolution logos."
+      },
+      "text_size": {
+        "name": "text_size",
+        "in": "query",
+        "schema": {"type": "integer", "minimum": 50, "maximum": 400},
+        "description": "Rating text size. Percent of the default (100); clamped to 50-400."
+      },
+      "badge_size": {
+        "name": "badge_size",
+        "in": "query",
+        "schema": {"type": "string"},
+        "description": "Badge size in percent (50-400, 100 = default) or a legacy size name `xs`, `s`, `m`, `l`, `xl`."
+      },
+      "badge_width": {
+        "name": "badge_width",
+        "in": "query",
+        "schema": {"type": "integer", "minimum": 50, "maximum": 400},
+        "description": "Badge frame width. Percent of the default (100); clamped to 50-400."
+      },
+      "badge_height": {
+        "name": "badge_height",
+        "in": "query",
+        "schema": {"type": "integer", "minimum": 50, "maximum": 400},
+        "description": "Badge frame height. Percent of the default (100); clamped to 50-400."
+      },
+      "logo_size": {
+        "name": "logo_size",
+        "in": "query",
+        "schema": {"type": "integer", "minimum": 50, "maximum": 400},
+        "description": "Rating source logo size. Percent of the default (100); clamped to 50-400."
+      },
+      "badge_direction": {
+        "name": "badge_direction",
+        "in": "query",
+        "schema": {"type": "string", "enum": ["d", "h", "v"]},
+        "description": "Which way the `d` badge style faces; with the legacy `position` / `split` part of the layout conversion. Not for logos."
+      },
+      "badge_shape": {"name": "badge_shape", "in": "query", "schema": {"type": "string", "enum": ["r", "p"]}, "description": "`r` rounded (default), `p` pill."},
+      "badge_alpha": {
+        "name": "badge_alpha",
+        "in": "query",
+        "schema": {"type": "integer", "minimum": 0, "maximum": 100},
+        "description": "Badge background opacity in percent (default 80)."
+      },
+      "layout": {
+        "name": "layout",
+        "in": "query",
+        "schema": {"type": "string"},
+        "description": "Badge layout as JSON: `top`, `right`, `bottom`, `left` slots of `{per_row, rows, start}` (0-10 each; start `l`/`c`/`r` for top/bottom, `t`/`c`/`b` for left/right), `order` (fill order of the sides) and optional `distribute` (`order` or `even`). An invalid layout is ignored."
+      },
+      "artwork_order": {
+        "name": "artwork_order",
+        "in": "query",
+        "schema": {"type": "string"},
+        "description": "Artwork source list, comma-separated letters: `k` Kitsu, `m` MAL, `t` TMDB, `f` Fanart.tv, `v` TheTVDB (default `t,f,v`), or `none`. Unknown letters: ignored. Sources without a server key are dropped."
+      },
+      "image_source": {
+        "name": "image_source",
+        "in": "query",
+        "schema": {"type": "string", "enum": ["t", "f"]},
+        "description": "Legacy form of `artwork_order`: moves Fanart.tv in front of (`f`) or behind (`t`) TMDB and TheTVDB. Alias: `poster_source`."
+      },
+      "textless": {
+        "name": "textless",
+        "in": "query",
+        "schema": {"type": "boolean"},
+        "description": "Prefer textless posters (poster only). Alias: `fanart_textless`."
+      },
+      "original_lang_first": {
+        "name": "original_lang_first",
+        "in": "query",
+        "schema": {"type": "boolean"},
+        "description": "Original language before English in the language order."
+      },
+      "kitsu_mal_round": {
+        "name": "kitsu_mal_round",
+        "in": "query",
+        "schema": {"type": "string", "enum": ["top", "all", "last"]},
+        "description": "Language rounds in which Kitsu / MAL posters and logos take part (default `top`)."
+      },
+      "title_logo": {
+        "name": "title_logo",
+        "in": "query",
+        "schema": {"type": "boolean"},
+        "description": "Draw the title logo on a textless poster (poster only; needs `textless=true`)."
+      },
+      "title_logo_position": {
+        "name": "title_logo_position",
+        "in": "query",
+        "schema": {"type": "string", "enum": ["auto", "top", "centre", "bottom"]},
+        "description": "Title logo position (default `auto`). The American spelling `center` is still accepted and reads as `centre`."
+      },
+      "title_logo_size": {
+        "name": "title_logo_size",
+        "in": "query",
+        "schema": {"type": "integer", "minimum": 40, "maximum": 90},
+        "description": "Title logo width in percent of the poster width (default 70)."
+      },
+      "title_logo_kitsu_mal": {
+        "name": "title_logo_kitsu_mal",
+        "in": "query",
+        "schema": {"type": "boolean"},
+        "description": "Also draw the title logo on Kitsu / MAL posters the text check found clean."
+      },
+      "fit": {
+        "name": "fit",
+        "in": "query",
+        "schema": {"type": "string", "enum": ["native", "cover", "pad", "blur"]},
+        "description": "How a poster fits the 2:3 frame (poster only; default `native`)."
+      },
+      "edge_inset_x": {
+        "name": "edge_inset_x",
+        "in": "query",
+        "schema": {"type": "integer", "minimum": 0, "maximum": 50},
+        "description": "Horizontal inset of the badges in percent of the width (backdrop and landscape only)."
+      },
+      "edge_inset_y": {
+        "name": "edge_inset_y",
+        "in": "query",
+        "schema": {"type": "integer", "minimum": 0, "maximum": 50},
+        "description": "Vertical inset of the badges in percent of the height (backdrop and landscape only)."
+      },
+      "blur": {"name": "blur", "in": "query", "schema": {"type": "boolean"}, "description": "Blur the episode still (episode only); badges stay sharp."},
+      "episode_numbering": {
+        "name": "episode_numbering",
+        "in": "query",
+        "schema": {"type": "string", "enum": ["tmdb", "tvdb-default", "tvdb-official", "tvdb-dvd", "tvdb-absolute", "tvdb-alternate", "tvdb-regional"]},
+        "description": "How the season / episode numbers of an `episode-<show>-S<s>E<e>` id are counted (default `tmdb`). TheTVDB orders need a TheTVDB key."
+      },
+      "episode_seasons_renumbered": {
+        "name": "episode_seasons_renumbered",
+        "in": "query",
+        "schema": {"type": "boolean"},
+        "description": "Under TheTVDB numbering: the requested season number is the season's position (for shows whose TheTVDB seasons are years)."
+      },
+      "errorImage": {
+        "name": "errorImage",
+        "in": "query",
+        "schema": {"type": "string", "enum": ["0", "false"]},
+        "description": "`0` / `false`: answer failures with their real status and a JSON error instead of a status-200 error image."
+      },
+      "fallback": {"name": "fallback", "in": "query", "schema": {"type": "string"}, "description": "Accepted for RPDB compatibility; ignored."},
+      "position": {
+        "name": "position",
+        "in": "query",
+        "schema": {"type": "string", "enum": ["bc", "tc", "l", "r", "tl", "tr", "bl", "br"]},
+        "description": "Legacy: badge anchor, converted to a `layout` (ignored when `layout` is given; not for logos and landscapes)."
+      },
+      "split": {
+        "name": "split",
+        "in": "query",
+        "schema": {"type": "boolean"},
+        "description": "Legacy: split the badges over two opposite sides (poster only)."
+      },
+      "badge_background": {
+        "name": "badge_background",
+        "in": "query",
+        "schema": {"type": "string", "enum": ["d", "k", "t", "n"]},
+        "description": "Legacy: badge opacity `d` 80, `k` 78, `t` 47, `n` 0 (ignored when `badge_alpha` is given)."
+      },
+      "colours": {
+        "name": "colours",
+        "in": "query",
+        "schema": {"type": "string"},
+        "description": "Per-source colour overrides as JSON: `{\"<rating key>\": {\"accent\", \"value\", \"border\", \"text\"}}` (hex colours). Invalid JSON is ignored. The American spelling `colors` is still accepted."
+      }
     },
     "schemas": {
-      "Error": {
+      "Error": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string"}}},
+      "Ok": {"type": "object", "properties": {"ok": {"type": "boolean", "example": true}}},
+      "Token": {
         "type": "object",
-        "required": ["error"],
-        "properties": {"error": {"type": "string"}}
+        "required": ["token"],
+        "properties": {"token": {"type": "string", "description": "Admin session JWT, sent as `Authorization: Bearer <token>`."}}
       },
-      "RenderSettings": {
+      "Settings": {
         "type": "object",
-        "description": "Full render-settings schema. See the response of GET /api/free-key/settings for the canonical shape."
+        "additionalProperties": true,
+        "description": "Render settings as flat fields: shared ones (`lang`, `ratings_order`, `ratings_exclude`, `artwork_order`, `textless`, `original_lang_first`, `kitsu_mal_round`, `title_logo*`, `episode_numbering`, `episode_seasons_renumbered`, `colours` (per-source colour overrides; `colors` is still accepted on writes), ...) and per image type with a prefix (`poster_*`, `logo_*`, `backdrop_*`, `landscape_*`, `episode_*`: ratings limit, badge style, label style, text/badge/logo size, badge width/height, layout, badge direction, badge shape, badge alpha, plus `poster_fit`, `*_edge_inset_x/y`, `episode_blur`)."
+      },
+      "SettingsResponse": {
+        "allOf": [
+          {"$ref": "#/components/schemas/Settings"},
+          {
+            "type": "object",
+            "properties": {
+              "fanart_available": {"type": "boolean", "description": "The server has a Fanart.tv key."},
+              "tvdb_available": {"type": "boolean", "description": "The server has a TheTVDB key."},
+              "text_check": {"$ref": "#/components/schemas/TextCheckStatus"}
+            }
+          }
+        ]
+      },
+      "TextCheckStatus": {
+        "type": "object",
+        "description": "Status of the optional text check (OCR) service.",
+        "properties": {
+          "enabled": {"type": "boolean"},
+          "reachable": {"type": "boolean"},
+          "slow": {"type": "boolean"},
+          "animetext": {"type": "boolean"},
+          "outdated": {"type": "boolean"}
+        }
+      },
+      "ApiKey": {
+        "type": "object",
+        "properties": {
+          "id": {"type": "integer"},
+          "name": {"type": "string"},
+          "key_prefix": {"type": "string"},
+          "revealable": {"type": "boolean", "description": "The raw key can be fetched with POST /api/keys/{id}/reveal."},
+          "created_at": {"type": "string"},
+          "last_used_at": {"type": "string", "nullable": true}
+        }
+      },
+      "CreatedKey": {
+        "type": "object",
+        "properties": {
+          "id": {"type": "integer"},
+          "name": {"type": "string"},
+          "key": {"type": "string", "description": "The raw API key (64 hex characters)."},
+          "key_prefix": {"type": "string"}
+        }
+      },
+      "ImageMetaItem": {
+        "type": "object",
+        "properties": {
+          "cache_key": {"type": "string", "description": "`{id_type}/{cache value}`"},
+          "release_date": {"type": "string", "nullable": true},
+          "image_type": {"type": "string", "description": "`p` poster, `l` logo, `b` backdrop, `a` landscape, `e` episode"},
+          "created_at": {"type": "integer"},
+          "updated_at": {"type": "integer"},
+          "last_accessed": {"type": "integer"},
+          "title_key": {"type": "string"},
+          "title": {"type": "string", "nullable": true},
+          "artwork_source": {"type": "string", "description": "`k`, `m`, `t`, `f`, `v`; empty for older renders"},
+          "last_key_id": {"type": "integer", "description": "-1 free key, -2 admin fetch, 0 unknown"},
+          "last_key_name": {"type": "string", "nullable": true}
+        }
+      },
+      "ImageList": {
+        "type": "object",
+        "properties": {
+          "items": {"type": "array", "items": {"$ref": "#/components/schemas/ImageMetaItem"}},
+          "total": {"type": "integer"},
+          "page": {"type": "integer"},
+          "page_size": {"type": "integer"}
+        }
+      },
+      "PurgeResult": {
+        "type": "object",
+        "description": "Counts of what was removed; `ok: false` and `errors` (the failed steps) with status 500.",
+        "properties": {
+          "ok": {"type": "boolean"},
+          "external_cache_only": {"type": "boolean"},
+          "dirs_cleared": {"type": "integer"},
+          "dir_cleared": {"type": "boolean"},
+          "files_deleted": {"type": "integer"},
+          "meta_deleted": {"type": "integer"},
+          "ratings_deleted": {"type": "integer"},
+          "errors": {"type": "array", "items": {"type": "string"}}
+        }
+      },
+      "Stats": {
+        "type": "object",
+        "properties": {
+          "total_images": {"type": "integer"},
+          "total_api_keys": {"type": "integer"},
+          "api_key_count": {"type": "integer"},
+          "cached_posters": {"type": "integer"},
+          "cached_logos": {"type": "integer"},
+          "cached_backdrops": {"type": "integer"},
+          "cached_landscapes": {"type": "integer"},
+          "cached_episodes": {"type": "integer"},
+          "mem_cache_entries": {"type": "integer"},
+          "id_cache_entries": {"type": "integer"},
+          "ratings_cache_entries": {"type": "integer"},
+          "image_mem_cache_mb": {"type": "number"},
+          "image_disk_cache_mb": {"type": "number", "nullable": true},
+          "image_disk_cache_files": {"type": "integer", "nullable": true},
+          "uptime_seconds": {"type": "integer"},
+          "database_mb": {"type": "number", "nullable": true},
+          "image_requests": {"type": "integer"},
+          "mem_cache_hit_rate": {"type": "number", "nullable": true}
+        }
+      },
+      "ServiceKeyStatus": {
+        "type": "object",
+        "properties": {
+          "locked": {"type": "boolean", "description": "Set by an environment variable; not editable here."},
+          "has_key": {"type": "boolean"},
+          "masked": {"type": "string", "nullable": true},
+          "keys": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {"id": {"type": "string", "description": "Fingerprint; send `ref:<id>` to keep this key."}, "masked": {"type": "string"}}
+            }
+          }
+        }
+      },
+      "ServiceKeys": {
+        "type": "object",
+        "properties": {
+          "tmdb": {"$ref": "#/components/schemas/ServiceKeyStatus"},
+          "mdblist": {"$ref": "#/components/schemas/ServiceKeyStatus"},
+          "omdb": {"$ref": "#/components/schemas/ServiceKeyStatus"},
+          "fanart": {"$ref": "#/components/schemas/ServiceKeyStatus"},
+          "trakt": {"$ref": "#/components/schemas/ServiceKeyStatus"},
+          "tvdb": {"$ref": "#/components/schemas/ServiceKeyStatus"}
+        }
+      },
+      "ProxySettings": {
+        "type": "object",
+        "properties": {
+          "trust_private": {"type": "boolean"},
+          "trust_cloudflare": {"type": "boolean"},
+          "custom": {"type": "array", "items": {"type": "string", "description": "IP or CIDR"}}
+        }
+      },
+      "CloudflareStatus": {
+        "type": "object",
+        "properties": {
+          "ranges": {"type": "integer"},
+          "source": {"type": "string", "enum": ["built-in", "cloudflare.com"]},
+          "checked_at": {"type": "integer", "description": "Unix seconds of the last successful check; 0 = never"},
+          "error": {"type": "string"}
+        }
+      },
+      "NetworkSettings": {
+        "type": "object",
+        "properties": {
+          "locked": {"type": "boolean", "description": "Set by TRUSTED_PROXIES."},
+          "settings": {"$ref": "#/components/schemas/ProxySettings"},
+          "cloudflare": {"$ref": "#/components/schemas/CloudflareStatus"},
+          "detected": {
+            "type": "object",
+            "description": "How this request's client address was resolved.",
+            "properties": {"client_ip": {"type": "string"}, "remote_addr": {"type": "string"}, "forwarded_for": {"type": "string"}}
+          }
+        }
+      },
+      "ExportPayload": {
+        "type": "object",
+        "properties": {
+          "kind": {"type": "string", "enum": ["openposterdb/settings"]},
+          "version": {"type": "integer"},
+          "exported_at": {"type": "string"},
+          "settings": {"type": "object", "additionalProperties": {"type": "string"}},
+          "service_keys": {"type": "object", "additionalProperties": {"type": "string"}},
+          "api_keys": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {"type": "string"},
+                "settings": {"type": "object"},
+                "encrypted_key": {"type": "string"},
+                "key_hash": {"type": "string"},
+                "key_prefix": {"type": "string"}
+              }
+            }
+          }
+        }
+      },
+      "EncryptedExport": {
+        "type": "object",
+        "properties": {
+          "kind": {"type": "string", "enum": ["openposterdb/settings-encrypted"]},
+          "version": {"type": "integer"},
+          "kdf": {"type": "string"},
+          "kdf_iterations": {"type": "integer"},
+          "salt": {"type": "string"},
+          "ciphertext": {"type": "string"}
+        }
+      },
+      "ImportResult": {
+        "type": "object",
+        "properties": {
+          "restored_settings": {"type": "integer"},
+          "restored_keys": {"type": "integer"},
+          "regenerated_keys": {
+            "type": "array",
+            "description": "API keys recreated with a new value (shown only here).",
+            "items": {"type": "object", "properties": {"name": {"type": "string"}, "key": {"type": "string"}, "key_prefix": {"type": "string"}}}
+          },
+          "committed": {"type": "boolean"}
+        }
       }
     }
   },
   "paths": {
+    "/api/health": {
+      "get": {
+        "tags": ["Health"],
+        "summary": "Liveness probe",
+        "description": "The process is up; no dependencies are checked. Any method.",
+        "responses": {
+          "200": {
+            "description": "Up",
+            "content": {"application/json": {"schema": {"type": "object", "properties": {"status": {"type": "string", "example": "ok"}}}}}
+          }
+        }
+      }
+    },
+    "/api/ready": {
+      "get": {
+        "tags": ["Health"],
+        "summary": "Readiness probe",
+        "description": "The database answers a ping within 2 s and the server isn't shutting down. Any method.",
+        "responses": {
+          "200": {
+            "description": "Ready",
+            "content": {"application/json": {"schema": {"type": "object", "properties": {"status": {"type": "string", "example": "ready"}}}}}
+          },
+          "503": {
+            "description": "Draining or database unavailable",
+            "content": {
+              "application/json": {"schema": {"type": "object", "properties": {"status": {"type": "string", "enum": ["draining", "database unavailable"]}}}}
+            }
+          }
+        }
+      }
+    },
+    "/api/openapi.json": {
+      "get": {
+        "tags": ["Health"],
+        "summary": "This OpenAPI specification",
+        "description": "Public by default (`Cache-Control: public, max-age=86400`); with DISABLE_PUBLIC_PAGES=true it needs an admin or API-key session.",
+        "security": [{}, {"adminAuth": []}, {"keyAuth": []}],
+        "responses": {
+          "200": {"description": "This document", "content": {"application/json": {"schema": {"type": "object"}}}},
+          "401": {
+            "description": "DISABLE_PUBLIC_PAGES=true and no valid session",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    },
     "/api/auth/status": {
       "get": {
         "tags": ["Auth"],
-        "summary": "Authentication status",
+        "summary": "Setup and public-access status",
+        "description": "Any method.",
         "responses": {
           "200": {
-            "description": "Status snapshot",
+            "description": "Status",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "admin": {"type": "boolean"},
-                    "api_key": {"type": "boolean"},
-                    "username": {"type": "string"}
+                    "setup_required": {"type": "boolean", "description": "No admin account exists yet."},
+                    "free_api_key_enabled": {"type": "boolean"},
+                    "disable_public_pages": {"type": "boolean"}
                   }
                 }
               }
             }
+          },
+          "500": {"description": "Server failure", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
+    "/api/auth/setup": {
+      "post": {
+        "tags": ["Auth"],
+        "summary": "Create the first admin account",
+        "description": "Only while no admin exists. Returns a session token and sets the refresh cookie. Rate-limited per IP (RATE_LIMIT_AUTH_RPM).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"type": "object", "required": ["username", "password"], "properties": {"username": {"type": "string"}, "password": {"type": "string"}}}
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Account created, signed in",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Token"}}},
+            "headers": {"Set-Cookie": {"schema": {"type": "string"}, "description": "`refresh_token` (HttpOnly, SameSite=Strict, path /api/auth/refresh)"}}
+          },
+          "400": {"description": "Invalid username or password", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "403": {"description": "Setup already completed", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "429": {
+            "description": "Rate limited (per client IP)",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}},
+            "headers": {"Retry-After": {"schema": {"type": "integer"}, "description": "Seconds to wait"}}
+          },
+          "503": {
+            "description": "Every password-hashing slot stayed busy for 5 s",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}},
+            "headers": {"Retry-After": {"schema": {"type": "integer"}}}
           }
         }
       }
@@ -60,77 +572,108 @@
     "/api/auth/login": {
       "post": {
         "tags": ["Auth"],
-        "summary": "Admin login (cookie + JWT)",
+        "summary": "Admin login",
+        "description": "Returns a session token (send as `Authorization: Bearer`) and sets the refresh cookie. Rate-limited per IP (RATE_LIMIT_AUTH_RPM).",
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
-              "schema": {
-                "type": "object",
-                "required": ["username", "password"],
-                "properties": {
-                  "username": {"type": "string"},
-                  "password": {"type": "string"}
-                }
-              }
+              "schema": {"type": "object", "required": ["username", "password"], "properties": {"username": {"type": "string"}, "password": {"type": "string"}}}
             }
           }
         },
         "responses": {
-          "200": {"description": "Authenticated; cookie set"},
-          "401": {"description": "Invalid credentials"}
+          "200": {
+            "description": "Signed in",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Token"}}},
+            "headers": {"Set-Cookie": {"schema": {"type": "string"}, "description": "`refresh_token` (HttpOnly, SameSite=Strict, path /api/auth/refresh)"}}
+          },
+          "401": {"description": "Invalid credentials", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "429": {
+            "description": "Rate limited (per client IP)",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}},
+            "headers": {"Retry-After": {"schema": {"type": "integer"}, "description": "Seconds to wait"}}
+          },
+          "503": {
+            "description": "Every password-hashing slot stayed busy for 5 s",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}},
+            "headers": {"Retry-After": {"schema": {"type": "integer"}}}
+          }
         }
       }
     },
     "/api/auth/refresh": {
       "post": {
         "tags": ["Auth"],
-        "summary": "Refresh the admin session (rotates refresh token)",
-        "security": [{"adminAuth": []}],
+        "summary": "Renew the admin session",
+        "description": "Exchanges the `refresh_token` cookie for a new token and a new cookie (each refresh token works once). Own per-IP limit: 60 a minute, bursts of 20.",
+        "security": [{"refreshCookie": []}],
         "responses": {
-          "200": {"description": "Session refreshed"},
-          "401": {"description": "Refresh token missing or invalid"}
-        }
-      }
-    },
-    "/api/auth/key-login": {
-      "post": {
-        "tags": ["Auth"],
-        "summary": "Exchange a raw API key for a short-lived JWT (use as Authorization: Bearer)",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "required": ["api_key"],
-                "properties": {"api_key": {"type": "string"}}
-              }
-            }
+          "200": {
+            "description": "New session",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Token"}}},
+            "headers": {"Set-Cookie": {"schema": {"type": "string"}, "description": "`refresh_token` (HttpOnly, SameSite=Strict, path /api/auth/refresh)"}}
+          },
+          "401": {"description": "Refresh token missing, used, expired, or unknown"},
+          "429": {
+            "description": "Rate limited (per client IP)",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}},
+            "headers": {"Retry-After": {"schema": {"type": "integer"}, "description": "Seconds to wait"}}
           }
-        },
-        "responses": {
-          "200": {"description": "JWT issued"},
-          "401": {"description": "Invalid or disabled key"}
         }
       }
     },
     "/api/auth/logout": {
       "post": {
         "tags": ["Auth"],
-        "summary": "Admin logout",
-        "security": [{"adminAuth": []}],
-        "responses": {"200": {"description": "Logged out"}}
-      }
-    },
-    "/api/free-key/settings": {
-      "get": {
-        "tags": ["Settings"],
-        "summary": "Global default render settings used by the free API key",
+        "summary": "Log out",
+        "description": "Revokes the refresh token from the cookie and, with a bearer token, every refresh token of that admin; clears the cookie. The web UI uses /api/auth/refresh/logout, the only path the cookie is sent to.",
+        "security": [{}, {"refreshCookie": []}, {"adminAuth": []}],
         "responses": {
           "200": {
-            "description": "Defaults",
-            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/RenderSettings"}}}
+            "description": "Logged out",
+            "content": {"application/json": {"schema": {"type": "object", "properties": {"success": {"type": "boolean", "example": true}}}}}
+          }
+        }
+      }
+    },
+    "/api/auth/refresh/logout": {
+      "post": {
+        "tags": ["Auth"],
+        "summary": "Log out (cookie path)",
+        "description": "Revokes the refresh token from the cookie and, with a bearer token, every refresh token of that admin; clears the cookie. The web UI uses /api/auth/refresh/logout, the only path the cookie is sent to.",
+        "security": [{}, {"refreshCookie": []}, {"adminAuth": []}],
+        "responses": {
+          "200": {
+            "description": "Logged out",
+            "content": {"application/json": {"schema": {"type": "object", "properties": {"success": {"type": "boolean", "example": true}}}}}
+          }
+        }
+      }
+    },
+    "/api/auth/key-login": {
+      "post": {
+        "tags": ["Auth"],
+        "summary": "API-key login",
+        "description": "Exchanges a raw API key for a session token for the `/api/key/me` routes. Rate-limited per IP (RATE_LIMIT_AUTH_RPM).",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"type": "object", "required": ["api_key"], "properties": {"api_key": {"type": "string"}}}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Signed in",
+            "content": {
+              "application/json": {
+                "schema": {"type": "object", "properties": {"token": {"type": "string"}, "name": {"type": "string"}, "key_prefix": {"type": "string"}}}
+              }
+            }
+          },
+          "401": {"description": "Unknown key", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "429": {
+            "description": "Rate limited (per client IP)",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}},
+            "headers": {"Retry-After": {"schema": {"type": "integer"}, "description": "Seconds to wait"}}
           }
         }
       }
@@ -138,112 +681,213 @@
     "/api/keys": {
       "get": {
         "tags": ["API Keys"],
-        "summary": "List API keys (admin auth)",
+        "summary": "List API keys",
         "security": [{"adminAuth": []}],
-        "parameters": [
-          {"name": "page", "in": "query", "schema": {"type": "integer"}},
-          {"name": "page_size", "in": "query", "schema": {"type": "integer"}}
-        ],
-        "responses": {"200": {"description": "Page of keys"}}
+        "responses": {
+          "200": {
+            "description": "All keys (no raw values)",
+            "content": {"application/json": {"schema": {"type": "array", "items": {"$ref": "#/components/schemas/ApiKey"}}}}
+          },
+          "401": {
+            "description": "Missing, invalid, or expired session token",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
       },
       "post": {
         "tags": ["API Keys"],
-        "summary": "Create a new API key (the raw key is returned ONCE)",
+        "summary": "Create an API key",
         "security": [{"adminAuth": []}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"type": "object", "required": ["name"], "properties": {"name": {"type": "string"}}}}}
+        },
+        "responses": {
+          "201": {
+            "description": "Created; the raw key is in the response",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CreatedKey"}}}
+          },
+          "400": {"description": "Invalid name", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {
+            "description": "Missing, invalid, or expired session token",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    },
+    "/api/keys/{id}": {
+      "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "integer"}}],
+      "delete": {
+        "tags": ["API Keys"],
+        "summary": "Delete an API key",
+        "security": [{"adminAuth": []}],
+        "description": "Ends the key's sessions as well.",
+        "responses": {
+          "200": {"description": "Done", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Ok"}}}},
+          "400": {"description": "Invalid id", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {
+            "description": "Missing, invalid, or expired session token",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    },
+    "/api/keys/{id}/reveal": {
+      "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "integer"}}],
+      "post": {
+        "tags": ["API Keys"],
+        "summary": "Reveal a key's raw value",
+        "security": [{"adminAuth": []}],
+        "responses": {
+          "200": {"description": "The key", "content": {"application/json": {"schema": {"type": "object", "properties": {"key": {"type": "string"}}}}}},
+          "400": {"description": "Invalid id", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "404": {
+            "description": "Unknown key, or created before keys were stored encrypted",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "401": {
+            "description": "Missing, invalid, or expired session token",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    },
+    "/api/keys/{id}/settings": {
+      "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "integer"}}],
+      "get": {
+        "tags": ["API Keys"],
+        "summary": "A key's effective settings",
+        "security": [{"adminAuth": []}],
+        "description": "The key's own settings, or the global ones where it has none; with `fanart_available`, `tvdb_available`, and `text_check`.",
+        "responses": {
+          "200": {"description": "Effective settings", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SettingsResponse"}}}},
+          "400": {"description": "Invalid id", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "404": {"description": "Unknown key", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {
+            "description": "Missing, invalid, or expired session token",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      },
+      "put": {
+        "tags": ["API Keys"],
+        "summary": "Change a key's settings",
+        "security": [{"adminAuth": []}],
+        "description": "Partial update. Fanart.tv / TheTVDB are dropped from `artwork_order` when the server has no key for them.",
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": ["name"],
-                "properties": {"name": {"type": "string"}}
+                "additionalProperties": true,
+                "description": "Settings fields to change (same names as the GET response); fields left out keep their stored value. An empty `artwork_order` is refused."
               }
             }
           }
         },
         "responses": {
-          "200": {
-            "description": "Created",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": ["key"],
-                  "properties": {"key": {"type": "string"}}
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/keys/{id}": {
-      "parameters": [
-        {"name": "id", "in": "path", "required": true, "schema": {"type": "integer"}}
-      ],
-      "get": {
-        "tags": ["API Keys"],
-        "summary": "Get one key (metadata; raw key is never returned)",
-        "security": [{"adminAuth": []}],
-        "responses": {"200": {"description": "Key"}}
-      },
-      "delete": {
-        "tags": ["API Keys"],
-        "summary": "Delete an API key",
-        "security": [{"adminAuth": []}],
-        "responses": {
-          "200": {"description": "Deleted"},
-          "404": {"description": "Not found"}
-        }
-      }
-    },
-    "/api/keys/{id}/settings": {
-      "parameters": [
-        {"name": "id", "in": "path", "required": true, "schema": {"type": "integer"}}
-      ],
-      "get": {
-        "tags": ["API Keys"],
-        "summary": "Per-key override settings",
-        "security": [{"adminAuth": []}],
-        "responses": {"200": {"description": "Key settings (effective: global + key overrides)"}}
-      },
-      "put": {
-        "tags": ["API Keys"],
-        "summary": "Replace per-key settings (empty body to clear)",
-        "security": [{"adminAuth": []}],
-        "responses": {
-          "200": {"description": "Saved"},
-          "400": {
-            "description": "Bad payload",
+          "200": {"description": "Done", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Ok"}}}},
+          "400": {"description": "Invalid value", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "404": {"description": "Unknown key", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {
+            "description": "Missing, invalid, or expired session token",
             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
           }
         }
       },
       "delete": {
         "tags": ["API Keys"],
-        "summary": "Clear per-key overrides (revert to global settings)",
+        "summary": "Reset a key to the global settings",
         "security": [{"adminAuth": []}],
-        "responses": {"200": {"description": "Cleared"}}
+        "responses": {
+          "200": {"description": "Done", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Ok"}}}},
+          "400": {"description": "Invalid id", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "404": {"description": "Unknown key", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {
+            "description": "Missing, invalid, or expired session token",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
       }
     },
     "/api/key/me": {
       "get": {
-        "tags": ["API Keys"],
-        "summary": "Info for the current API key session",
+        "tags": ["Own Key"],
+        "summary": "The signed-in key",
         "security": [{"keyAuth": []}],
-        "responses": {"200": {"description": "Key info"}}
+        "responses": {
+          "200": {
+            "description": "Key info",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "name": {"type": "string"},
+                    "key_prefix": {"type": "string"},
+                    "key": {"type": "string", "description": "Raw key, when stored encrypted"}
+                  }
+                }
+              }
+            }
+          },
+          "404": {"description": "Not found", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {
+            "description": "Missing, invalid, or expired session token",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
       }
     },
     "/api/key/me/settings": {
       "get": {
-        "tags": ["API Keys"],
-        "summary": "Effective settings for the current API key",
+        "tags": ["Own Key"],
+        "summary": "The key's effective settings",
         "security": [{"keyAuth": []}],
         "responses": {
-          "200": {
-            "description": "Effective settings",
-            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/RenderSettings"}}}
+          "200": {"description": "Effective settings", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SettingsResponse"}}}},
+          "401": {
+            "description": "Missing, invalid, or expired session token",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      },
+      "put": {
+        "tags": ["Own Key"],
+        "summary": "Change the key's settings",
+        "security": [{"keyAuth": []}],
+        "description": "Partial update, as for PUT /api/keys/{id}/settings.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true,
+                "description": "Settings fields to change (same names as the GET response); fields left out keep their stored value. An empty `artwork_order` is refused."
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {"description": "Done", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Ok"}}}},
+          "400": {"description": "Invalid value", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {
+            "description": "Missing, invalid, or expired session token",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      },
+      "delete": {
+        "tags": ["Own Key"],
+        "summary": "Reset the key to the global settings",
+        "security": [{"keyAuth": []}],
+        "responses": {
+          "200": {"description": "Done", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Ok"}}}},
+          "401": {
+            "description": "Missing, invalid, or expired session token",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
           }
         }
       }
@@ -251,58 +895,494 @@
     "/api/key/me/preview/{kind}": {
       "parameters": [
         {"name": "kind", "in": "path", "required": true, "schema": {"type": "string", "enum": ["poster", "logo", "backdrop", "landscape", "episode"]}},
-        {"name": "ratings_limit", "in": "query", "schema": {"type": "integer"}},
-        {"name": "ratings_order", "in": "query", "schema": {"type": "string"}},
-        {"name": "ratings_exclude", "in": "query", "schema": {"type": "string"}},
-        {"name": "lang", "in": "query", "schema": {"type": "string"}},
-        {"name": "text_size", "in": "query", "schema": {"type": "integer"}},
-        {"name": "badge_width", "in": "query", "schema": {"type": "integer"}},
-        {"name": "badge_height", "in": "query", "schema": {"type": "integer"}},
-        {"name": "logo_size", "in": "query", "schema": {"type": "integer"}},
-        {"name": "badge_shape", "in": "query", "schema": {"type": "string"}},
-        {"name": "badge_alpha", "in": "query", "schema": {"type": "integer"}},
-        {"name": "fit", "in": "query", "schema": {"type": "string"}},
-        {"name": "edge_inset_x", "in": "query", "schema": {"type": "integer"}},
-        {"name": "edge_inset_y", "in": "query", "schema": {"type": "integer"}},
-        {"name": "blur", "in": "query", "schema": {"type": "boolean"}},
-        {"name": "size", "in": "query", "schema": {"type": "string"}}
+        {"$ref": "#/components/parameters/imageSize"},
+        {"$ref": "#/components/parameters/ratings_limit"},
+        {"$ref": "#/components/parameters/ratings_order"},
+        {"$ref": "#/components/parameters/ratings_exclude"},
+        {"$ref": "#/components/parameters/badge_style"},
+        {"$ref": "#/components/parameters/label_style"},
+        {"$ref": "#/components/parameters/text_size"},
+        {"$ref": "#/components/parameters/badge_size"},
+        {"$ref": "#/components/parameters/badge_width"},
+        {"$ref": "#/components/parameters/badge_height"},
+        {"$ref": "#/components/parameters/logo_size"},
+        {"$ref": "#/components/parameters/badge_direction"},
+        {"$ref": "#/components/parameters/badge_shape"},
+        {"$ref": "#/components/parameters/badge_alpha"},
+        {"$ref": "#/components/parameters/layout"},
+        {"$ref": "#/components/parameters/colours"},
+        {"$ref": "#/components/parameters/fit"},
+        {"$ref": "#/components/parameters/edge_inset_x"},
+        {"$ref": "#/components/parameters/edge_inset_y"},
+        {"$ref": "#/components/parameters/blur"}
       ],
       "get": {
-        "tags": ["Preview"],
-        "summary": "Render a preview image for the current API key",
+        "tags": ["Own Key"],
+        "summary": "Render a settings preview",
+        "description": "Renders a demo title (IMDb tt12637874; S01E01 for episodes) with the given settings, for the settings pages. The parameters can be sent in the query string (GET) or as a JSON object in a POST body (strings, numbers, booleans; at most 256 KB), for reverse proxies whose auth subrequest copies the URL into a size-limited header. `fit` applies to posters, `edge_inset_x/y` to backdrops and landscapes, `blur` to episodes. Response: `Cache-Control: private, max-age=60`.",
         "security": [{"keyAuth": []}],
         "responses": {
-          "200": {
-            "description": "Image bytes",
-            "content": {"image/jpeg": {}, "image/png": {}}
+          "200": {"description": "Image (PNG for logos, JPEG otherwise)", "content": {"image/jpeg": {}, "image/png": {}}},
+          "400": {"description": "Invalid imageSize or body", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {
+            "description": "Missing, invalid, or expired session token",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
           }
+        }
+      },
+      "post": {
+        "tags": ["Own Key"],
+        "summary": "Render a settings preview (parameters in a JSON body)",
+        "description": "Renders a demo title (IMDb tt12637874; S01E01 for episodes) with the given settings, for the settings pages. The parameters can be sent in the query string (GET) or as a JSON object in a POST body (strings, numbers, booleans; at most 256 KB), for reverse proxies whose auth subrequest copies the URL into a size-limited header. `fit` applies to posters, `edge_inset_x/y` to backdrops and landscapes, `blur` to episodes. Response: `Cache-Control: private, max-age=60`.",
+        "security": [{"keyAuth": []}],
+        "responses": {
+          "200": {"description": "Image (PNG for logos, JPEG otherwise)", "content": {"image/jpeg": {}, "image/png": {}}},
+          "400": {"description": "Invalid imageSize or body", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {
+            "description": "Missing, invalid, or expired session token",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": {"oneOf": [{"type": "string"}, {"type": "number"}, {"type": "boolean"}]},
+                "example": {"imageSize": "medium", "badge_style": "h", "layout": "{\"bottom\":{\"per_row\":3,\"rows\":1,\"start\":\"c\"}}"}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/free-key/settings": {
+      "get": {
+        "tags": ["Settings"],
+        "summary": "Settings used by the free API key",
+        "description": "The global settings, public while the free key (`t0-free-rpdb`) is enabled.",
+        "responses": {
+          "200": {"description": "Global settings", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SettingsResponse"}}}},
+          "401": {"description": "Free key disabled", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
         }
       }
     },
     "/api/admin/settings": {
       "get": {
         "tags": ["Settings"],
-        "summary": "Global render settings (admin)",
+        "summary": "Global settings",
         "security": [{"adminAuth": []}],
         "responses": {
           "200": {
-            "description": "Settings",
-            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/RenderSettings"}}}
+            "description": "Global settings, with `fanart_available`, `tvdb_available`, `text_check`, `free_api_key_enabled`, and `free_api_key_locked` (set by FREE_KEY_ENABLED)",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SettingsResponse"}}}
+          },
+          "401": {
+            "description": "Missing, invalid, or expired session token",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
           }
         }
       },
       "put": {
         "tags": ["Settings"],
-        "summary": "Replace global settings",
+        "summary": "Change the global settings",
+        "security": [{"adminAuth": []}],
+        "description": "Partial update. Fanart.tv / TheTVDB are dropped from `artwork_order` when the server has no key for them; an empty `artwork_order` is refused.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true,
+                "description": "Settings fields to change, plus `free_api_key_enabled` (ignored when FREE_KEY_ENABLED is set); fields left out keep their value."
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {"description": "Done", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Ok"}}}},
+          "400": {"description": "Invalid value", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {
+            "description": "Missing, invalid, or expired session token",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    },
+    "/api/admin/settings/services": {
+      "get": {
+        "tags": ["Settings"],
+        "summary": "Provider keys (masked)",
+        "security": [{"adminAuth": []}],
+        "responses": {
+          "200": {"description": "Per service", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ServiceKeys"}}}},
+          "401": {
+            "description": "Missing, invalid, or expired session token",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      },
+      "put": {
+        "tags": ["Settings"],
+        "summary": "Change provider keys",
+        "security": [{"adminAuth": []}],
+        "description": "Services left out keep their keys; services set by an environment variable can't be changed. Keys are saved without a check (see /check).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "tmdb": {"type": "string", "description": "Comma-separated keys; `ref:<id>` keeps a stored key, `\"\"` removes all"},
+                  "mdblist": {"type": "string", "description": "Comma-separated keys; `ref:<id>` keeps a stored key, `\"\"` removes all"},
+                  "omdb": {"type": "string", "description": "Comma-separated keys; `ref:<id>` keeps a stored key, `\"\"` removes all"},
+                  "fanart": {"type": "string", "description": "Comma-separated keys; `ref:<id>` keeps a stored key, `\"\"` removes all"},
+                  "trakt": {"type": "string", "description": "Comma-separated keys; `ref:<id>` keeps a stored key, `\"\"` removes all"},
+                  "tvdb": {"type": "string", "description": "Comma-separated keys; `ref:<id>` keeps a stored key, `\"\"` removes all"}
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {"description": "Per service", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ServiceKeys"}}}},
+          "400": {"description": "Invalid body or unknown `ref:`", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "500": {"description": "Server failure", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {
+            "description": "Missing, invalid, or expired session token",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    },
+    "/api/admin/settings/services/reveal": {
+      "post": {
+        "tags": ["Settings"],
+        "summary": "Reveal one stored provider key",
         "security": [{"adminAuth": []}],
         "requestBody": {
           "required": true,
-          "content": {"application/json": {"schema": {"type": "object"}}}
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["service", "id"],
+                "properties": {
+                  "service": {"type": "string", "enum": ["tmdb", "mdblist", "omdb", "fanart", "trakt", "tvdb"]},
+                  "id": {"type": "string", "description": "Fingerprint from the key list"}
+                }
+              }
+            }
+          }
         },
         "responses": {
-          "200": {"description": "Saved"},
+          "200": {
+            "description": "The key (`Cache-Control: no-store`)",
+            "content": {"application/json": {"schema": {"type": "object", "properties": {"key": {"type": "string"}}}}}
+          },
+          "400": {"description": "Invalid body", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "404": {"description": "Key not found", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {
+            "description": "Missing, invalid, or expired session token",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    },
+    "/api/admin/settings/services/check": {
+      "post": {
+        "tags": ["Settings"],
+        "summary": "Check a service's stored keys with the provider",
+        "security": [{"adminAuth": []}],
+        "description": "Includes keys set by environment variables. 30 s timeout. `limited`: quota or rate limit; `unverified`: no answer either way.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["service"],
+                "properties": {"service": {"type": "string", "enum": ["tmdb", "mdblist", "omdb", "fanart", "trakt", "tvdb"]}}
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "One result per stored key (`Cache-Control: no-store`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "results": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {"type": "string"},
+                          "masked": {"type": "string"},
+                          "status": {"type": "string", "enum": ["valid", "invalid", "limited", "unverified"]},
+                          "detail": {"type": "string"}
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {"description": "Invalid body or unknown service", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {
+            "description": "Missing, invalid, or expired session token",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    },
+    "/api/admin/settings/network": {
+      "get": {
+        "tags": ["Settings"],
+        "summary": "Client IP / reverse proxy settings",
+        "security": [{"adminAuth": []}],
+        "responses": {
+          "200": {
+            "description": "Settings and how this request was resolved",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/NetworkSettings"}}}
+          },
+          "401": {
+            "description": "Missing, invalid, or expired session token",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      },
+      "put": {
+        "tags": ["Settings"],
+        "summary": "Change the trusted proxies",
+        "security": [{"adminAuth": []}],
+        "description": "Which peers may set X-Forwarded-For.",
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ProxySettings"}}}},
+        "responses": {
+          "200": {"description": "Saved", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/NetworkSettings"}}}},
+          "400": {"description": "Invalid body or range", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "409": {"description": "Set by TRUSTED_PROXIES", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "500": {"description": "Server failure", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {
+            "description": "Missing, invalid, or expired session token",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    },
+    "/api/admin/settings/network/cloudflare-check": {
+      "post": {
+        "tags": ["Settings"],
+        "summary": "Update Cloudflare's edge ranges from cloudflare.com",
+        "security": [{"adminAuth": []}],
+        "responses": {
+          "200": {
+            "description": "Result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {"$ref": "#/components/schemas/CloudflareStatus"},
+                    {
+                      "type": "object",
+                      "properties": {
+                        "checked": {"type": "boolean", "description": "false: skipped, checked recently"},
+                        "changed": {"type": "boolean"},
+                        "next_check_at": {"type": "integer"}
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired session token",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    },
+    "/api/admin/settings/export": {
+      "get": {
+        "tags": ["Settings"],
+        "summary": "Export settings (no passphrase)",
+        "security": [{"adminAuth": []}],
+        "parameters": [
+          {"name": "include_api_keys", "in": "query", "schema": {"type": "boolean"}, "description": "Include API keys (`1` / `true`)."},
+          {"name": "include_service_keys", "in": "query", "schema": {"type": "boolean"}, "description": "Needs a passphrase, so only with POST."}
+        ],
+        "responses": {
+          "200": {
+            "description": "Backup file (Content-Disposition: attachment)",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ExportPayload"}}}
+          },
           "400": {
-            "description": "Bad payload",
+            "description": "Passphrase in the URL, or provider keys requested",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "401": {
+            "description": "Missing, invalid, or expired session token",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      },
+      "post": {
+        "tags": ["Settings"],
+        "summary": "Export settings",
+        "security": [{"adminAuth": []}],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "include_service_keys": {"type": "boolean", "description": "Requires `passphrase`"},
+                  "include_api_keys": {"type": "boolean"},
+                  "passphrase": {"type": "string"}
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Backup file; encrypted when a passphrase is given",
+            "content": {
+              "application/json": {"schema": {"oneOf": [{"$ref": "#/components/schemas/ExportPayload"}, {"$ref": "#/components/schemas/EncryptedExport"}]}}
+            }
+          },
+          "400": {
+            "description": "Invalid body, or provider keys without a passphrase",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "500": {"description": "Server failure", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {
+            "description": "Missing, invalid, or expired session token",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    },
+    "/api/admin/settings/import": {
+      "post": {
+        "tags": ["Settings"],
+        "summary": "Import a settings backup",
+        "security": [{"adminAuth": []}],
+        "description": "API keys that don't exist yet are recreated with a new value, returned in `regenerated_keys`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {"$ref": "#/components/schemas/ExportPayload"},
+                  {
+                    "type": "object",
+                    "required": ["passphrase", "payload"],
+                    "properties": {
+                      "passphrase": {"type": "string"},
+                      "payload": {"oneOf": [{"$ref": "#/components/schemas/EncryptedExport"}, {"$ref": "#/components/schemas/ExportPayload"}]}
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          "description": "A plain backup, or `{passphrase, payload}` for an encrypted one. The passphrase is refused in the URL."
+        },
+        "responses": {
+          "200": {"description": "Applied", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ImportResult"}}}},
+          "400": {
+            "description": "Invalid file, wrong passphrase, or invalid settings",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "413": {"description": "Larger than 8 MB", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "500": {
+            "description": "Failed; nothing changed, or settings imported but provider keys failed (then with `result`)",
+            "content": {
+              "application/json": {"schema": {"type": "object", "properties": {"error": {"type": "string"}, "result": {"$ref": "#/components/schemas/ImportResult"}}}}
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired session token",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    },
+    "/api/admin/prefs": {
+      "get": {
+        "tags": ["Admin"],
+        "summary": "UI preferences of the signed-in admin",
+        "security": [{"adminAuth": []}],
+        "responses": {
+          "200": {"description": "Preferences", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": {"type": "string"}}}}},
+          "401": {
+            "description": "Missing, invalid, or expired session token",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      },
+      "put": {
+        "tags": ["Admin"],
+        "summary": "Change UI preferences",
+        "security": [{"adminAuth": []}],
+        "description": "Merged into the stored preferences.",
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": {"type": "string"}}}}},
+        "responses": {
+          "200": {
+            "description": "All preferences after the merge",
+            "content": {"application/json": {"schema": {"type": "object", "additionalProperties": {"type": "string"}}}}
+          },
+          "400": {"description": "Invalid JSON", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {
+            "description": "Missing, invalid, or expired session token",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    },
+    "/api/admin/stats": {
+      "get": {
+        "tags": ["Admin"],
+        "summary": "Dashboard numbers",
+        "security": [{"adminAuth": []}],
+        "responses": {
+          "200": {"description": "Stats", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Stats"}}}},
+          "500": {"description": "Server failure", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {
+            "description": "Missing, invalid, or expired session token",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    },
+    "/api/admin/update-check": {
+      "get": {
+        "tags": ["Admin"],
+        "summary": "Newer testing image available",
+        "security": [{"adminAuth": []}],
+        "description": "For testing builds: is a newer testing image published? Every other build answers `{\"available\": false}`. Cached server-side.",
+        "responses": {
+          "200": {
+            "description": "Update info",
+            "content": {
+              "application/json": {
+                "schema": {"type": "object", "properties": {"available": {"type": "boolean"}, "latest": {"type": "string"}, "url": {"type": "string"}}}
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired session token",
             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
           }
         }
@@ -311,38 +1391,382 @@
     "/api/admin/cache/purge": {
       "post": {
         "tags": ["Cache"],
-        "summary": "Clear every rendered image + metadata row + in-memory entry",
+        "summary": "Clear every cache",
         "security": [{"adminAuth": []}],
-        "responses": {"200": {"description": "Purged"}}
+        "description": "Rendered images, image metadata, stored ratings, the in-memory caches, and the upstream response caches.",
+        "responses": {
+          "200": {"description": "Cleared", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PurgeResult"}}}},
+          "500": {"description": "Partly failed", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PurgeResult"}}}},
+          "401": {
+            "description": "Missing, invalid, or expired session token",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
       }
     },
     "/api/admin/{kind}": {
       "parameters": [
-        {"name": "kind", "in": "path", "required": true, "schema": {"type": "string", "enum": ["posters", "logos", "backdrops", "landscapes", "episodes"]}},
-        {"name": "idType", "in": "query", "required": true, "schema": {"type": "string", "enum": ["imdb", "tmdb", "tvdb"]}},
-        {"name": "idValue", "in": "query", "required": true, "schema": {"type": "string"}},
-        {"name": "scope", "in": "query", "schema": {"type": "string", "enum": ["title", "variant"]}}
+        {
+          "name": "kind",
+          "in": "path",
+          "required": true,
+          "schema": {"type": "string", "enum": ["posters", "logos", "backdrops", "landscapes", "episodes"]}
+        }
       ],
+      "get": {
+        "tags": ["Cache"],
+        "summary": "List cached images of one kind",
+        "security": [{"adminAuth": []}],
+        "parameters": [
+          {"name": "page", "in": "query", "schema": {"type": "integer", "default": 1}, "description": "Page number."},
+          {
+            "name": "page_size",
+            "in": "query",
+            "schema": {"type": "integer", "default": 50, "maximum": 200},
+            "description": "Rows per page (at most 200)."
+          },
+          {
+            "name": "sort_by",
+            "in": "query",
+            "schema": {"type": "string", "enum": ["created_at", "updated_at", "release_date", "last_accessed"], "default": "created_at"},
+            "description": "Sort column."
+          },
+          {
+            "name": "sort_dir",
+            "in": "query",
+            "schema": {"type": "string", "enum": ["asc", "desc"], "default": "desc"},
+            "description": "Sort direction."
+          },
+          {"name": "key", "in": "query", "schema": {"type": "string"}, "description": "`{id_type}/{id}`: only the rows of that id (all on one page)."}
+        ],
+        "responses": {
+          "200": {"description": "Page of images", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ImageList"}}}},
+          "401": {
+            "description": "Missing, invalid, or expired session token",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      },
       "delete": {
         "tags": ["Cache"],
-        "summary": "Purge one title from one cache kind (?scope=variant purges exactly the cache key named idValue)",
+        "summary": "Clear one kind's cache",
         "security": [{"adminAuth": []}],
         "responses": {
-          "200": {"description": "Purged"},
-          "404": {"description": "Nothing to purge"}
+          "200": {"description": "Cleared", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PurgeResult"}}}},
+          "500": {"description": "Partly failed", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PurgeResult"}}}},
+          "401": {
+            "description": "Missing, invalid, or expired session token",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
         }
       }
     },
-    "/api/icons/{source}": {
+    "/api/admin/{kind}/{id_type}/{id_value}": {
+      "parameters": [
+        {
+          "name": "kind",
+          "in": "path",
+          "required": true,
+          "schema": {"type": "string", "enum": ["posters", "logos", "backdrops", "landscapes", "episodes"]}
+        },
+        {"name": "id_type", "in": "path", "required": true, "schema": {"type": "string", "enum": ["imdb", "tmdb", "tvdb", "kitsu", "mal"]}},
+        {
+          "name": "id_value",
+          "in": "path",
+          "required": true,
+          "schema": {"type": "string"},
+          "description": "The title's id, or for a cached file the cache value from the list's `cache_key` (after `{id_type}/`)."
+        }
+      ],
       "get": {
-        "tags": ["Icons"],
-        "summary": "Rating source icon (used in badge rendering)",
+        "tags": ["Cache"],
+        "summary": "Cached image file (logos, backdrops, landscapes)",
+        "security": [{"adminAuth": []}],
+        "description": "Posters and episodes serve the file on `.../image` instead (405 here).",
+        "responses": {
+          "200": {"description": "The cached file", "content": {"image/jpeg": {}, "image/png": {}}},
+          "404": {"description": "Not cached", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "405": {"description": "Method not allowed", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {
+            "description": "Missing, invalid, or expired session token",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      },
+      "delete": {
+        "tags": ["Cache"],
+        "summary": "Purge one title from one kind",
+        "security": [{"adminAuth": []}],
+        "description": "Every cached variant of the title, its metadata, and stored ratings.",
         "parameters": [
-          {"name": "source", "in": "path", "required": true, "schema": {"type": "string"}},
-          {"name": "value", "in": "query", "schema": {"type": "string", "description": "Source-specific value (defaults to the bare icon)."}}
+          {
+            "name": "scope",
+            "in": "query",
+            "schema": {"type": "string", "enum": ["title", "variant"], "default": "title"},
+            "description": "`variant`: only the cache entry named exactly by `id_value` (keeps the stored ratings)."
+          }
         ],
         "responses": {
-          "200": {"description": "Icon", "content": {"image/png": {}, "image/svg+xml": {}}}
+          "200": {"description": "Purged", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PurgeResult"}}}},
+          "400": {"description": "Invalid id_type or id_value", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "500": {"description": "Partly failed", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PurgeResult"}}}},
+          "401": {
+            "description": "Missing, invalid, or expired session token",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    },
+    "/api/admin/{kind}/{id_type}/{id_value}/image": {
+      "parameters": [
+        {"name": "kind", "in": "path", "required": true, "schema": {"type": "string", "enum": ["posters", "episodes"]}},
+        {"name": "id_type", "in": "path", "required": true, "schema": {"type": "string", "enum": ["imdb", "tmdb", "tvdb", "kitsu", "mal"]}},
+        {
+          "name": "id_value",
+          "in": "path",
+          "required": true,
+          "schema": {"type": "string"},
+          "description": "The title's id, or for a cached file the cache value from the list's `cache_key` (after `{id_type}/`)."
+        }
+      ],
+      "get": {
+        "tags": ["Cache"],
+        "summary": "Cached image file (posters, episodes)",
+        "security": [{"adminAuth": []}],
+        "responses": {
+          "200": {"description": "The cached JPEG", "content": {"image/jpeg": {}}},
+          "404": {"description": "Not cached", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {
+            "description": "Missing, invalid, or expired session token",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    },
+    "/api/admin/{kind}/{id_type}/{id_value}/fetch": {
+      "parameters": [
+        {
+          "name": "kind",
+          "in": "path",
+          "required": true,
+          "schema": {"type": "string", "enum": ["posters", "logos", "backdrops", "landscapes", "episodes"]}
+        },
+        {"name": "id_type", "in": "path", "required": true, "schema": {"type": "string", "enum": ["imdb", "tmdb", "tvdb", "kitsu", "mal"]}},
+        {
+          "name": "id_value",
+          "in": "path",
+          "required": true,
+          "schema": {"type": "string"},
+          "description": "The title's id, or for a cached file the cache value from the list's `cache_key` (after `{id_type}/`)."
+        }
+      ],
+      "post": {
+        "tags": ["Cache"],
+        "summary": "Render a title now with the global settings",
+        "security": [{"adminAuth": []}],
+        "responses": {
+          "200": {"description": "Rendered image", "content": {"image/jpeg": {}, "image/png": {}}},
+          "400": {"description": "Invalid id", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "404": {"description": "Not found or no artwork", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "502": {"description": "Provider unreachable", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "503": {"description": "TMDB not configured", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "504": {"description": "Provider timeout", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {
+            "description": "Missing, invalid, or expired session token",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    },
+    "/api/admin/preview/{kind}": {
+      "parameters": [
+        {"name": "kind", "in": "path", "required": true, "schema": {"type": "string", "enum": ["poster", "logo", "backdrop", "landscape", "episode"]}},
+        {"$ref": "#/components/parameters/imageSize"},
+        {"$ref": "#/components/parameters/ratings_limit"},
+        {"$ref": "#/components/parameters/ratings_order"},
+        {"$ref": "#/components/parameters/ratings_exclude"},
+        {"$ref": "#/components/parameters/badge_style"},
+        {"$ref": "#/components/parameters/label_style"},
+        {"$ref": "#/components/parameters/text_size"},
+        {"$ref": "#/components/parameters/badge_size"},
+        {"$ref": "#/components/parameters/badge_width"},
+        {"$ref": "#/components/parameters/badge_height"},
+        {"$ref": "#/components/parameters/logo_size"},
+        {"$ref": "#/components/parameters/badge_direction"},
+        {"$ref": "#/components/parameters/badge_shape"},
+        {"$ref": "#/components/parameters/badge_alpha"},
+        {"$ref": "#/components/parameters/layout"},
+        {"$ref": "#/components/parameters/colours"},
+        {"$ref": "#/components/parameters/fit"},
+        {"$ref": "#/components/parameters/edge_inset_x"},
+        {"$ref": "#/components/parameters/edge_inset_y"},
+        {"$ref": "#/components/parameters/blur"}
+      ],
+      "get": {
+        "tags": ["Preview"],
+        "summary": "Render a settings preview",
+        "description": "Renders a demo title (IMDb tt12637874; S01E01 for episodes) with the given settings, for the settings pages. The parameters can be sent in the query string (GET) or as a JSON object in a POST body (strings, numbers, booleans; at most 256 KB), for reverse proxies whose auth subrequest copies the URL into a size-limited header. `fit` applies to posters, `edge_inset_x/y` to backdrops and landscapes, `blur` to episodes. Response: `Cache-Control: private, max-age=60`.",
+        "security": [{"adminAuth": []}],
+        "responses": {
+          "200": {"description": "Image (PNG for logos, JPEG otherwise)", "content": {"image/jpeg": {}, "image/png": {}}},
+          "400": {"description": "Invalid imageSize or body", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {
+            "description": "Missing, invalid, or expired session token",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      },
+      "post": {
+        "tags": ["Preview"],
+        "summary": "Render a settings preview (parameters in a JSON body)",
+        "description": "Renders a demo title (IMDb tt12637874; S01E01 for episodes) with the given settings, for the settings pages. The parameters can be sent in the query string (GET) or as a JSON object in a POST body (strings, numbers, booleans; at most 256 KB), for reverse proxies whose auth subrequest copies the URL into a size-limited header. `fit` applies to posters, `edge_inset_x/y` to backdrops and landscapes, `blur` to episodes. Response: `Cache-Control: private, max-age=60`.",
+        "security": [{"adminAuth": []}],
+        "responses": {
+          "200": {"description": "Image (PNG for logos, JPEG otherwise)", "content": {"image/jpeg": {}, "image/png": {}}},
+          "400": {"description": "Invalid imageSize or body", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {
+            "description": "Missing, invalid, or expired session token",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": {"oneOf": [{"type": "string"}, {"type": "number"}, {"type": "boolean"}]},
+                "example": {"imageSize": "medium", "badge_style": "h", "layout": "{\"bottom\":{\"per_row\":3,\"rows\":1,\"start\":\"c\"}}"}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/icons/{kind}/{key}": {
+      "parameters": [
+        {
+          "name": "kind",
+          "in": "path",
+          "required": true,
+          "schema": {"type": "string", "enum": ["white", "default", "official"]},
+          "description": "`white` / `default`: white source icons; `official`: provider logos."
+        },
+        {
+          "name": "key",
+          "in": "path",
+          "required": true,
+          "schema": {"type": "string"},
+          "description": "white/default: `imdb`, `tmdb`, `rt`, `rta`, `mc`, `trakt`, `lb`, `mal`, `mdblist`, `ebert`. official: `imdb`, `tmdb`, `metacritic`, `trakt`, `letterboxd`, `mal`, `mdblist`, `ebert`, `Rotten_Tomatoes_*` variants."
+        }
+      ],
+      "get": {
+        "tags": ["Icons"],
+        "summary": "Rating source icon",
+        "description": "Public. `Cache-Control: public, max-age=3600`.",
+        "responses": {
+          "200": {"description": "Icon", "content": {"image/png": {}, "image/webp": {}}},
+          "404": {"description": "Unknown icon", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
+    "/api/icons/badge": {
+      "get": {
+        "tags": ["Icons"],
+        "summary": "Render one sample badge",
+        "description": "Public, rate-limited per IP (600 a minute). Unset parameters come from the global poster settings. `Cache-Control: no-cache`.",
+        "responses": {
+          "200": {"description": "Badge", "content": {"image/png": {}}},
+          "400": {
+            "description": "Unknown source, missing or too long value",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "429": {
+            "description": "Rate limited (per client IP)",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}},
+            "headers": {"Retry-After": {"schema": {"type": "integer"}, "description": "Seconds to wait"}}
+          }
+        },
+        "parameters": [
+          {
+            "name": "source",
+            "in": "query",
+            "schema": {"type": "string", "enum": ["imdb", "tmdb", "rt", "rta", "mc", "trakt", "lb", "mal", "mdblist", "ebert"]},
+            "description": "Rating source.",
+            "required": true
+          },
+          {
+            "name": "value",
+            "in": "query",
+            "schema": {"type": "string", "maxLength": 16},
+            "description": "Value to show, e.g. `8.7`.",
+            "required": true
+          },
+          {"$ref": "#/components/parameters/badge_shape"},
+          {"$ref": "#/components/parameters/badge_alpha"},
+          {"$ref": "#/components/parameters/label_style"},
+          {"$ref": "#/components/parameters/ratings_order"},
+          {"$ref": "#/components/parameters/ratings_exclude"},
+          {"$ref": "#/components/parameters/ratings_limit"},
+          {"$ref": "#/components/parameters/colours"}
+        ]
+      },
+      "post": {
+        "tags": ["Icons"],
+        "summary": "Render one sample badge (parameters in a JSON body)",
+        "description": "Public, rate-limited per IP (600 a minute). Unset parameters come from the global poster settings. `Cache-Control: no-cache`.",
+        "responses": {
+          "200": {"description": "Badge", "content": {"image/png": {}}},
+          "400": {
+            "description": "Unknown source, missing or too long value",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "429": {
+            "description": "Rate limited (per client IP)",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}},
+            "headers": {"Retry-After": {"schema": {"type": "integer"}, "description": "Seconds to wait"}}
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": {"oneOf": [{"type": "string"}, {"type": "number"}, {"type": "boolean"}]},
+                "example": {"source": "imdb", "value": "8.7"}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/{apiKey}/isValid": {
+      "parameters": [
+        {
+          "name": "apiKey",
+          "in": "path",
+          "required": true,
+          "schema": {"type": "string"},
+          "description": "API key (64 hex characters), or `t0-free-rpdb` when the free key is enabled."
+        }
+      ],
+      "get": {
+        "tags": ["Image"],
+        "summary": "Check an API key",
+        "description": "RPDB-compatible. HEAD is accepted. Own rate-limit bucket (10 a second, bursts of 30).",
+        "responses": {
+          "200": {
+            "description": "Valid",
+            "content": {"application/json": {"schema": {"type": "object", "properties": {"valid": {"type": "boolean", "example": true}}}}}
+          },
+          "401": {"description": "Unknown key", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "403": {"description": "Free key disabled", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "429": {
+            "description": "Rate limited (per client IP)",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}},
+            "headers": {"Retry-After": {"schema": {"type": "integer"}, "description": "Seconds to wait"}}
+          }
         }
       }
     },
@@ -352,59 +1776,128 @@
           "name": "apiKey",
           "in": "path",
           "required": true,
-          "schema": {"type": "string", "description": "Raw API key, or the free key constant `t0-free-rpdb` when the free key is enabled."}
+          "schema": {"type": "string"},
+          "description": "API key (64 hex characters), or `t0-free-rpdb` when the free key is enabled."
+        },
+        {
+          "name": "rest",
+          "in": "path",
+          "required": true,
+          "schema": {"type": "string"},
+          "description": "`{id_type}/{kind}-default/{id_value}.{ext}`, e.g. `imdb/poster-default/tt0133093.jpg`"
         }
       ],
       "get": {
         "tags": ["Image"],
-        "summary": "Render image (catch-all)",
-        "description": "{rest} is `{id_type}/{image_kind}/{id_value}.{ext}` where image_kind is poster-default, logo-default, backdrop-default, landscape-default, or episode-default. Accepts every render-options query parameter documented at `/api/key/me/preview/{kind}`. With ENABLE_CDN_REDIRECTS=true, the response is 302 to `/c/{settings_hash}/...` so a CDN edge can dedupe across users.",
+        "summary": "Render an image",
+        "description": "`{rest}` is `{id_type}/{kind}-default/{id_value}.{ext}`: `poster-default/…jpg`, `logo-default/…png`, `backdrop-default/…jpg`, `landscape-default/…jpg`, or `episode-default/…jpg`; `id_type` is `imdb`, `tmdb`, `tvdb`, `kitsu`, or `mal`. Checked in order: rate limit (429), path and id form (400), key (403 free key disabled, 401 unknown key), `imageSize` (400). Every other failure is an error image with status 200, `Cache-Control: no-store`, `X-Error-Status`, and `X-Error-Reason`, unless `errorImage=0`. Rendered images: `Cache-Control: public, max-age=3600, stale-while-revalidate=86400` and an ETag. With ENABLE_CDN_REDIRECTS=true a personal key gets a 302 to `/c/{settings_hash}/…`. HEAD is accepted. See docs/api.md for the parameters in detail.",
         "parameters": [
-          {"name": "lang", "in": "query", "schema": {"type": "string"}},
-          {"name": "ratings_limit", "in": "query", "schema": {"type": "integer"}},
-          {"name": "text_size", "in": "query", "schema": {"type": "integer"}},
-          {"name": "badge_width", "in": "query", "schema": {"type": "integer"}},
-          {"name": "badge_height", "in": "query", "schema": {"type": "integer"}},
-          {"name": "logo_size", "in": "query", "schema": {"type": "integer"}},
-          {"name": "badge_alpha", "in": "query", "schema": {"type": "integer"}},
-          {"name": "fit", "in": "query", "schema": {"type": "string"}},
-          {"name": "edge_inset_x", "in": "query", "schema": {"type": "integer"}},
-          {"name": "edge_inset_y", "in": "query", "schema": {"type": "integer"}},
-          {"name": "blur", "in": "query", "schema": {"type": "boolean"}},
-          {"name": "size", "in": "query", "schema": {"type": "string"}}
+          {"$ref": "#/components/parameters/lang"},
+          {"$ref": "#/components/parameters/imageSize"},
+          {"$ref": "#/components/parameters/errorImage"},
+          {"$ref": "#/components/parameters/ratings_limit"},
+          {"$ref": "#/components/parameters/ratings_order"},
+          {"$ref": "#/components/parameters/ratings_exclude"},
+          {"$ref": "#/components/parameters/badge_style"},
+          {"$ref": "#/components/parameters/label_style"},
+          {"$ref": "#/components/parameters/text_size"},
+          {"$ref": "#/components/parameters/badge_size"},
+          {"$ref": "#/components/parameters/badge_width"},
+          {"$ref": "#/components/parameters/badge_height"},
+          {"$ref": "#/components/parameters/logo_size"},
+          {"$ref": "#/components/parameters/badge_direction"},
+          {"$ref": "#/components/parameters/badge_shape"},
+          {"$ref": "#/components/parameters/badge_alpha"},
+          {"$ref": "#/components/parameters/layout"},
+          {"$ref": "#/components/parameters/artwork_order"},
+          {"$ref": "#/components/parameters/image_source"},
+          {"$ref": "#/components/parameters/textless"},
+          {"$ref": "#/components/parameters/original_lang_first"},
+          {"$ref": "#/components/parameters/kitsu_mal_round"},
+          {"$ref": "#/components/parameters/title_logo"},
+          {"$ref": "#/components/parameters/title_logo_position"},
+          {"$ref": "#/components/parameters/title_logo_size"},
+          {"$ref": "#/components/parameters/title_logo_kitsu_mal"},
+          {"$ref": "#/components/parameters/fit"},
+          {"$ref": "#/components/parameters/edge_inset_x"},
+          {"$ref": "#/components/parameters/edge_inset_y"},
+          {"$ref": "#/components/parameters/blur"},
+          {"$ref": "#/components/parameters/episode_numbering"},
+          {"$ref": "#/components/parameters/episode_seasons_renumbered"},
+          {"$ref": "#/components/parameters/fallback"},
+          {"$ref": "#/components/parameters/position"},
+          {"$ref": "#/components/parameters/split"},
+          {"$ref": "#/components/parameters/badge_background"}
         ],
         "responses": {
-          "302": {"description": "CDN redirect (only when ENABLE_CDN_REDIRECTS=true)"},
-          "200": {"description": "Image bytes", "content": {"image/jpeg": {}, "image/png": {}}},
-          "401": {"description": "Invalid key"},
-          "403": {"description": "Free key disabled"}
+          "200": {
+            "description": "Image, or an error image (see X-Error-Status)",
+            "content": {"image/jpeg": {}, "image/png": {}},
+            "headers": {
+              "X-Error-Status": {"schema": {"type": "integer"}, "description": "On an error image: the status the failure stands for (404, 422, 500, 502, 503, 504)."},
+              "X-Error-Reason": {"schema": {"type": "string"}, "description": "On an error image: the text on the image (ASCII)."},
+              "ETag": {"schema": {"type": "string"}, "description": "On a rendered image; send as If-None-Match for a 304."}
+            }
+          },
+          "302": {"description": "CDN redirect (ENABLE_CDN_REDIRECTS=true, not for the free key)"},
+          "304": {"description": "Not modified (If-None-Match)"},
+          "400": {"description": "Invalid path, id form, or imageSize", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {"description": "Unknown API key", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "403": {"description": "Free key disabled", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "404": {
+            "description": "No artwork / not found (only with errorImage=0)",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "422": {
+            "description": "Every artwork source is off (only with errorImage=0)",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "429": {
+            "description": "Rate limited (per client IP)",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}},
+            "headers": {"Retry-After": {"schema": {"type": "integer"}, "description": "Seconds to wait"}}
+          },
+          "502": {
+            "description": "Provider unreachable (only with errorImage=0)",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "503": {
+            "description": "Not configured or busy (only with errorImage=0)",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "504": {
+            "description": "Provider timeout (only with errorImage=0)",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
         }
       }
     },
     "/c/{hash}/{rest}": {
       "parameters": [
-        {"name": "hash", "in": "path", "required": true, "schema": {"type": "string"}},
-        {"name": "rest", "in": "path", "required": true, "schema": {"type": "string"}}
+        {"name": "hash", "in": "path", "required": true, "schema": {"type": "string"}, "description": "Settings hash from the redirect"},
+        {"name": "rest", "in": "path", "required": true, "schema": {"type": "string"}, "description": "Same as on the image route"}
       ],
       "get": {
         "tags": ["Image"],
-        "summary": "CDN content-addressed image",
-        "description": "Hit by a CDN after the upstream 302 redirected. Public (no auth). The hash is registered for 5 minutes after the authenticated request so long-lived edge caching is intended.",
-        "responses": {
-          "200": {"description": "Image", "content": {"image/jpeg": {}, "image/png": {}}},
-          "404": {"description": "Unknown or expired hash"}
-        }
-      }
-    },
-    "/api/openapi.json": {
-      "get": {
-        "tags": ["Auth"],
-        "summary": "OpenAPI 3.0 specification for this API",
-        "description": "Public by default; gated behind admin auth when DISABLE_PUBLIC_PAGES=true.",
+        "summary": "CDN image (content-addressed)",
+        "description": "Target of the image route's 302 (ENABLE_CDN_REDIRECTS=true). Public; serves only images an authenticated request rendered (recorded for up to 48 h), never renders itself. `Cache-Control` max-age follows the title's age (stale-while-revalidate 7× that); a render marked stale gets `public, max-age=300`. Own per-IP rate limit (RATE_LIMIT_CDN_RPM). HEAD is accepted.",
+        "parameters": [{"$ref": "#/components/parameters/imageSize"}],
         "responses": {
           "200": {
-            "description": "This document",
-            "content": {"application/json": {"schema": {"type": "object"}}}
+            "description": "Image",
+            "content": {"image/jpeg": {}, "image/png": {}},
+            "headers": {"ETag": {"schema": {"type": "string"}, "description": "On a rendered image; send as If-None-Match for a 304."}}
+          },
+          "304": {"description": "Not modified (If-None-Match)"},
+          "400": {"description": "Invalid path", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "404": {
+            "description": "Not recorded (`Cache-Control: no-store`): request the original image URL",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "429": {
+            "description": "Rate limited (per client IP)",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}},
+            "headers": {"Retry-After": {"schema": {"type": "integer"}, "description": "Seconds to wait"}}
           }
         }
       }
