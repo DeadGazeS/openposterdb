@@ -73,3 +73,23 @@ func TestStatic_NoDirectoryListing(t *testing.T) {
 		t.Fatal("/assets/ must not list files")
 	}
 }
+
+// A missing /assets/ file is a 404, not the SPA's index.html: a page from an
+// older build asks for chunks that no longer exist, and HTML with a 200 made
+// its dynamic import fail with a MIME error instead of a clean load failure.
+func TestStatic_MissingAssetIs404(t *testing.T) {
+	r := newStaticRouter(t)
+	for _, path := range []string{"/assets/LoginView-old123.js", "/assets/index-old.css", "/assets/"} {
+		rec := httptest.NewRecorder()
+		r.serveStatic(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("%s: status %d, want 404", path, rec.Code)
+		}
+		if strings.Contains(rec.Body.String(), "<!doctype html>") {
+			t.Errorf("%s: served index.html", path)
+		}
+		if got := rec.Header().Get("Cache-Control"); got != "no-store" {
+			t.Errorf("%s: Cache-Control = %q, want no-store", path, got)
+		}
+	}
+}

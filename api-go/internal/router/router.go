@@ -165,6 +165,14 @@ func (r *Router) serveStatic(w http.ResponseWriter, req *http.Request) {
 			return
 		}
 	}
+	// A missing build file is a 404, never the SPA: a tab from an older build
+	// asks for chunks that are gone, and index.html with a 200 broke its
+	// dynamic import with a MIME error; a 404 lets the app reload itself.
+	if path == "/assets" || strings.HasPrefix(path, "/assets/") {
+		w.Header().Set("Cache-Control", "no-store")
+		http.NotFound(w, req)
+		return
+	}
 	// "/" and the SPA fallback for unknown non-API routes.
 	w.Header().Set("Cache-Control", "no-cache")
 	http.ServeFile(w, req, filepath.Join(r.staticDir, "index.html"))
