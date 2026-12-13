@@ -14,17 +14,17 @@ Titles are matched against each read text (one box) on its own; short Latin
 titles only as whole words, generic parts ("Season 2", "The Movie") not at all.
 
 Two profiles. "anime" (the default, Kitsu/MAL posters) is the rule above.
-"general" (other posters, e.g. TheTVDB's) detects at 1280, 640 and 320 px (large
+"general" (other posters, e.g. TheTVDB's) detects at 1280, 640, and 320 px (large
 stylised titles only show up as text at the small sizes) and lets a big box
 count only when letters were read in it (decide_general): on live-action
-posters the detector also boxes faces, smoke and rings. Trial (TVDB, 222
+posters the detector also boxes faces, smoke, and rings. Trial (TVDB, 222
 posters): titles judged text 158 -> 160 of 167, no-text posters judged text
 7 -> 0 of 41.
 """
 import re
 import unicodedata
 
-# Bump when thresholds, matching rules or models change: the app checks older results again.
+# Bump when thresholds, matching rules, or models change: the app checks older results again.
 # "3": opencv-python 4.11 replaced opencv-python-headless 4.10; resizing can move box
 # sizes near the thresholds, so the anime verdicts of "2" are checked again once.
 CHECK_VERSION = "3"
@@ -43,7 +43,7 @@ CONFIRM_LETTERS = 3
 CONFIRM_SCORE = 0.5
 
 # Reading models (PP-OCRv5 mobile) and the languages each covers. "ch" reads
-# Chinese, Japanese and English; "latin" 30+ Latin-script languages.
+# Chinese, Japanese, and English; "latin" 30+ Latin-script languages.
 MODEL_LANGS = {
     "ch": {"zh", "ja", "en"},
     "latin": {"en", "de", "fr", "es", "it", "pt", "nl", "pl", "tr", "sv", "da", "no", "nb", "fi", "cs", "sk",
@@ -123,7 +123,7 @@ def _part_usable(part):
 
 
 def title_parts(titles):
-    """Every title variant plus its usable parts split at ':', dashes, '~' and
+    """Every title variant plus its usable parts split at ':', dashes, '~', and
     "The Movie" ("Fairy Tail: Dragon Cry" -> "Fairy Tail", "Dragon Cry").
     Generic or very short parts ("Season 2", "The Final Season", "Air") are
     left out; full variants are always kept."""
@@ -176,7 +176,7 @@ def title_match(titles, texts):
 def decide(max_box_pct, match, small_box_pct=0.0):
     """small_box_pct is the largest box of a second detection pass on a 640 px
     copy. It only guards "clean" (the title logo): the coarser pass finds
-    stylized titles the 1280 px pass splits into tiny boxes (trial: titled
+    stylised titles the 1280 px pass splits into tiny boxes (trial: titled
     posters judged clean 5/138 -> 1/138)."""
     if max_box_pct >= TEXT_BOX_PCT or match >= TITLE_MATCH:
         return "text"
